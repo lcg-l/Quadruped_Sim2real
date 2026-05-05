@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 编译
 编译时，需要区分x86和arm架构，使用编译好的libtorch库文件，放置于整个工作区的根目录下(准确来说sim2real_master的cmacklists.txt文件的父路径的父路径)
 
