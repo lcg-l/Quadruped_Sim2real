@@ -31,7 +31,11 @@ if __name__ == "__main__":
     """step 2: load the .onnx model"""
     rknn.config(target_platform="rk3588s")
     print("--> Loading model")
-    ret = rknn.load_onnx("/home/hightorque/sim2real_master-master/htdw_4438_himloco.onnx")
+    # 固定输入尺寸: batch=1, obs=270 (45×6帧堆叠)
+    inputs = ["input"]
+    input_size_list = [[1, 270]]
+    ret = rknn.load_onnx("/home/hightorque/sim2real_master-master/policy_htdw_4438_himloco.onnx",
+                          inputs=inputs, input_size_list=input_size_list)
     if ret != 0:
         print("load model failed")
         exit(ret)
