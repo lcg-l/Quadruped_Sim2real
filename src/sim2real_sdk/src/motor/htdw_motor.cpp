@@ -21,12 +21,12 @@ namespace hightorque
         auto lowest = type == POS_VEL_MAX_TQE ? -6.0 : lowest_;
         if (position > highest)
         {
-            std::cerr << "[" << index_ << "]" << name_ << ":" << position << " > " << highest << std::endl;
+            // std::cerr << "[" << index_ << "]" << name_ << ":" << position << " > " << highest << std::endl;
             position = highest;
         }
         if (position < lowest)
         {
-            std::cerr << "[" << index_ << "]" << name_ << ":" << position << " < " << lowest << std::endl;
+            // std::cerr << "[" << index_ << "]" << name_ << ":" << position << " < " << lowest << std::endl;
             position = lowest;
         }
         lastCmd_ = MotorControlCmd(position, velocity, torque,

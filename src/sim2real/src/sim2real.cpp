@@ -6,6 +6,7 @@
 #include "policy/host_policy.h"
 #include "policy/pbhc_future_policy.h"
 #include "policy/bydmmc_policy.h"
+#include "policy/himloco_policy.h"
 #include "policy/amp_policy.h"
 #include "robot_data.h"
 #include "ros/init.h"
@@ -34,8 +35,10 @@ namespace hightorque
 
         pdInfo_.loadFromYaml(pdConfigFile, actionConfigPath);
         rlConfigGroup_.loadFromYaml(configPath, policyPath, rlConfigFile, actionConfigPath);
+        ROS_INFO("Sim2Real after loadFromYaml");
         // rlConfigGroup_.print();
         rlInfo_ = rlConfigGroup_.getCurrentRLConfig();
+        ROS_INFO("Sim2Real got current RL config: %s", rlInfo_.name.c_str());
         // rlInfo_.print();
         pdInfo_.refreshRLConfig(rlInfo_);
         pdInfo_.refreshByMotorIdVec();
@@ -204,33 +207,67 @@ namespace hightorque
         {
             robotMotor_ = std::make_shared<HiMotorGroup>(rbPtr_, pdInfo_.map_index, pdInfo_.joint_names, pdInfo_.lower, pdInfo_.upper);
         }
+        else if (modelType_ == "htdw_4438")
+        {
+            robotMotor_ = std::make_shared<PiPlusMotorGroup>(rbPtr_, pdInfo_.map_index, pdInfo_.joint_names, pdInfo_.lower, pdInfo_.upper);
+        }
         else
         {
             ROS_ERROR("Sim2Real not such model type: %s", modelType_.c_str());
         }
 
-        std::vector<std::shared_ptr<MotorBase>> leftAnkleMotors, rightAnkleMotors, ankleMotors, hipMotors, thighMotors, armMotors;
-        leftAnkleMotors.push_back(robotMotor_->getMotorByName("l_ankle_pitch_joint"));
-        leftAnkleMotors.push_back(robotMotor_->getMotorByName("l_ankle_roll_joint"));
+        if (modelType_ == "pi" || modelType_ == "pi_plus" || modelType_ == "hi")
+        {
+            std::vector<std::shared_ptr<MotorBase>> leftAnkleMotors, rightAnkleMotors, ankleMotors, hipMotors, thighMotors, armMotors;
+            leftAnkleMotors.push_back(robotMotor_->getMotorByName("l_ankle_pitch_joint"));
+            leftAnkleMotors.push_back(robotMotor_->getMotorByName("l_ankle_roll_joint"));
 
-        rightAnkleMotors.push_back(robotMotor_->getMotorByName("r_ankle_pitch_joint"));
-        rightAnkleMotors.push_back(robotMotor_->getMotorByName("r_ankle_roll_joint"));
+            rightAnkleMotors.push_back(robotMotor_->getMotorByName("r_ankle_pitch_joint"));
+            rightAnkleMotors.push_back(robotMotor_->getMotorByName("r_ankle_roll_joint"));
 
-        // 注册脚踝关节组
-        ankleMotors.push_back(robotMotor_->getMotorByName("l_ankle_pitch_joint"));
-        ankleMotors.push_back(robotMotor_->getMotorByName("l_ankle_roll_joint"));
-        ankleMotors.push_back(robotMotor_->getMotorByName("r_ankle_pitch_joint"));
-        ankleMotors.push_back(robotMotor_->getMotorByName("r_ankle_roll_joint"));
+            // 注册脚踝关节组
+            ankleMotors.push_back(robotMotor_->getMotorByName("l_ankle_pitch_joint"));
+            ankleMotors.push_back(robotMotor_->getMotorByName("l_ankle_roll_joint"));
+            ankleMotors.push_back(robotMotor_->getMotorByName("r_ankle_pitch_joint"));
+            ankleMotors.push_back(robotMotor_->getMotorByName("r_ankle_roll_joint"));
 
-        // 注册臀部关节组
-        hipMotors.push_back(robotMotor_->getMotorByName("l_hip_pitch_joint"));
-        hipMotors.push_back(robotMotor_->getMotorByName("l_hip_roll_joint"));
-        hipMotors.push_back(robotMotor_->getMotorByName("r_hip_pitch_joint"));
-        hipMotors.push_back(robotMotor_->getMotorByName("r_hip_roll_joint"));
+            // 注册臀部关节组
+            hipMotors.push_back(robotMotor_->getMotorByName("l_hip_pitch_joint"));
+            hipMotors.push_back(robotMotor_->getMotorByName("l_hip_roll_joint"));
+            hipMotors.push_back(robotMotor_->getMotorByName("r_hip_pitch_joint"));
+            hipMotors.push_back(robotMotor_->getMotorByName("r_hip_roll_joint"));
 
-        // 注册大腿关节组
-        thighMotors.push_back(robotMotor_->getMotorByName("l_thigh_joint"));
-        thighMotors.push_back(robotMotor_->getMotorByName("r_thigh_joint"));
+            // 注册大腿关节组
+            thighMotors.push_back(robotMotor_->getMotorByName("l_thigh_joint"));
+            thighMotors.push_back(robotMotor_->getMotorByName("r_thigh_joint"));
+
+            robotMotor_->registerMotorGroup("left_ankle_joint", leftAnkleMotors);
+            robotMotor_->registerMotorGroup("right_ankle_joint", rightAnkleMotors);
+            robotMotor_->registerMotorGroup("ankle_joint", ankleMotors);
+            robotMotor_->registerMotorGroup("hip_joint", hipMotors);
+            robotMotor_->registerMotorGroup("thigh_joint", thighMotors);
+
+            // 注册手部关节组
+            if (modelType_ == "pi_plus")
+            {
+                auto lowerBodyMotorGroup = robotMotor_->getMotorGroupSizeByName("lowerBody");
+                for (int i = lowerBodyMotorGroup; i < pdInfo_.joint_names.size(); ++i)
+                {
+                    auto name = pdInfo_.joint_names[i];
+                    if (name.find("head") != std::string::npos ||
+                        name.find("waist") != std::string::npos)
+                    {
+                        continue;
+                    }
+                    armMotors.push_back(robotMotor_->getMotorByName(name));
+                }
+                robotMotor_->registerMotorGroup("arm_joint", armMotors);
+            }
+            // TODO:配置需要的关节组
+            if (modelType_ == "hi")
+            {
+            }
+        }
 
         rlConfigGroup_.foreacheRLConfig([this](const config::RLConfig& rl) {
             ROS_INFO("rl group resgester: [%s] [%s]", rl.name.c_str(), rl.motor_group.c_str());
@@ -268,33 +305,6 @@ namespace hightorque
             return false;
         });
 
-        // 注册手部关节组
-        if (modelType_ == "pi_plus")
-        {
-            auto lowerBodyMotorGroup = robotMotor_->getMotorGroupSizeByName("lowerBody");
-            for (int i = lowerBodyMotorGroup; i < pdInfo_.joint_names.size(); ++i)
-            {
-                auto name = pdInfo_.joint_names[i];
-                if (name.find("head") != std::string::npos ||
-                    name.find("waist") != std::string::npos)
-                {
-                    continue;
-                }
-                armMotors.push_back(robotMotor_->getMotorByName(name));
-            }
-            robotMotor_->registerMotorGroup("arm_joint", armMotors);
-        }
-        // TODO:配置需要的关节组
-        if (modelType_ == "hi")
-        {
-        }
-
-        robotMotor_->registerMotorGroup("left_ankle_joint", leftAnkleMotors);
-        robotMotor_->registerMotorGroup("right_ankle_joint", rightAnkleMotors);
-        robotMotor_->registerMotorGroup("ankle_joint", ankleMotors);
-        robotMotor_->registerMotorGroup("hip_joint", hipMotors);
-        robotMotor_->registerMotorGroup("thigh_joint", thighMotors);
-
         // ROS_INFO("%s",robotMotor_->getAllMotorGroupsStateString().c_str());
 
         return true;
@@ -303,7 +313,6 @@ namespace hightorque
     bool Sim2Real::initEngine()
     {
         std::string policyCtrlName = rlInfo_.motor_group;
-        ROS_INFO("Sim2Real %s(), policy: %s control %s motor group", __FUNCTION__, rlInfo_.policy_file_name.c_str(), policyCtrlName.c_str());
         if (rlInfo_.algorithm == "lr")
         {
             rlInfo_.policy_file_name = "lr";
@@ -374,6 +383,10 @@ namespace hightorque
         else if (rl.algorithm == "amp")
         {
             policy = std::make_shared<AMPPolicy>(rl, pd);
+        }
+        else if (rl.algorithm == "himloco")
+        {
+            policy = std::make_shared<HIMlocoPolicy>(rl, pd);
         }
         else
         {
@@ -1131,7 +1144,7 @@ namespace hightorque
             // standby不需要计算action的策略
             if (state_ == sim2Real::STANDBY &&
                 (rlInfo_.algorithm == "pbhc" || rlInfo_.algorithm == "pbhc_future" || rlInfo_.algorithm == "bydmmc" ||
-                 rlInfo_.algorithm == "lr" || rlInfo_.algorithm == "host" || rlInfo_.algorithm == "footstep" || rlInfo_.algorithm == "amp"))
+                 rlInfo_.algorithm == "lr" || rlInfo_.algorithm == "host" || rlInfo_.algorithm == "footstep" || rlInfo_.algorithm == "amp" || rlInfo_.algorithm == "himloco"))
             {
                 stateLk.unlock();
                 rate.sleep();
@@ -1613,7 +1626,7 @@ namespace hightorque
                         std::strftime(buffer, sizeof(buffer), "-%Y-%m-%d-%H-%M", &now_tm);
                         savedFile_ = "/tmp/sim2real/" + rlInfo_.policy_file_name + std::string(buffer);
                         if (rlInfo_.algorithm == "pbhc" || rlInfo_.algorithm == "pbhc_future" || rlInfo_.algorithm == "footstep" ||
-                            rlInfo_.algorithm == "bydmmc" || rlInfo_.algorithm == "host" || rlInfo_.algorithm == "amp")
+                            rlInfo_.algorithm == "bydmmc" || rlInfo_.algorithm == "host" || rlInfo_.algorithm == "amp" || rlInfo_.algorithm == "himloco")
                         {
                             std::unique_lock<std::shared_timed_mutex> outputLk(outputMutex_);
                             motorOutput_.resize(pdInfo_.dofs);

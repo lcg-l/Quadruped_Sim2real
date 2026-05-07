@@ -31,7 +31,7 @@ if __name__ == "__main__":
     """step 2: load the .onnx model"""
     rknn.config(target_platform="rk3588s")
     print("--> Loading model")
-    ret = rknn.load_onnx("/path/to/your_pilicy.onnx")
+    ret = rknn.load_onnx("/home/hightorque/sim2real_master-master/htdw_4438_himloco.onnx")
     if ret != 0:
         print("load model failed")
         exit(ret)
@@ -46,7 +46,7 @@ if __name__ == "__main__":
     print("done")
 
     """step 4: export and save the .rknn model"""
-    OUT_DIR = "/path/to/save"
+    OUT_DIR = "/home/hightorque/sim2real_master-master"
     RKNN_MODEL_PATH = "{}/policy_from_onnx.rknn".format(OUT_DIR)
     if not os.path.exists(OUT_DIR):
         os.mkdir(OUT_DIR)

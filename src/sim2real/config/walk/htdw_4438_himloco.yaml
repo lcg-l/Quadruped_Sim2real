@@ -3,7 +3,7 @@
 
 policy_name: "walk/policy_htdw_4438_himloco.rknn"
 
-algorithm: "pbhc"
+algorithm: "himloco"
 
 motor_group: "lowerBody"
 
@@ -72,3 +72,6 @@ kd: [0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3]
 
 # 站立姿态默认角度 (与训练 default_joint_angles 一致)
 default_angles: [0.0, 0.9, -1.5, 0.0, 0.9, -1.5, 0.0, 0.9, -1.5, 0.0, 0.9, -1.5]
+
+# URDF 零位偏移 (与 default_angles 一致)
+urdf_offset: [0.0, 0.9, -1.5, 0.0, 0.9, -1.5, 0.0, 0.9, -1.5, 0.0, 0.9, -1.5]

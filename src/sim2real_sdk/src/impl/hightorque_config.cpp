@@ -1299,9 +1299,12 @@ namespace hightorque
                     std::cerr << "Error: custom policy change config is not a sequence (list)" << std::endl;
                 }
                 // 新建线程去加载future文件
-                std::thread([futurePaths]() {
-                    BYDMMCFuturePolicy::loadAllFutureFile(futurePaths);
-                }).detach();
+                if (!futurePaths.empty())
+                {
+                    std::thread([futurePaths]() {
+                        BYDMMCFuturePolicy::loadAllFutureFile(futurePaths);
+                    }).detach();
+                }
             }
             catch (const YAML::Exception& e)
             {
