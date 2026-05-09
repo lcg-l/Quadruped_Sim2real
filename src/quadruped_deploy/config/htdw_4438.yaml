@@ -57,9 +57,9 @@ pd_hz: 500.0
 rl_hz: 50.0
 
 # 速度指令范围
-cmd_vx_max: 1.0
-cmd_vy_max: 1.0
-cmd_wz_max: 1.5
+cmd_vx_max: 1.3
+cmd_vy_max: 1.5
+cmd_wz_max: 0.25
 
 # 起立 / 蹲下 平滑过渡时长 (秒)
 stand_duration: 3.0
