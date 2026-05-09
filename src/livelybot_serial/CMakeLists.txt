@@ -43,7 +43,7 @@ generate_messages(
 
 catkin_package(
     LIBRARIES ${PROJECT_NAME}
-    INCLUDE_DIRS include include/crc include/hardware
+    INCLUDE_DIRS include
     DEPENDS rt pthread
     CATKIN_DEPENDS roscpp std_msgs livelybot_msg serial dynamic_reconfigure message_runtime
 )
@@ -54,8 +54,9 @@ endif()
 
 include_directories(
   include
-  include/crc
-  include/hardware
+  include/livelybot_serial
+  include/livelybot_serial/crc
+  include/livelybot_serial/hardware
   ${catkin_INCLUDE_DIRS}
 )
 
