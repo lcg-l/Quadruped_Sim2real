@@ -1,0 +1,8 @@
+# Ignore build and compilation files
+build/
+devel/
+logs/
+*.pyc
+*.so
+.catkin_tools
+__pycache__/
