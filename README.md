@@ -1,0 +1,139 @@
+# Quadruped_Sim2real
+
+针对 **HTDW-4438** 四足机器人的精简 sim2real 部署框架，从原 sim2real_master 工程中
+抽取四足相关部分重构而成，去掉了 pi / pi_plus / hi 等所有人形机器人的配置、控制器、策略与 launch，目录结构清晰、依赖最小、运行效率高。
+
+## 目录结构
+
+```
+Quadruped_Sim2real/
+├── build.sh                  一键编译
+├── policy.pt                 原始 TorchScript 策略（可替换）
+├── tools/model_convert/      模型转换工具 (PT -> ONNX -> RKNN)
+│   ├── convert_model.sh      一键转换脚本
+│   ├── pt2onnx.py            PT 转 ONNX
+│   └── onnx2rknn.py          ONNX 转 RKNN
+├── scripts/
+│   ├── deploy.sh             启动主部署 (IMU + 手柄 + RKNN)
+│   ├── set_zero.sh           关节调零
+│   └── feedback.sh           读取电机状态
+├── rknn/                     RKNN 运行时 (头文件 + librknnrt.so)
+└── src/
+    ├── serial/               通用串口库
+    ├── livelybot_msg/        电机/IMU 自定义消息
+    ├── livelybot_serial/     电机 SDK (CAN-FD over UART, robot/canboard/canport/motor)
+    ├── livelybot_bringup/    精简版: 仅 motor_set_zero + motor_feedback
+    ├── yesense_imu/          Yesense IMU ROS 驱动
+    ├── sim2real_msg/         仅保留 Joy.msg
+    └── quadruped_deploy/     四足部署节点 (本框架的核心)
+        ├── src/quadruped_deploy_node.cpp     PD 1kHz + RKNN 50Hz + FSM
+        ├── config/htdw_4438.yaml             控制策略与 PD 参数
+        ├── config/htdw_4438_hardware.yaml    12 电机硬件映射
+        ├── config/joy.yaml                   手柄 axis/button 映射
+        ├── policy/policy_htdw_4438_himloco.rknn  策略权重
+        └── launch/{deploy,set_zero,feedback,joy_teleop}.launch
+```
+
+## 依赖
+
+- ROS Noetic
+- `ros-noetic-joy`、`ros-noetic-joy-teleop`
+- `libserialport-dev`
+- catkin tools (`catkin build`)
+- 部署目标: Rockchip RK3588s (RKNN 推理)
+
+## 快速使用
+
+```bash
+cd Quadruped_Sim2real
+./build.sh                              # 编译
+sudo chmod 666 /dev/ttyACM* /dev/ttyS7 /dev/input/js0
+./scripts/deploy.sh                     # 启动部署
+```
+
+## 模型转换（PT -> ONNX -> RKNN）
+
+工程已将模型转换逻辑封装在 `tools/model_convert/`，推荐使用一键脚本：
+
+```bash
+chmod +x tools/model_convert/convert_model.sh
+./tools/model_convert/convert_model.sh
+```
+
+默认输入/输出：
+
+- 输入 PT: `policy.pt`
+- 输出 ONNX: `policy.onnx`
+- 输出 RKNN: `src/quadruped_deploy/policy/policy_htdw_4438_himloco.rknn`（覆盖原策略）
+
+常用参数示例：
+
+```bash
+./tools/model_convert/convert_model.sh \
+      --pt ./policy.pt \
+      --onnx ./policy_custom.onnx \
+      --rknn ./src/quadruped_deploy/policy/policy_htdw_4438_himloco.rknn \
+      --num-single-obs 45 \
+      --frame-stack 6 \
+      --num-actions 12 \
+      --target rk3588s
+```
+
+可选参数：
+
+- `--quantize`: 启用 RKNN 量化构建
+- `--skip-verify`: 跳过 ONNX 校验
+
+依赖说明（Python 环境）：
+
+- PT -> ONNX: `torch`、`onnx`
+- ONNX -> RKNN: `rknn-toolkit2`（与芯片/系统版本匹配）
+
+## 控制流
+
+```
+        +----------------+        +----------------+
+  IMU ->| /imu/data       |       | /joy_msg        |<- 手柄
+        +----------------+       +----------------+
+                 \                       /
+                  v                     v
+            +------------------------------------+
+            |   quadruped_deploy_node            |
+            |   (FSM: IDLE / STAND / RUN / SIT)  |
+            |   PD 1000Hz   |  RKNN 50Hz         |
+            +------------------------------------+
+                            |
+                            v
+                  livelybot_serial::robot
+                            |
+                            v
+                       12 电机 (CAN-FD)
+```
+
+## 手柄按键 (LT+RT 作为安全锁)
+
+| 组合               | 动作                       |
+| ----------------- | -------------------------- |
+| LT+RT + Start     | 进入 STAND (起立)           |
+| LT+RT + LB        | STAND <-> RUN 切换         |
+| LT+RT + RB        | 进入 SIT (蹲下)             |
+| Center            | 紧急停止 (回到 IDLE, 0 电流) |
+| 左/右摇杆          | `/cmd_vel` (vx/vy/wz)      |
+
+## 调零流程
+
+1. 手动把机器人摆成 12 关节 URDF 角度 = `[0, 0.9, -1.5] × 4` 的站立姿态
+2. 关闭其它所有占用电机的节点
+3. 运行 `./scripts/set_zero.sh`
+4. 验证: 运行 `./scripts/feedback.sh`，所有 motor.position 应接近 0
+
+## 修改/适配新四足
+
+只需修改 `quadruped_deploy/config/`：
+
+- `htdw_4438_hardware.yaml`: 电机数量/名称/CAN 拓扑
+- `htdw_4438.yaml`: `direction` / `default_angles` / `kp/kd` / 关节限位
+- `policy/*.rknn`: 替换为新策略；同时按需调整 `num_actions` / `num_obs`
+- 必要时调整 `launch/deploy_htdw_4438.launch` 中的 IMU 串口名
+
+控制器代码 `quadruped_deploy_node.cpp` 与机器人型号无关。

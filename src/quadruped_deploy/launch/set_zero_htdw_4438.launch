@@ -1,0 +1,10 @@
+<?xml version="1.0"?>
+<!-- 将所有电机的当前物理位置写入电气零位.
+     使用前: 必须把机器人摆好 default_angles 站立姿态
+     (12 个关节 URDF 角度 == [0, 0.9, -1.5] x4),
+     且没有任何其它 ROS 节点在向电机发指令. -->
+<launch>
+  <rosparam file="$(find quadruped_deploy)/config/htdw_4438_hardware.yaml" command="load"/>
+  <node pkg="livelybot_bringup" name="motor_set_zero" type="motor_set_zero"
+        output="screen" required="true"/>
+</launch>
