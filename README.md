@@ -9,12 +9,17 @@
 Quadruped_Sim2real/
 ├── build.sh                  一键编译
 ├── policy.pt                 原始 TorchScript 策略（可替换）
-├── tools/model_convert/      模型转换工具 (PT -> ONNX -> RKNN)
-│   ├── convert_model.sh      一键转换脚本
-│   ├── pt2onnx.py            PT 转 ONNX
-│   └── onnx2rknn.py          ONNX 转 RKNN
+├── tools/
+│   ├── model_convert/        模型转换工具 (PT -> ONNX -> RKNN)
+│   │   ├── convert_model.sh  一键转换脚本
+│   │   ├── pt2onnx.py        PT 转 ONNX
+│   │   └── onnx2rknn.py      ONNX 转 RKNN
+│   └── motor_error_debug/    电机误差记录与图像 debug
+│       ├── record_motor_errors.py
+│       └── motor_error_logs/ CSV 与 PNG 输出
 ├── scripts/
 │   ├── deploy.sh             启动主部署 (IMU + 手柄 + RKNN)
+│   ├── stop.sh               一键停止部署相关进程
 │   ├── set_zero.sh           关节调零
 │   └── feedback.sh           读取电机状态
 ├── rknn/                     RKNN 运行时 (头文件 + librknnrt.so)
@@ -44,11 +49,14 @@ Quadruped_Sim2real/
 
 ## 快速使用
 
+串口权限：
+sudo chmod 666 /dev/ttyACM* /dev/ttyS7 /dev/input/js0
+
 ```bash
 cd Quadruped_Sim2real
 ./build.sh                              # 编译
-sudo chmod 666 /dev/ttyACM* /dev/ttyS7 /dev/input/js0
-./scripts/deploy.sh                     # 启动部署
+./scripts/deploy.sh                     # 启动部署（脚本会自动尝试设置设备权限）
+./scripts/stop.sh                       # 一键停止部署相关进程
 ```
 
 ## 模型转换（PT -> ONNX -> RKNN）
@@ -88,6 +96,16 @@ chmod +x tools/model_convert/convert_model.sh
 
 - PT -> ONNX: `torch`、`onnx`
 - ONNX -> RKNN: `rknn-toolkit2`（与芯片/系统版本匹配）
+
+## 电机误差图像 Debug
+
+电机误差记录和图像输出工具已整理到 `tools/motor_error_debug/`：
+
+```bash
+python3 tools/motor_error_debug/record_motor_errors.py --duration 10
+```
+
+默认输出目录为 `tools/motor_error_debug/motor_error_logs/`，包含 `motor_errors.csv`、汇总误差图和每个关节的单独误差图。可通过 `--output-dir` 指定其它输出目录。
 
 ## 控制流
 

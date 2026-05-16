@@ -9,6 +9,8 @@ import threading
 from dataclasses import dataclass
 from typing import List, Optional
 
+DEFAULT_OUTPUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "motor_error_logs")
+
 try:
     import matplotlib
     matplotlib.use("Agg")
@@ -238,7 +240,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--state-topic", default="/qd_motor_state", help="实际关节状态话题")
     parser.add_argument("--target-topic", default="/qd_motor_target", help="目标关节状态话题")
     parser.add_argument("--duration", type=float, default=10.0, help="记录时长，秒。<=0 表示直到 Ctrl+C")
-    parser.add_argument("--output-dir", default=os.path.join(os.getcwd(), "motor_error_logs"), help="CSV 和图表输出目录")
+    parser.add_argument("--output-dir", default=DEFAULT_OUTPUT_DIR, help="CSV 和图表输出目录")
     parser.add_argument("--slop", type=float, default=0.03, help="目标和状态话题的时间同步容差，单位秒")
     return parser.parse_args()
 
