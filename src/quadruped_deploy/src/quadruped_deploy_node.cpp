@@ -50,6 +50,8 @@
 #include <thread>
 #include <vector>
 
+#include "stair_climb.h"
+
 namespace qd
 {
 
@@ -368,6 +370,15 @@ private:
         } else if (msg->lb < 0.5) {
             lb_latch_ = false;
         }
+
+        // A 键: 在 RUN 状态触发上楼梯辅助序列
+        // if (msg->a > 0.5 && !a_latch_) {
+        //     a_latch_ = true;
+        //     if (state_.load() == (int)State::RUN)
+        //         stair_action_.trigger();
+        // } else if (msg->a < 0.5) {
+        //     a_latch_ = false;
+        // }
     }
 
     // ===== 状态机切换 =====
@@ -457,6 +468,7 @@ private:
                         std::lock_guard<std::mutex> lk(target_mtx_);
                         tgt = target_q_;
                     }
+                    // stair_action_.apply(tgt);
                     sendUrdfTargets(tgt);
                     break;
                 }
@@ -484,6 +496,8 @@ private:
         }
         sendUrdfTargets(tgt);
     }
+
+
 
     // 发送 URDF 坐标系下的目标到电机
     void sendUrdfTargets(const std::vector<double>& urdf_target)
@@ -608,6 +622,9 @@ private:
     std::atomic<int>  state_{(int)State::IDLE};
     std::atomic<bool> running_{false};
     bool lb_latch_{false};
+    bool a_latch_{false};
+
+    action::StairClimb stair_action_;
 
     // 共享数据
     std::mutex imu_mtx_;
