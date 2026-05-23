@@ -61,6 +61,7 @@ cd Quadruped_Sim2real
 
 ## 模型转换（PT -> ONNX -> RKNN）
 
+
 工程已将模型转换逻辑封装在 `tools/model_convert/`，推荐使用一键脚本：
 
 ```bash
@@ -140,7 +141,7 @@ python3 tools/motor_error_debug/record_motor_errors.py --duration 10
 
 ## 调零流程
 
-1. 手动把机器人摆成 12 关节 URDF 角度 = `[0, 0.9, -1.5] × 4` 的站立姿态
+1. 手动把机器人摆成 `motor_zero_angles` 对应的姿态；当前默认是 12 关节 URDF 角度 = `[0, 0.9, -1.5] × 4`
 2. 关闭其它所有占用电机的节点
 3. 运行 `./scripts/set_zero.sh`
 4. 验证: 运行 `./scripts/feedback.sh`，所有 motor.position 应接近 0
@@ -150,8 +151,13 @@ python3 tools/motor_error_debug/record_motor_errors.py --duration 10
 只需修改 `quadruped_deploy/config/`：
 
 - `htdw_4438_hardware.yaml`: 电机数量/名称/CAN 拓扑
-- `htdw_4438.yaml`: `direction` / `default_angles` / `kp/kd` / 关节限位
+- `htdw_4438.yaml`: `direction` / `motor_zero_angles` / `default_angles` / `kp/kd` / 关节限位
 - `policy/*.rknn`: 替换为新策略；同时按需调整 `num_actions` / `num_obs`
 - 必要时调整 `launch/deploy_htdw_4438.launch` 中的 IMU 串口名
+
+其中：
+
+- `motor_zero_angles` 表示“电机电气零位”在 URDF 坐标系下对应的角度，用于电机读数和命令的坐标换算。
+- `default_angles` 表示“策略 action = 0”对应的目标姿态，可在不重新 set_zero 的情况下通过软件偏移单独调整。
 
 控制器代码 `quadruped_deploy_node.cpp` 与机器人型号无关。

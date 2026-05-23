@@ -22,10 +22,11 @@
 //   center         => 紧急停止 (回到 IDLE, 0 电流)
 //
 // 电气零位 == 训练 default_angles 站立姿态 (已通过电机 set_zero 校准)
-// 因此运行时坐标转换非常简洁:
-//   urdf_q  = m.q   * direction + default_angles
-//   m.target = (urdf_target - default_angles) * direction
-//   obs.qj   = (urdf_q - default_angles) * scale = m.q * direction * scale
+// 为了支持“不改电气零位, 仅通过软件偏移修改 action=0 对应姿态”,
+// 这里把“电气零位对应 URDF 角度”与“策略 action=0 的默认角度”解耦:
+//   urdf_q   = m.q * direction + motor_zero_angles
+//   m.target = (urdf_target - motor_zero_angles) * direction
+//   obs.qj   = (urdf_q - default_angles) * scale
 //   obs.dqj  = m.dq * direction * scale
 
 #include <ros/ros.h>
@@ -78,8 +79,9 @@ struct Cfg
     int                 frame_stack{6};
     int                 num_obs{270};
 
-    std::vector<int>    direction;        // size = num_actions
-    std::vector<double> default_angles;   // URDF 默认角度
+    std::vector<int>    direction;         // size = num_actions
+    std::vector<double> default_angles;    // 策略 action=0 对应的 URDF 角度
+    std::vector<double> motor_zero_angles; // 电机 m.q=0 对应的 URDF 角度
     std::vector<double> sit_angles;
     std::vector<double> kp;
     std::vector<double> kd;
@@ -118,6 +120,9 @@ struct Cfg
 
         ok &= nh.getParam("direction",        direction);
         ok &= nh.getParam("default_angles",   default_angles);
+        if (!nh.getParam("motor_zero_angles", motor_zero_angles)) {
+            motor_zero_angles = default_angles;
+        }
         ok &= nh.getParam("sit_angles",       sit_angles);
         ok &= nh.getParam("kp",               kp);
         ok &= nh.getParam("kd",               kd);
@@ -149,6 +154,7 @@ struct Cfg
         }
         if ((int)direction.size() != num_actions ||
             (int)default_angles.size() != num_actions ||
+            (int)motor_zero_angles.size() != num_actions ||
             (int)sit_angles.size() != num_actions ||
             (int)kp.size() != num_actions ||
             (int)kd.size() != num_actions ||
@@ -399,7 +405,7 @@ private:
     }
 
     // ===== 读取电机当前状态 (URDF 坐标系) =====
-    // urdf_q  = m.q  * direction + default_angles
+    // urdf_q  = m.q  * direction + motor_zero_angles
     // urdf_dq = m.dq * direction
     void readJointState()
     {
@@ -408,7 +414,7 @@ private:
             auto* st = robot_->Motors[i]->get_current_motor_state();
             const double mq = st ? st->position : 0.0;
             const double mv = st ? st->velocity : 0.0;
-            q_[i]  = mq * cfg_.direction[i] + cfg_.default_angles[i];
+            q_[i]  = mq * cfg_.direction[i] + cfg_.motor_zero_angles[i];
             dq_[i] = mv * cfg_.direction[i];
         }
     }
@@ -485,7 +491,7 @@ private:
         // 先在 URDF 系做 clip
         for (int i = 0; i < N_; ++i) {
             double t = std::clamp(urdf_target[i], cfg_.joint_lower[i], cfg_.joint_upper[i]);
-            const double m_target = (t - cfg_.default_angles[i]) * cfg_.direction[i];
+            const double m_target = (t - cfg_.motor_zero_angles[i]) * cfg_.direction[i];
             const float kp = (float)cfg_.kp[i];
             const float kd = (float)cfg_.kd[i];
             robot_->Motors[i]->pos_vel_kp_kd((float)m_target, 0.0f, kp, kd);
