@@ -71,10 +71,10 @@ public:
         static constexpr double DEF_HIP   =  0.0;
         static constexpr double CALF_TUCK    = -2.5;   // 小腿收起 (下限-2.5)
         static constexpr double SWING_THIGH  = -0.2;   // 大腿前摆 (负方向=向前)
-        static constexpr double SWING_HIP    =  0.2;   // FL 髋关节前摆+外展
+        static constexpr double SWING_HIP    =  0.0;   // FL 髋关节前摆+外展
         static constexpr double FR_THIGH_PUSH =  0.8;  // 右前腿伸直
         static constexpr double FR_CALF_PUSH  = -1.5;  // 右前腿伸直 (上限-1.5)
-        static constexpr double ABDUCT        =  0.3;  // 外展偏移量 (hip 限位±0.6)
+        static constexpr double ABDUCT        =  0.1;  // 外展偏移量 (hip 限位±0.6)
 
         // 全程保持所有腿外展以增加稳定性
         // FL/RL: hip 正值外展; FR/RR: hip 负值外展

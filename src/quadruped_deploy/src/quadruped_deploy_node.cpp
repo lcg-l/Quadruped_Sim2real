@@ -372,13 +372,13 @@ private:
         }
 
         // A 键: 在 RUN 状态触发上楼梯辅助序列
-        // if (msg->a > 0.5 && !a_latch_) {
-        //     a_latch_ = true;
-        //     if (state_.load() == (int)State::RUN)
-        //         stair_action_.trigger();
-        // } else if (msg->a < 0.5) {
-        //     a_latch_ = false;
-        // }
+        if (msg->a > 0.5 && !a_latch_) {
+            a_latch_ = true;
+            if (state_.load() == (int)State::RUN)
+                stair_action_.trigger();
+        } else if (msg->a < 0.5) {
+            a_latch_ = false;
+        }
     }
 
     // ===== 状态机切换 =====
@@ -468,7 +468,7 @@ private:
                         std::lock_guard<std::mutex> lk(target_mtx_);
                         tgt = target_q_;
                     }
-                    // stair_action_.apply(tgt);
+                    stair_action_.apply(tgt);
                     sendUrdfTargets(tgt);
                     break;
                 }
