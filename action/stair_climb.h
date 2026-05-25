@@ -70,11 +70,13 @@ public:
         static constexpr double DEF_CALF  = -1.8;
         static constexpr double DEF_HIP   =  0.0;
         static constexpr double CALF_TUCK    = -2.5;   // 小腿收起 (下限-2.5)
-        static constexpr double SWING_THIGH  = -0.2;   // 大腿前摆 (负方向=向前)
+        static constexpr double SWING_THIGH  = -0.6;   // 大腿前摆 (负方向=向前)
         static constexpr double SWING_HIP    =  0.0;   // FL 髋关节前摆+外展
-        static constexpr double FR_THIGH_PUSH =  0.8;  // 右前腿伸直
+        static constexpr double FR_THIGH_PUSH =  1.2;  // 右前腿伸直
         static constexpr double FR_CALF_PUSH  = -1.5;  // 右前腿伸直 (上限-1.5)
-        static constexpr double ABDUCT        =  0.1;  // 外展偏移量 (hip 限位±0.6)
+        static constexpr double RL_THIGH_PUSH =  1.4;  // 左后腿伸直撑体
+        static constexpr double RL_CALF_PUSH  = -1.5;  // 左后腿伸直撑体
+        static constexpr double ABDUCT        =  0.05;  // 外展偏移量 (hip 限位±0.6)
 
         // 全程保持所有腿外展以增加稳定性
         // FL/RL: hip 正值外展; FR/RR: hip 负值外展
@@ -92,11 +94,15 @@ public:
                 tgt[4] = FR_THIGH_PUSH;
                 tgt[5] = FR_CALF_PUSH;
                 tgt[2] = lerp(DEF_CALF, CALF_TUCK, s);  // FL calf 收起
+                tgt[7] = lerp(DEF_THIGH, RL_THIGH_PUSH, s);  // RL thigh 伸直撑体
+                tgt[8] = lerp(DEF_CALF,  RL_CALF_PUSH,  s);  // RL calf 伸直撑体
                 break;
             case 2:
                 tgt[4] = FR_THIGH_PUSH;
                 tgt[5] = FR_CALF_PUSH;
                 tgt[2] = CALF_TUCK;
+                tgt[7] = RL_THIGH_PUSH;  // RL 保持伸直
+                tgt[8] = RL_CALF_PUSH;
                 tgt[0] = lerp(DEF_HIP,   SWING_HIP,   s);  // FL hip 前摆 (+ABDUCT已在上方叠加)
                 tgt[1] = lerp(DEF_THIGH, SWING_THIGH, s);  // FL thigh 前摆
                 break;
@@ -106,12 +112,16 @@ public:
                 tgt[0] = SWING_HIP;
                 tgt[1] = SWING_THIGH;
                 tgt[2] = lerp(CALF_TUCK, DEF_CALF, s);  // FL calf 落下
+                tgt[7] = RL_THIGH_PUSH;  // RL 保持伸直
+                tgt[8] = RL_CALF_PUSH;
                 break;
             case 4:
                 tgt[0] = lerp(SWING_HIP,    DEF_HIP,   s);  // FL hip 回默认
                 tgt[1] = lerp(SWING_THIGH,  DEF_THIGH, s);  // FL thigh 回默认
                 tgt[4] = lerp(FR_THIGH_PUSH, DEF_THIGH, s); // FR thigh 回默认
                 tgt[5] = lerp(FR_CALF_PUSH,  DEF_CALF,  s); // FR calf 回默认
+                tgt[7] = lerp(RL_THIGH_PUSH, DEF_THIGH, s); // RL thigh 回默认
+                tgt[8] = lerp(RL_CALF_PUSH,  DEF_CALF,  s); // RL calf 回默认
                 break;
             case 5:
                 tgt[5] = lerp(DEF_CALF, CALF_TUCK, s);  // FR calf 收起
