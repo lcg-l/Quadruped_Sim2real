@@ -94,11 +94,11 @@ struct Cfg
     double ang_vel_scale{0.25};
     double dof_pos_scale{1.0};
     double dof_vel_scale{0.05};
-    double action_scale{0.25};
+    std::vector<double> action_scale;     // per-joint, size = num_actions
     std::vector<double> cmd_scale;        // size 3
 
     double clip_obs{100.0};
-    double clip_action{0.5};
+    double clip_action{100.0};
 
     double pd_hz{1000.0};
     double rl_hz{50.0};
@@ -135,11 +135,11 @@ struct Cfg
         nh.param("ang_vel_scale",   ang_vel_scale,   0.25);
         nh.param("dof_pos_scale",   dof_pos_scale,   1.0);
         nh.param("dof_vel_scale",   dof_vel_scale,   0.05);
-        nh.param("action_scale",    action_scale,    0.25);
+        ok &= nh.getParam("action_scale",     action_scale);
         ok &= nh.getParam("cmd_scale",        cmd_scale);
 
         nh.param("clip_obs",        clip_obs,        100.0);
-        nh.param("clip_action",     clip_action,     0.5);
+        nh.param("clip_action",     clip_action,     100.0);
         nh.param("pd_hz",           pd_hz,           1000.0);
         nh.param("rl_hz",           rl_hz,           50.0);
         nh.param("cmd_vx_max",      cmd_vx_max,      1.0);
@@ -162,6 +162,7 @@ struct Cfg
             (int)kd.size() != num_actions ||
             (int)joint_lower.size() != num_actions ||
             (int)joint_upper.size() != num_actions ||
+            (int)action_scale.size() != num_actions ||
             (int)cmd_scale.size() != 3) {
             ROS_ERROR("[Cfg] vector size mismatch num_actions=%d", num_actions);
             return false;
@@ -524,31 +525,39 @@ private:
                 continue;
             }
 
-            // === 构造单步观测 (与 deploy_galileo_keyboard.py current_obs 一致) ===
-            // [cmd*scale (3), ang_vel*scale (3), gravity (3),
-            //  qj=(q-default)*scale (12), dqj=dq*scale (12), last_action (12)]
+            // === 构造单步观测 (与 go2/rough.py obs 顺序一致) ===
+            // [0:3]   gyro * ang_vel_scale
+            // [3:6]   -gravity
+            // [6:9]   commands (heading_command 模式下 cmd[2] 已转为 yaw_rate)
+            // [9:21]  dof_pos - default_angles
+            // [21:33] dof_vel * dof_vel_scale
+            // [33:45] last_action
             double cmd_local[3], avel[3], grav[3];
             { std::lock_guard<std::mutex> lk(cmd_mtx_); std::memcpy(cmd_local, cmd_, sizeof(cmd_)); }
             { std::lock_guard<std::mutex> lk(imu_mtx_);
               std::memcpy(avel, ang_vel_, sizeof(ang_vel_));
               std::memcpy(grav, gravity_, sizeof(gravity_));
             }
+
             std::vector<double> q_local, dq_local;
             { std::lock_guard<std::mutex> lk(joint_mtx_); q_local = q_; dq_local = dq_; }
 
-            current_obs[0] = (float)(cmd_local[0] * cfg_.cmd_scale[0]);
-            current_obs[1] = (float)(cmd_local[1] * cfg_.cmd_scale[1]);
-            current_obs[2] = (float)(cmd_local[2] * cfg_.cmd_scale[2]);
-            current_obs[3] = (float)(avel[0] * cfg_.ang_vel_scale);
-            current_obs[4] = (float)(avel[1] * cfg_.ang_vel_scale);
-            current_obs[5] = (float)(avel[2] * cfg_.ang_vel_scale);
-            current_obs[6] = (float)grav[0];
-            current_obs[7] = (float)grav[1];
-            current_obs[8] = (float)grav[2];
+            // gyro * scale
+            current_obs[0] = (float)(avel[0] * cfg_.ang_vel_scale);
+            current_obs[1] = (float)(avel[1] * cfg_.ang_vel_scale);
+            current_obs[2] = (float)(avel[2] * cfg_.ang_vel_scale);
+            // -gravity
+            current_obs[3] = (float)(grav[0]);
+            current_obs[4] = (float)(grav[1]);
+            current_obs[5] = (float)(grav[2]);
+            // commands * cmd_scale
+            current_obs[6] = (float)(cmd_local[0] * cfg_.cmd_scale[0]);
+            current_obs[7] = (float)(cmd_local[1] * cfg_.cmd_scale[1]);
+            current_obs[8] = (float)(cmd_local[2] * cfg_.cmd_scale[2]);
             for (int i = 0; i < N_; ++i) {
-                current_obs[9 + i]                 = (float)((q_local[i] - cfg_.default_angles[i]) * cfg_.dof_pos_scale);
-                current_obs[9 + N_ + i]            = (float)(dq_local[i] * cfg_.dof_vel_scale);
-                current_obs[9 + 2 * N_ + i]        = last_action_[i];
+                current_obs[9 + i]          = (float)((q_local[i] - cfg_.default_angles[i]) * cfg_.dof_pos_scale);
+                current_obs[9 + N_ + i]     = (float)(dq_local[i] * cfg_.dof_vel_scale);
+                current_obs[9 + 2 * N_ + i] = last_action_[i];
             }
             // clip
             for (auto& v : current_obs) v = std::clamp(v, (float)-cfg_.clip_obs, (float)cfg_.clip_obs);
@@ -572,7 +581,7 @@ private:
             std::vector<double> new_target(N_);
             for (int i = 0; i < N_; ++i) {
                 action[i] = std::clamp(action[i], (float)-cfg_.clip_action, (float)cfg_.clip_action);
-                new_target[i] = action[i] * cfg_.action_scale + cfg_.default_angles[i];
+                new_target[i] = action[i] * cfg_.action_scale[i] + cfg_.default_angles[i];
             }
             {
                 std::lock_guard<std::mutex> lk(rl_mtx_);
@@ -608,6 +617,15 @@ private:
             }
             pub_state_.publish(st);
             pub_target_.publish(tg);
+
+            // 打印进入 obs 的 cmd 值 (已乘 cmd_scale, 已 clamp)
+            double cmd_local[3];
+            { std::lock_guard<std::mutex> lk(cmd_mtx_); std::memcpy(cmd_local, cmd_, sizeof(cmd_)); }
+            ROS_INFO("[CMD->OBS] vx=%.3f vy=%.3f wz=%.3f  (scaled: %.3f %.3f %.3f)",
+                     cmd_local[0], cmd_local[1], cmd_local[2],
+                     cmd_local[0] * cfg_.cmd_scale[0],
+                     cmd_local[1] * cfg_.cmd_scale[1],
+                     cmd_local[2] * cfg_.cmd_scale[2]);
             rate.sleep();
         }
     }
