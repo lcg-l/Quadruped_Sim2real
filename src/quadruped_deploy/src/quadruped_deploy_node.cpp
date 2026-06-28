@@ -87,6 +87,8 @@ struct Cfg
     std::vector<double> sit_angles;
     std::vector<double> kp;
     std::vector<double> kd;
+    std::vector<double> joint_damping;     // MuJoCo joint damping 补偿 (Nm/(rad/s))
+    std::vector<double> joint_frictionloss;// MuJoCo joint frictionloss 补偿 (Nm)
     std::vector<double> joint_lower;      // URDF 限位
     std::vector<double> joint_upper;
 
@@ -128,6 +130,8 @@ struct Cfg
         ok &= nh.getParam("sit_angles",       sit_angles);
         ok &= nh.getParam("kp",               kp);
         ok &= nh.getParam("kd",               kd);
+        if (!nh.getParam("joint_damping",       joint_damping))       joint_damping.assign(num_actions, 0.0);
+        if (!nh.getParam("joint_frictionloss",  joint_frictionloss))  joint_frictionloss.assign(num_actions, 0.0);
         ok &= nh.getParam("joint_lower",      joint_lower);
         ok &= nh.getParam("joint_upper",      joint_upper);
 
@@ -501,15 +505,28 @@ private:
 
 
     // 发送 URDF 坐标系下的目标到电机
+    // 发送 URDF 坐标系下的目标到电机 (含 MuJoCo 阻尼/摩擦前馈补偿)
+    //   torque_ff = -damping * dq_motor - frictionloss * sign(dq_motor)
+    //   使真实电机行为匹配 MuJoCo 仿真中的关节阻尼和摩擦
     void sendUrdfTargets(const std::vector<double>& urdf_target)
     {
-        // 先在 URDF 系做 clip
+        constexpr double friction_deadband = 0.1;
         for (int i = 0; i < N_; ++i) {
             double t = std::clamp(urdf_target[i], cfg_.joint_lower[i], cfg_.joint_upper[i]);
             const double m_target = (t - cfg_.motor_zero_angles[i]) * cfg_.direction[i];
-            const float kp = (float)cfg_.kp[i];
-            const float kd = (float)cfg_.kd[i];
-            robot_->Motors[i]->pos_vel_kp_kd((float)m_target, 0.0f, kp, kd);
+            const double dq_motor = dq_[i] * cfg_.direction[i];
+
+            // MuJoCo 关节被动力矩补偿 (电机坐标系):
+            //   tau_urdf = -damping * urdf_dq - frictionloss * sign(urdf_dq)
+            //   tau_motor = tau_urdf * direction = -damping * dq_motor - frictionloss * sign(dq_motor)
+            double tau_ff = -cfg_.joint_damping[i] * dq_motor;
+            if (std::abs(dq_motor) > friction_deadband) {
+                tau_ff += -cfg_.joint_frictionloss[i] * std::copysign(1.0, dq_motor);
+            }
+
+            robot_->Motors[i]->pos_vel_tqe_kp_kd(
+                (float)m_target, 0.0f, (float)tau_ff,
+                (float)cfg_.kp[i], (float)cfg_.kd[i]);
         }
     }
 
@@ -525,10 +542,10 @@ private:
                 continue;
             }
 
-            // === 构造单步观测 (与 go2/rough.py obs 顺序一致) ===
-            // [0:3]   gyro * ang_vel_scale
-            // [3:6]   -gravity
-            // [6:9]   commands (heading_command 模式下 cmd[2] 已转为 yaw_rate)
+            // === 构造单步观测 (与训练环境 legged_robot.py 顺序一致) ===
+            // [0:3]   commands * cmd_scale
+            // [3:6]   ang_vel * ang_vel_scale
+            // [6:9]   projected_gravity
             // [9:21]  dof_pos - default_angles
             // [21:33] dof_vel * dof_vel_scale
             // [33:45] last_action
@@ -542,18 +559,18 @@ private:
             std::vector<double> q_local, dq_local;
             { std::lock_guard<std::mutex> lk(joint_mtx_); q_local = q_; dq_local = dq_; }
 
-            // gyro * scale
-            current_obs[0] = (float)(avel[0] * cfg_.ang_vel_scale);
-            current_obs[1] = (float)(avel[1] * cfg_.ang_vel_scale);
-            current_obs[2] = (float)(avel[2] * cfg_.ang_vel_scale);
-            // -gravity
-            current_obs[3] = (float)(grav[0]);
-            current_obs[4] = (float)(grav[1]);
-            current_obs[5] = (float)(grav[2]);
             // commands * cmd_scale
-            current_obs[6] = (float)(cmd_local[0] * cfg_.cmd_scale[0]);
-            current_obs[7] = (float)(cmd_local[1] * cfg_.cmd_scale[1]);
-            current_obs[8] = (float)(cmd_local[2] * cfg_.cmd_scale[2]);
+            current_obs[0] = (float)(cmd_local[0] * cfg_.cmd_scale[0]);
+            current_obs[1] = (float)(cmd_local[1] * cfg_.cmd_scale[1]);
+            current_obs[2] = (float)(cmd_local[2] * cfg_.cmd_scale[2]);
+            // ang_vel * ang_vel_scale
+            current_obs[3] = (float)(avel[0] * cfg_.ang_vel_scale);
+            current_obs[4] = (float)(avel[1] * cfg_.ang_vel_scale);
+            current_obs[5] = (float)(avel[2] * cfg_.ang_vel_scale);
+            // projected_gravity
+            current_obs[6] = (float)(grav[0]);
+            current_obs[7] = (float)(grav[1]);
+            current_obs[8] = (float)(grav[2]);
             for (int i = 0; i < N_; ++i) {
                 current_obs[9 + i]          = (float)((q_local[i] - cfg_.default_angles[i]) * cfg_.dof_pos_scale);
                 current_obs[9 + N_ + i]     = (float)(dq_local[i] * cfg_.dof_vel_scale);
