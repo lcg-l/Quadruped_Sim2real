@@ -30,13 +30,13 @@ default_angles:    [0.0, 0.9, -1.8,
 
 # PD 增益 (与训练 control 一致, 软增益)
 kp: [10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0]
-kd: [0.30, 0.30, 0.30, 0.30, 0.30, 0.30, 0.30, 0.30, 0.30, 0.30, 0.30, 0.30]
+kd: [0.20, 0.20, 0.20, 0.20, 0.20, 0.20, 0.20, 0.20, 0.20, 0.20, 0.20, 0.20]
 
 # MuJoCo 关节被动力矩前馈补偿 (可选, 默认为 0)
 # joint_damping: 关节阻尼系数 [Nm/(rad/s)], 用于补偿训练环境中的关节阻尼
 # joint_frictionloss: 关节摩擦损失 [Nm], 用于补偿训练环境中的库伦摩擦
-joint_damping: [0.30, 0.30, 0.30, 0.30, 0.30, 0.30, 0.30, 0.30, 0.30, 0.30, 0.30, 0.30]
-joint_frictionloss: [0.12, 0.12, 0.12, 0.12, 0.12, 0.12, 0.12, 0.12, 0.12, 0.12, 0.12, 0.12]
+joint_damping: [0.20, 0.20, 0.20, 0.20, 0.20, 0.20, 0.20, 0.20, 0.20, 0.20, 0.20, 0.20]
+joint_frictionloss: [0.06, 0.06, 0.06, 0.06, 0.06, 0.06, 0.06, 0.06, 0.06, 0.06, 0.06, 0.06]
 
 # 关节限位 (URDF 坐标系下, 与 4438 XML actuator 限位一致)
 joint_lower: [-0.6, -1.57, -2.5,
@@ -58,6 +58,28 @@ action_scale: [0.25, 0.25, 0.25,
                0.25, 0.25, 0.25,
                0.25, 0.25, 0.25,
                0.25, 0.25, 0.25]
+
+# 动态 PD 控制器: 来自训练工程 legged_gym/dynamic_pd.py
+# RUN 状态下按当前误差、速度、action 跳变量动态缩放 kp/kd。
+dynamic_pd:
+  enabled: true
+  kp_scale_min: 0.70
+  kp_scale_max: 1.30
+  kd_scale_min: 0.80
+  kd_scale_max: 1.80
+  position_error_ref_scale: 1.0
+  velocity_ref_scale: 1.0
+  action_delta_ref_scale: 1.0
+  kp_error_gain: 0.25
+  kp_velocity_gain: 0.20
+  kp_action_delta_gain: 0.15
+  kd_error_gain: 0.15
+  kd_velocity_gain: 0.40
+  kd_action_delta_gain: 0.30
+  filter_alpha: 0.20
+  filter_time_constant_s: 0.02
+  max_velocity: 9.5
+  hip_reduction: 1.0
 
 # cmd_scale: 与训练环境的 commands_scale 一致
 # commands_scale = [lin_vel_scale, lin_vel_scale, ang_vel_scale] = [2.0, 2.0, 0.25]

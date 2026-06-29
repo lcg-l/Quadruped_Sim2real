@@ -30,7 +30,6 @@
 //   obs.dqj  = m.dq * direction * scale
 
 #include <ros/ros.h>
-#include <ros/package.h>
 #include <sensor_msgs/Imu.h>
 #include <sensor_msgs/JointState.h>
 #include <geometry_msgs/Twist.h>
@@ -42,11 +41,14 @@
 
 #include <Eigen/Dense>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <fstream>
 #include <mutex>
 #include <shared_mutex>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -73,6 +75,55 @@ static const char* stateName(State s)
     }
     return "?";
 }
+
+struct DynamicPdCfg
+{
+    bool enabled{false};
+
+    double kp_scale_min{0.70};
+    double kp_scale_max{1.30};
+    double kd_scale_min{0.80};
+    double kd_scale_max{1.80};
+
+    double position_error_ref_scale{1.0};
+    double velocity_ref_scale{1.0};
+    double action_delta_ref_scale{1.0};
+
+    double kp_error_gain{0.25};
+    double kp_velocity_gain{0.20};
+    double kp_action_delta_gain{0.15};
+    double kd_error_gain{0.15};
+    double kd_velocity_gain{0.40};
+    double kd_action_delta_gain{0.30};
+
+    double filter_alpha{0.20};
+    double filter_time_constant_s{-1.0};
+
+    double max_velocity{9.5};
+    double hip_reduction{1.0};
+
+    void loadFromRos(ros::NodeHandle& nh)
+    {
+        nh.param("dynamic_pd/enabled", enabled, enabled);
+        nh.param("dynamic_pd/kp_scale_min", kp_scale_min, kp_scale_min);
+        nh.param("dynamic_pd/kp_scale_max", kp_scale_max, kp_scale_max);
+        nh.param("dynamic_pd/kd_scale_min", kd_scale_min, kd_scale_min);
+        nh.param("dynamic_pd/kd_scale_max", kd_scale_max, kd_scale_max);
+        nh.param("dynamic_pd/position_error_ref_scale", position_error_ref_scale, position_error_ref_scale);
+        nh.param("dynamic_pd/velocity_ref_scale", velocity_ref_scale, velocity_ref_scale);
+        nh.param("dynamic_pd/action_delta_ref_scale", action_delta_ref_scale, action_delta_ref_scale);
+        nh.param("dynamic_pd/kp_error_gain", kp_error_gain, kp_error_gain);
+        nh.param("dynamic_pd/kp_velocity_gain", kp_velocity_gain, kp_velocity_gain);
+        nh.param("dynamic_pd/kp_action_delta_gain", kp_action_delta_gain, kp_action_delta_gain);
+        nh.param("dynamic_pd/kd_error_gain", kd_error_gain, kd_error_gain);
+        nh.param("dynamic_pd/kd_velocity_gain", kd_velocity_gain, kd_velocity_gain);
+        nh.param("dynamic_pd/kd_action_delta_gain", kd_action_delta_gain, kd_action_delta_gain);
+        nh.param("dynamic_pd/filter_alpha", filter_alpha, filter_alpha);
+        nh.param("dynamic_pd/filter_time_constant_s", filter_time_constant_s, filter_time_constant_s);
+        nh.param("dynamic_pd/max_velocity", max_velocity, max_velocity);
+        nh.param("dynamic_pd/hip_reduction", hip_reduction, hip_reduction);
+    }
+};
 
 struct Cfg
 {
@@ -111,6 +162,8 @@ struct Cfg
 
     double stand_duration{3.0};
     double sit_duration{3.0};
+
+    DynamicPdCfg dynamic_pd;
 
     std::string policy_path_full;
 
@@ -151,6 +204,8 @@ struct Cfg
         nh.param("cmd_wz_max",      cmd_wz_max,      2.0);
         nh.param("stand_duration",  stand_duration,  3.0);
         nh.param("sit_duration",    sit_duration,    3.0);
+
+        dynamic_pd.loadFromRos(nh);
 
         ok &= nh.getParam("policy_path_full", policy_path_full);
 
@@ -272,7 +327,12 @@ public:
         dq_.assign(N_, 0.0);
         target_q_.assign(N_, 0.0);   // URDF 坐标系
         last_action_.assign(N_, 0.0f);
+        previous_action_.assign(N_, 0.0f);
         obs_.assign(cfg_.num_obs, 0.0f);
+        dynamic_kp_scale_.assign(N_, 1.0);
+        dynamic_kd_scale_.assign(N_, 1.0);
+        dynamic_kp_ = cfg_.kp;
+        dynamic_kd_ = cfg_.kd;
 
         cmd_[0] = cmd_[1] = cmd_[2] = 0.0;
         ang_vel_[0] = ang_vel_[1] = ang_vel_[2] = 0.0;
@@ -411,11 +471,18 @@ private:
             traj_t0_ = ros::Time::now();
         }
         if (target == State::RUN) {
-            // 复位 last_action 与 obs 历史
-            std::lock_guard<std::mutex> lk(rl_mtx_);
-            std::fill(last_action_.begin(), last_action_.end(), 0.0f);
-            std::fill(obs_.begin(), obs_.end(), 0.0f);
-            for (int i = 0; i < N_; ++i) target_q_[i] = cfg_.default_angles[i];
+            // 复位策略历史，避免进入 RUN 时动态 PD 看到旧 action 跳变
+            {
+                std::lock_guard<std::mutex> lk(rl_mtx_);
+                std::fill(last_action_.begin(), last_action_.end(), 0.0f);
+                std::fill(previous_action_.begin(), previous_action_.end(), 0.0f);
+                std::fill(obs_.begin(), obs_.end(), 0.0f);
+            }
+            {
+                std::lock_guard<std::mutex> lk(target_mtx_);
+                for (int i = 0; i < N_; ++i) target_q_[i] = cfg_.default_angles[i];
+            }
+            resetDynamicPd();
         }
         state_.store((int)target);
     }
@@ -474,7 +541,12 @@ private:
                         tgt = target_q_;
                     }
                     stair_action_.apply(tgt);
-                    sendUrdfTargets(tgt);
+                    if (cfg_.dynamic_pd.enabled) {
+                        updateDynamicPdGains(tgt);
+                        sendUrdfTargetsWithGains(tgt, dynamic_kp_, dynamic_kd_);
+                    } else {
+                        sendUrdfTargets(tgt);
+                    }
                     break;
                 }
             }
@@ -503,12 +575,113 @@ private:
     }
 
 
+    static double maxAbs(const std::vector<double>& values)
+    {
+        double result = 0.0;
+        for (double v : values) result = std::max(result, std::abs(v));
+        return result;
+    }
+
+    double dynamicPdAlpha() const
+    {
+        const double dt = 1.0 / std::max(cfg_.pd_hz, 1e-6);
+        double alpha = cfg_.dynamic_pd.filter_alpha;
+        if (cfg_.dynamic_pd.filter_time_constant_s > 0.0) {
+            alpha = 1.0 - std::exp(-dt / cfg_.dynamic_pd.filter_time_constant_s);
+        }
+        return std::clamp(alpha, 0.0, 1.0);
+    }
+
+    double scaledPolicyAction(int i, float action_value) const
+    {
+        double scaled = static_cast<double>(action_value) * cfg_.action_scale[i];
+        if (i % 3 == 0) scaled *= cfg_.dynamic_pd.hip_reduction;
+        return scaled;
+    }
+
+    void resetDynamicPd()
+    {
+        std::fill(dynamic_kp_scale_.begin(), dynamic_kp_scale_.end(), 1.0);
+        std::fill(dynamic_kd_scale_.begin(), dynamic_kd_scale_.end(), 1.0);
+        dynamic_kp_ = cfg_.kp;
+        dynamic_kd_ = cfg_.kd;
+    }
+
+    void updateDynamicPdGains(const std::vector<double>& urdf_target)
+    {
+        if ((int)dynamic_kp_scale_.size() != N_ || (int)dynamic_kd_scale_.size() != N_) {
+            dynamic_kp_scale_.assign(N_, 1.0);
+            dynamic_kd_scale_.assign(N_, 1.0);
+        }
+        dynamic_kp_.resize(N_);
+        dynamic_kd_.resize(N_);
+
+        std::vector<float> current_action;
+        std::vector<float> previous_action;
+        {
+            std::lock_guard<std::mutex> lk(rl_mtx_);
+            current_action = last_action_;
+            previous_action = previous_action_;
+        }
+        if ((int)current_action.size() != N_ || (int)previous_action.size() != N_) {
+            current_action.assign(N_, 0.0f);
+            previous_action.assign(N_, 0.0f);
+        }
+
+        constexpr double eps = 1e-6;
+        const auto& p = cfg_.dynamic_pd;
+        const double action_scale_ref = std::max(maxAbs(cfg_.action_scale), eps);
+        const double velocity_scale_ref = std::max(std::abs(p.max_velocity), eps);
+        const double pos_denom = std::max(std::abs(action_scale_ref * p.position_error_ref_scale), eps);
+        const double vel_denom = std::max(std::abs(velocity_scale_ref * p.velocity_ref_scale), eps);
+        const double action_delta_denom = std::max(std::abs(action_scale_ref * p.action_delta_ref_scale), eps);
+        const double kp_min = std::min(p.kp_scale_min, p.kp_scale_max);
+        const double kp_max = std::max(p.kp_scale_min, p.kp_scale_max);
+        const double kd_min = std::min(p.kd_scale_min, p.kd_scale_max);
+        const double kd_max = std::max(p.kd_scale_min, p.kd_scale_max);
+        const double alpha = dynamicPdAlpha();
+
+        for (int i = 0; i < N_; ++i) {
+            const double pos_error_ratio = std::abs(urdf_target[i] - q_[i]) / pos_denom;
+            const double velocity_ratio = std::abs(dq_[i]) / vel_denom;
+            const double action_delta_ratio =
+                std::abs(scaledPolicyAction(i, current_action[i]) -
+                         scaledPolicyAction(i, previous_action[i])) / action_delta_denom;
+
+            double kp_scale = 1.0
+                + p.kp_error_gain * pos_error_ratio
+                - p.kp_velocity_gain * velocity_ratio
+                - p.kp_action_delta_gain * action_delta_ratio;
+            double kd_scale = 1.0
+                + p.kd_error_gain * pos_error_ratio
+                + p.kd_velocity_gain * velocity_ratio
+                + p.kd_action_delta_gain * action_delta_ratio;
+
+            kp_scale = std::clamp(kp_scale, kp_min, kp_max);
+            kd_scale = std::clamp(kd_scale, kd_min, kd_max);
+
+            dynamic_kp_scale_[i] = (1.0 - alpha) * dynamic_kp_scale_[i] + alpha * kp_scale;
+            dynamic_kd_scale_[i] = (1.0 - alpha) * dynamic_kd_scale_[i] + alpha * kd_scale;
+            dynamic_kp_[i] = cfg_.kp[i] * dynamic_kp_scale_[i];
+            dynamic_kd_[i] = cfg_.kd[i] * dynamic_kd_scale_[i];
+        }
+    }
+
+
 
     // 发送 URDF 坐标系下的目标到电机
     // 发送 URDF 坐标系下的目标到电机 (含 MuJoCo 阻尼/摩擦前馈补偿)
     //   torque_ff = -damping * dq_motor - frictionloss * sign(dq_motor)
     //   使真实电机行为匹配 MuJoCo 仿真中的关节阻尼和摩擦
     void sendUrdfTargets(const std::vector<double>& urdf_target)
+    {
+        sendUrdfTargetsWithGains(urdf_target, cfg_.kp, cfg_.kd);
+    }
+
+    void sendUrdfTargetsWithGains(
+        const std::vector<double>& urdf_target,
+        const std::vector<double>& kp,
+        const std::vector<double>& kd)
     {
         constexpr double friction_deadband = 0.1;
         for (int i = 0; i < N_; ++i) {
@@ -526,7 +699,7 @@ private:
 
             robot_->Motors[i]->pos_vel_tqe_kp_kd(
                 (float)m_target, 0.0f, (float)tau_ff,
-                (float)cfg_.kp[i], (float)cfg_.kd[i]);
+                (float)kp[i], (float)kd[i]);
         }
     }
 
@@ -602,6 +775,7 @@ private:
             }
             {
                 std::lock_guard<std::mutex> lk(rl_mtx_);
+                previous_action_ = last_action_;
                 std::memcpy(last_action_.data(), action.data(), N_ * sizeof(float));
             }
             {
@@ -673,6 +847,9 @@ private:
     std::mutex rl_mtx_;
     std::vector<float> obs_;
     std::vector<float> last_action_;
+    std::vector<float> previous_action_;
+    std::vector<double> dynamic_kp_scale_, dynamic_kd_scale_;
+    std::vector<double> dynamic_kp_, dynamic_kd_;
     std::mutex traj_mtx_;
     std::vector<double> stand_start_q_, sit_start_q_;
     ros::Time traj_t0_;
