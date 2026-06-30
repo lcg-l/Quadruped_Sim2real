@@ -136,8 +136,10 @@ struct Cfg
     std::vector<double> default_angles;    // 策略 action=0 对应的 URDF 角度
     std::vector<double> motor_zero_angles; // 电机 m.q=0 对应的 URDF 角度
     std::vector<double> sit_angles;
-    std::vector<double> kp;
+    std::vector<double> kp;              // RUN 状态 PD 基准
     std::vector<double> kd;
+    std::vector<double> stand_sit_kp;    // STAND/SIT 共用 PD
+    std::vector<double> stand_sit_kd;
     std::vector<double> joint_damping;     // MuJoCo joint damping 补偿 (Nm/(rad/s))
     std::vector<double> joint_frictionloss;// MuJoCo joint frictionloss 补偿 (Nm)
     std::vector<double> joint_lower;      // URDF 限位
@@ -183,6 +185,8 @@ struct Cfg
         ok &= nh.getParam("sit_angles",       sit_angles);
         ok &= nh.getParam("kp",               kp);
         ok &= nh.getParam("kd",               kd);
+        if (!nh.getParam("stand_sit_kp",      stand_sit_kp)) stand_sit_kp = kp;
+        if (!nh.getParam("stand_sit_kd",      stand_sit_kd)) stand_sit_kd = kd;
         if (!nh.getParam("joint_damping",       joint_damping))       joint_damping.assign(num_actions, 0.0);
         if (!nh.getParam("joint_frictionloss",  joint_frictionloss))  joint_frictionloss.assign(num_actions, 0.0);
         ok &= nh.getParam("joint_lower",      joint_lower);
@@ -219,6 +223,8 @@ struct Cfg
             (int)sit_angles.size() != num_actions ||
             (int)kp.size() != num_actions ||
             (int)kd.size() != num_actions ||
+            (int)stand_sit_kp.size() != num_actions ||
+            (int)stand_sit_kd.size() != num_actions ||
             (int)joint_lower.size() != num_actions ||
             (int)joint_upper.size() != num_actions ||
             (int)action_scale.size() != num_actions ||
@@ -571,7 +577,7 @@ private:
                 tgt[i] = (*start_q)[i] * (1.0 - a) + to[i] * a;
             }
         }
-        sendUrdfTargets(tgt);
+        sendUrdfTargetsWithGains(tgt, cfg_.stand_sit_kp, cfg_.stand_sit_kd);
     }
 
 
