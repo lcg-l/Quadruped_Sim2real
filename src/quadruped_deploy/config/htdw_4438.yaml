@@ -13,7 +13,7 @@ joint_names: [
 direction: [ 1,  1,  1,
              1, -1, -1,
             -1,  1,  1,
-             -1, -1, -1]
+            -1, -1, -1]
 
 # 电机电气零位在 URDF 坐标系下对应的角度。
 # 这里保留原始调零姿态，不改硬件 set_zero，仅通过软件偏移完成新零位映射。
@@ -29,13 +29,13 @@ default_angles:    [0.0, 0.9, -1.8,
 
 
 # RUN 状态 PD 增益 (与训练 control.stiffness/damping 一致)
-# dynamic_pd 开启时以这组 kp/kd 作为缩放基准。
+# dynamic_pd 开启时以这组 kp/kd 作为缩放基准
 kp: [3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0, 3.0]
 kd: [0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5]
 
-# STAND/SIT 状态共用 PD 增益，可与 RUN 单独配置。
+# STAND/SIT 状态共用 PD 增益，可与 RUN 单独配置
 stand_sit_kp: [30.0, 30.0, 30.0, 30.0, 30.0, 30.0, 30.0, 30.0, 30.0, 30.0, 30.0, 30.0]
-stand_sit_kd: [1.8, 1.8, 1.8, 1.8, 1.8, 1.8, 1.8, 1.8, 1.8, 1.8, 1.8, 1.8]
+stand_sit_kd: [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
 
 # MuJoCo 关节被动力矩前馈补偿 (可选, 默认为 0)
 # joint_damping: 关节阻尼系数 [Nm/(rad/s)], 用于补偿训练环境中的关节阻尼
@@ -65,7 +65,7 @@ action_scale: [0.25, 0.25, 0.25,
                0.25, 0.25, 0.25]
 
 # 动态 PD 控制器: 来自训练工程 legged_gym/dynamic_pd.py
-# RUN 状态下按当前误差、速度、action 跳变量动态缩放 kp/kd。
+# RUN 状态下按当前误差、速度、action 跳变量动态缩放 kp/kd
 dynamic_pd:
   enabled: true
   kp_scale_min: 0.70
@@ -103,9 +103,9 @@ pd_hz: 1000.0
 rl_hz: 50.0
 
 # 速度指令范围
-cmd_vx_max: 1.5
+cmd_vx_max: 1.0
 cmd_vy_max: 1.5
-cmd_wz_max: 1.56
+cmd_wz_max: 3.14
 
 # 起立 / 蹲下 平滑过渡时长 (秒)
 stand_duration: 3.0

@@ -925,7 +925,7 @@ namespace livelybot_serial
             int motor_id = Motors[motor]->get_motor_id();
             ROS_INFO("%d, %d, %d\n", board_id, port_id, motor_id);
 
-            set_reset();
+            CANPorts[port_id]->set_reset(motor_id);
             ros::Duration(0.1).sleep();
             
             ROS_INFO("Motor %d settings have been successfully restored. Initiating zero position reset.", motor);

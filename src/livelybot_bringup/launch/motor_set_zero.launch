@@ -1,4 +1,8 @@
 <launch>
+  <!-- motor_index=-1: all motors; 0..11: only the selected Motors[] index. -->
+  <arg name="motor_index" default="-1"/>
   <include file='$(find livelybot_description)/launch/livelybot_description.launch' />
-  <node pkg="livelybot_bringup" name="motor_set_zero" type="motor_set_zero" output="screen" />
-</launch> 
+  <node pkg="livelybot_bringup" name="motor_set_zero" type="motor_set_zero" output="screen">
+    <param name="motor_index" value="$(arg motor_index)"/>
+  </node>
+</launch>

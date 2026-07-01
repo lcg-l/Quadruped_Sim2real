@@ -365,6 +365,7 @@ public:
         pd_thread_ = std::thread(&DeployNode::pdLoop, this);
         rl_thread_ = std::thread(&DeployNode::rlLoop, this);
         log_thread_ = std::thread(&DeployNode::logLoop, this);
+        motor_monitor_thread_ = std::thread(&DeployNode::motorMonitorLoop, this);
         ROS_INFO("[Deploy] started, initial state = IDLE");
     }
 
@@ -374,6 +375,7 @@ public:
         if (pd_thread_.joinable())  pd_thread_.join();
         if (rl_thread_.joinable())  rl_thread_.join();
         if (log_thread_.joinable()) log_thread_.join();
+        if (motor_monitor_thread_.joinable()) motor_monitor_thread_.join();
         // 安全释放电机
         if (robot_) {
             for (auto* m : robot_->Motors) m->stop();
@@ -827,6 +829,73 @@ private:
         }
     }
 
+    // ===== 电机通信监控循环 (10Hz 检测电机健康状态) =====
+    void motorMonitorLoop()
+    {
+        ros::Rate rate(10.0);
+        while (ros::ok() && running_.load()) {
+            bool healthy = checkMotorHealth();
+
+            if (!healthy && motor_comm_healthy_.load()) {
+                // 从健康变为不健康：触发保护
+                motor_comm_healthy_.store(false);
+                ROS_ERROR("[MotorMonitor] Motor communication lost or anomaly detected! Entering SIT state for safety.");
+
+                // 只有在非 IDLE 和非 SIT 状态时才触发进入 SIT
+                State cur = (State)state_.load();
+                if (cur != State::IDLE && cur != State::SIT) {
+                    transitionTo(State::SIT);
+                }
+            } else if (healthy && !motor_comm_healthy_.load()) {
+                // 从不健康恢复为健康
+                motor_comm_healthy_.store(true);
+                ROS_INFO("[MotorMonitor] Motor communication recovered.");
+            }
+
+            rate.sleep();
+        }
+    }
+
+    // ===== 检查电机健康状态 =====
+    bool checkMotorHealth()
+    {
+        ros::Time now = ros::Time::now();
+
+        for (int i = 0; i < N_; ++i) {
+            auto* motor = robot_->Motors[i];
+            auto* state = motor->get_current_motor_state();
+
+            if (!state) {
+                ROS_WARN_THROTTLE(1.0, "[MotorMonitor] Motor %d: state is null", i);
+                return false;
+            }
+
+            // 检查1: 数据超时（电机通信丢失）
+            double time_since_update = now.toSec() - state->time;
+            if (time_since_update > MOTOR_TIMEOUT_SEC) {
+                ROS_WARN_THROTTLE(1.0, "[MotorMonitor] Motor %d: timeout %.3f sec (last update %.3f)",
+                                  i, time_since_update, state->time);
+                return false;
+            }
+
+            // 检查2: 位置异常值（例如 position == -999 或超出合理范围）
+            if (std::abs(state->position) > MOTOR_POS_ANOMALY_THRESHOLD || state->position < -900) {
+                ROS_WARN_THROTTLE(1.0, "[MotorMonitor] Motor %d: position anomaly %.3f",
+                                  i, state->position);
+                return false;
+            }
+
+            // 检查3: 速度异常值
+            if (std::abs(state->velocity) > MOTOR_VEL_ANOMALY_THRESHOLD) {
+                ROS_WARN_THROTTLE(1.0, "[MotorMonitor] Motor %d: velocity anomaly %.3f",
+                                  i, state->velocity);
+                return false;
+            }
+        }
+
+        return true;
+    }
+
 private:
     ros::NodeHandle nh_, nhp_;
     Cfg cfg_;
@@ -840,6 +909,12 @@ private:
     bool a_latch_{false};
 
     action::StairClimb stair_action_;
+
+    // 电机通信健康检测
+    std::atomic<bool> motor_comm_healthy_{true};
+    static constexpr double MOTOR_TIMEOUT_SEC = 0.15;  // 电机数据超时阈值（秒）
+    static constexpr double MOTOR_POS_ANOMALY_THRESHOLD = 50.0;  // 位置异常阈值（rad）
+    static constexpr double MOTOR_VEL_ANOMALY_THRESHOLD = 100.0; // 速度异常阈值（rad/s）
 
     // 共享数据
     std::mutex imu_mtx_;
@@ -862,7 +937,7 @@ private:
 
     ros::Subscriber sub_imu_, sub_joy_, sub_cmd_;
     ros::Publisher  pub_state_, pub_target_;
-    std::thread     pd_thread_, rl_thread_, log_thread_;
+    std::thread     pd_thread_, rl_thread_, log_thread_, motor_monitor_thread_;
 };
 
 }  // namespace qd

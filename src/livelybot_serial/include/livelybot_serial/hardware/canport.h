@@ -39,6 +39,7 @@ public:
     void set_stop();
     void set_motor_runzero();
     void set_reset();
+    void set_reset(int id);
     void set_conf_write();
     int set_conf_write(int id);
     void send_get_motor_state_cmd();

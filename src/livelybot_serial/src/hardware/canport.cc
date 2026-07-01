@@ -276,6 +276,27 @@ void canport::set_reset()
 }
 
 /**
+ * @brief 设置指定电机复位
+ * @param id 电机ID
+ * @details 向指定电机发送复位命令，避免影响同端口其它电机
+ */
+void canport::set_reset(int id)
+{
+    // 设置命令类型
+    if (cdc_tr_message.head.s.cmd != MODE_RESET)
+    {
+        cdc_tr_message.head.s.head = 0XF7;
+        cdc_tr_message.head.s.cmd = MODE_RESET;
+        cdc_tr_message.head.s.len = 1;
+        memset(&cdc_tr_message.data, 0, cdc_tr_message.head.s.len);
+    }
+    cdc_tr_message.data.data[0] = id;
+    motor_send_2();
+    motor_send_2();
+    motor_send_2();
+}
+
+/**
  * @brief 设置配置写入
  * @details 向所有电机发送配置写入命令，并等待响应
  */

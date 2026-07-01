@@ -12,9 +12,13 @@
 #else
 #include "livelybot_serial/hardware/robot.h"  // 发布模式下使用安装包中的头文件
 #endif
-#include <iostream>  // 标准输入输出
-#include <thread>  // 线程库
 #include <condition_variable>  // 条件变量
+#include <cstdlib>
+#include <iostream>  // 标准输入输出
+#include <limits>
+#include <string>
+#include <thread>  // 线程库
+#include <vector>
 
 /**
  * @brief 主函数，程序入口点。
@@ -25,17 +29,67 @@
  * @param argv 命令行参数数组
  * @return 退出状态码
  */
+namespace
+{
+
+bool parseMotorIndex(const std::string& text, int& motor_index)
+{
+    char* end = nullptr;
+    const long value = std::strtol(text.c_str(), &end, 10);
+    if (end == text.c_str() || *end != '\0' ||
+        value < std::numeric_limits<int>::min() ||
+        value > std::numeric_limits<int>::max()) {
+        return false;
+    }
+    motor_index = static_cast<int>(value);
+    return true;
+}
+
+}  // namespace
+
 int main(int argc, char **argv)
 {
     ros::init(argc, argv, "test_reset_zero");  // 初始化ROS节点，名称为"test_reset_zero"
     ros::NodeHandle n;  // 创建节点句柄，用于与ROS通信
+    ros::NodeHandle nh_private("~");
     ros::Rate r(100);  // 设置循环频率为100Hz
+
+    int motor_index = -1;
+    nh_private.param("motor_index", motor_index, -1);
+
+    std::vector<std::string> args;
+    ros::removeROSArgs(argc, argv, args);
+    if (args.size() > 2) {
+        ROS_ERROR("Usage: motor_set_zero [motor_index], motor_index=-1 means all motors");
+        return 1;
+    }
+    if (args.size() == 2 && !parseMotorIndex(args[1], motor_index)) {
+        ROS_ERROR("Invalid motor_index '%s'; expected integer -1 or 0..11", args[1].c_str());
+        return 1;
+    }
+
     livelybot_serial::robot rb;  // 创建机器人对象
+
+    if (motor_index >= static_cast<int>(rb.Motors.size())) {
+        ROS_ERROR("motor_index %d out of range, valid range is -1 or 0..%zu",
+                  motor_index, rb.Motors.empty() ? 0 : rb.Motors.size() - 1);
+        return 1;
+    }
+    if (motor_index < -1) {
+        ROS_ERROR("motor_index %d out of range, valid range is -1 or 0..%zu",
+                  motor_index, rb.Motors.empty() ? 0 : rb.Motors.size() - 1);
+        return 1;
+    }
 
     ROS_INFO("\033[1;32mSTART\033[0m");  // 输出启动信息，带绿色前缀
     // ========================== singlethread send =====================
-    rb.set_reset_zero();  // 重置所有电机的零位
-    // rb.set_reset_zero({0, 1, 3, 4});  // 指定电机重置零位，参数是 Motors 向量的索引
+    if (motor_index == -1) {
+        ROS_INFO("Resetting zero position for all %zu motors", rb.Motors.size());
+        rb.set_reset_zero();  // 重置所有电机的零位
+    } else {
+        ROS_INFO("Resetting zero position for motor_index=%d only", motor_index);
+        rb.set_reset_zero({motor_index});  // 参数是 Motors 向量的 0-based 索引
+    }
 
     ros::Duration(1.5).sleep();  // 延时1.5秒，方便查看执行结果，可根据需要去掉
     while (ros::ok())  // ROS主循环，节点持续运行直到退出
