@@ -30,6 +30,7 @@
 //   obs.dqj  = m.dq * direction * scale
 
 #include <ros/ros.h>
+#include <ros/package.h>
 #include <sensor_msgs/Imu.h>
 #include <sensor_msgs/JointState.h>
 #include <geometry_msgs/Twist.h>
@@ -45,14 +46,14 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstring>
 #include <fstream>
+#include <memory>
 #include <mutex>
 #include <shared_mutex>
 #include <string>
 #include <thread>
 #include <vector>
-
-#include "stair_climb.h"
 
 namespace qd
 {
@@ -125,6 +126,28 @@ struct DynamicPdCfg
     }
 };
 
+struct MotorProtectionCfg
+{
+    bool enabled{true};
+    double timeout_sec{0.15};
+    double position_threshold{50.0};
+    double velocity_threshold{100.0};
+    double startup_grace_sec{1.0};
+
+    void loadFromRos(ros::NodeHandle& nh)
+    {
+        nh.param("motor_protection/enabled", enabled, enabled);
+        nh.param("motor_protection/timeout_sec", timeout_sec, timeout_sec);
+        nh.param("motor_protection/position_threshold", position_threshold, position_threshold);
+        nh.param("motor_protection/velocity_threshold", velocity_threshold, velocity_threshold);
+        nh.param("motor_protection/startup_grace_sec", startup_grace_sec, startup_grace_sec);
+        timeout_sec = std::max(0.01, timeout_sec);
+        position_threshold = std::max(1.0, position_threshold);
+        velocity_threshold = std::max(1.0, velocity_threshold);
+        startup_grace_sec = std::max(0.0, startup_grace_sec);
+    }
+};
+
 struct Cfg
 {
     int                 num_actions{12};
@@ -138,10 +161,12 @@ struct Cfg
     std::vector<double> sit_angles;
     std::vector<double> kp;              // RUN 状态 PD 基准
     std::vector<double> kd;
-    std::vector<double> stand_sit_kp;    // STAND/SIT 共用 PD
-    std::vector<double> stand_sit_kd;
-    std::vector<double> joint_damping;     // MuJoCo joint damping 补偿 (Nm/(rad/s))
-    std::vector<double> joint_frictionloss;// MuJoCo joint frictionloss 补偿 (Nm)
+    std::vector<double> joint_damping;   // MuJoCo passive damping mirrored as torque feed-forward
+    std::vector<double> joint_frictionloss;
+    std::vector<double> stand_kp;        // STAND 单独 PD
+    std::vector<double> stand_kd;
+    std::vector<double> sit_kp;          // SIT 单独 PD
+    std::vector<double> sit_kd;
     std::vector<double> joint_lower;      // URDF 限位
     std::vector<double> joint_upper;
 
@@ -149,11 +174,11 @@ struct Cfg
     double ang_vel_scale{0.25};
     double dof_pos_scale{1.0};
     double dof_vel_scale{0.05};
-    std::vector<double> action_scale;     // per-joint, size = num_actions
+    double action_scale{0.25};
     std::vector<double> cmd_scale;        // size 3
 
     double clip_obs{100.0};
-    double clip_action{100.0};
+    double clip_action{0.5};
 
     double pd_hz{1000.0};
     double rl_hz{50.0};
@@ -166,6 +191,7 @@ struct Cfg
     double sit_duration{3.0};
 
     DynamicPdCfg dynamic_pd;
+    MotorProtectionCfg motor_protection;
 
     std::string policy_path_full;
 
@@ -185,10 +211,28 @@ struct Cfg
         ok &= nh.getParam("sit_angles",       sit_angles);
         ok &= nh.getParam("kp",               kp);
         ok &= nh.getParam("kd",               kd);
-        if (!nh.getParam("stand_sit_kp",      stand_sit_kp)) stand_sit_kp = kp;
-        if (!nh.getParam("stand_sit_kd",      stand_sit_kd)) stand_sit_kd = kd;
-        if (!nh.getParam("joint_damping",       joint_damping))       joint_damping.assign(num_actions, 0.0);
-        if (!nh.getParam("joint_frictionloss",  joint_frictionloss))  joint_frictionloss.assign(num_actions, 0.0);
+        if (!nh.getParam("joint_damping", joint_damping)) {
+            joint_damping.assign(num_actions, 0.0);
+        }
+        if (!nh.getParam("joint_frictionloss", joint_frictionloss)) {
+            joint_frictionloss.assign(num_actions, 0.0);
+        }
+        if (!nh.getParam("stand_kp", stand_kp) &&
+            !nh.getParam("stand_sit_kp", stand_kp)) {
+            stand_kp = kp;
+        }
+        if (!nh.getParam("stand_kd", stand_kd) &&
+            !nh.getParam("stand_sit_kd", stand_kd)) {
+            stand_kd = kd;
+        }
+        if (!nh.getParam("sit_kp", sit_kp) &&
+            !nh.getParam("stand_sit_kp", sit_kp)) {
+            sit_kp = stand_kp;
+        }
+        if (!nh.getParam("sit_kd", sit_kd) &&
+            !nh.getParam("stand_sit_kd", sit_kd)) {
+            sit_kd = stand_kd;
+        }
         ok &= nh.getParam("joint_lower",      joint_lower);
         ok &= nh.getParam("joint_upper",      joint_upper);
 
@@ -196,11 +240,11 @@ struct Cfg
         nh.param("ang_vel_scale",   ang_vel_scale,   0.25);
         nh.param("dof_pos_scale",   dof_pos_scale,   1.0);
         nh.param("dof_vel_scale",   dof_vel_scale,   0.05);
-        ok &= nh.getParam("action_scale",     action_scale);
+        nh.param("action_scale",    action_scale,    0.25);
         ok &= nh.getParam("cmd_scale",        cmd_scale);
 
         nh.param("clip_obs",        clip_obs,        100.0);
-        nh.param("clip_action",     clip_action,     100.0);
+        nh.param("clip_action",     clip_action,     0.5);
         nh.param("pd_hz",           pd_hz,           1000.0);
         nh.param("rl_hz",           rl_hz,           50.0);
         nh.param("cmd_vx_max",      cmd_vx_max,      1.0);
@@ -210,6 +254,7 @@ struct Cfg
         nh.param("sit_duration",    sit_duration,    3.0);
 
         dynamic_pd.loadFromRos(nh);
+        motor_protection.loadFromRos(nh);
 
         ok &= nh.getParam("policy_path_full", policy_path_full);
 
@@ -223,11 +268,14 @@ struct Cfg
             (int)sit_angles.size() != num_actions ||
             (int)kp.size() != num_actions ||
             (int)kd.size() != num_actions ||
-            (int)stand_sit_kp.size() != num_actions ||
-            (int)stand_sit_kd.size() != num_actions ||
+            (int)joint_damping.size() != num_actions ||
+            (int)joint_frictionloss.size() != num_actions ||
+            (int)stand_kp.size() != num_actions ||
+            (int)stand_kd.size() != num_actions ||
+            (int)sit_kp.size() != num_actions ||
+            (int)sit_kd.size() != num_actions ||
             (int)joint_lower.size() != num_actions ||
             (int)joint_upper.size() != num_actions ||
-            (int)action_scale.size() != num_actions ||
             (int)cmd_scale.size() != 3) {
             ROS_ERROR("[Cfg] vector size mismatch num_actions=%d", num_actions);
             return false;
@@ -343,6 +391,7 @@ public:
         cmd_[0] = cmd_[1] = cmd_[2] = 0.0;
         ang_vel_[0] = ang_vel_[1] = ang_vel_[2] = 0.0;
         gravity_[0] = 0; gravity_[1] = 0; gravity_[2] = -1.0;
+        protection_started_at_ = ros::Time::now();
 
         state_.store((int)State::IDLE);
         stand_start_q_.assign(N_, 0.0);
@@ -365,7 +414,9 @@ public:
         pd_thread_ = std::thread(&DeployNode::pdLoop, this);
         rl_thread_ = std::thread(&DeployNode::rlLoop, this);
         log_thread_ = std::thread(&DeployNode::logLoop, this);
-        motor_monitor_thread_ = std::thread(&DeployNode::motorMonitorLoop, this);
+        if (cfg_.motor_protection.enabled) {
+            motor_monitor_thread_ = std::thread(&DeployNode::motorMonitorLoop, this);
+        }
         ROS_INFO("[Deploy] started, initial state = IDLE");
     }
 
@@ -443,15 +494,6 @@ private:
         } else if (msg->lb < 0.5) {
             lb_latch_ = false;
         }
-
-        // A 键: 在 RUN 状态触发上楼梯辅助序列
-        if (msg->a > 0.5 && !a_latch_) {
-            a_latch_ = true;
-            if (state_.load() == (int)State::RUN)
-                stair_action_.trigger();
-        } else if (msg->a < 0.5) {
-            a_latch_ = false;
-        }
     }
 
     // ===== 状态机切换 =====
@@ -479,7 +521,7 @@ private:
             traj_t0_ = ros::Time::now();
         }
         if (target == State::RUN) {
-            // 复位策略历史，避免进入 RUN 时动态 PD 看到旧 action 跳变
+            // 复位策略历史，避免进入 RUN 时动态 PD 看到旧 action 跳变。
             {
                 std::lock_guard<std::mutex> lk(rl_mtx_);
                 std::fill(last_action_.begin(), last_action_.end(), 0.0f);
@@ -548,7 +590,6 @@ private:
                         std::lock_guard<std::mutex> lk(target_mtx_);
                         tgt = target_q_;
                     }
-                    stair_action_.apply(tgt);
                     if (cfg_.dynamic_pd.enabled) {
                         updateDynamicPdGains(tgt);
                         sendUrdfTargetsWithGains(tgt, dynamic_kp_, dynamic_kd_);
@@ -579,15 +620,11 @@ private:
                 tgt[i] = (*start_q)[i] * (1.0 - a) + to[i] * a;
             }
         }
-        sendUrdfTargetsWithGains(tgt, cfg_.stand_sit_kp, cfg_.stand_sit_kd);
-    }
-
-
-    static double maxAbs(const std::vector<double>& values)
-    {
-        double result = 0.0;
-        for (double v : values) result = std::max(result, std::abs(v));
-        return result;
+        if (s == State::STAND) {
+            sendUrdfTargetsWithGains(tgt, cfg_.stand_kp, cfg_.stand_kd);
+        } else {
+            sendUrdfTargetsWithGains(tgt, cfg_.sit_kp, cfg_.sit_kd);
+        }
     }
 
     double dynamicPdAlpha() const
@@ -602,7 +639,7 @@ private:
 
     double scaledPolicyAction(int i, float action_value) const
     {
-        double scaled = static_cast<double>(action_value) * cfg_.action_scale[i];
+        double scaled = static_cast<double>(action_value) * cfg_.action_scale;
         if (i % 3 == 0) scaled *= cfg_.dynamic_pd.hip_reduction;
         return scaled;
     }
@@ -638,7 +675,7 @@ private:
 
         constexpr double eps = 1e-6;
         const auto& p = cfg_.dynamic_pd;
-        const double action_scale_ref = std::max(maxAbs(cfg_.action_scale), eps);
+        const double action_scale_ref = std::max(std::abs(cfg_.action_scale), eps);
         const double velocity_scale_ref = std::max(std::abs(p.max_velocity), eps);
         const double pos_denom = std::max(std::abs(action_scale_ref * p.position_error_ref_scale), eps);
         const double vel_denom = std::max(std::abs(velocity_scale_ref * p.velocity_ref_scale), eps);
@@ -675,12 +712,7 @@ private:
         }
     }
 
-
-
     // 发送 URDF 坐标系下的目标到电机
-    // 发送 URDF 坐标系下的目标到电机 (含 MuJoCo 阻尼/摩擦前馈补偿)
-    //   torque_ff = -damping * dq_motor - frictionloss * sign(dq_motor)
-    //   使真实电机行为匹配 MuJoCo 仿真中的关节阻尼和摩擦
     void sendUrdfTargets(const std::vector<double>& urdf_target)
     {
         sendUrdfTargetsWithGains(urdf_target, cfg_.kp, cfg_.kd);
@@ -691,23 +723,18 @@ private:
         const std::vector<double>& kp,
         const std::vector<double>& kd)
     {
-        constexpr double friction_deadband = 0.1;
+        // 先在 URDF 系做 clip
         for (int i = 0; i < N_; ++i) {
             double t = std::clamp(urdf_target[i], cfg_.joint_lower[i], cfg_.joint_upper[i]);
             const double m_target = (t - cfg_.motor_zero_angles[i]) * cfg_.direction[i];
             const double dq_motor = dq_[i] * cfg_.direction[i];
-
-            // MuJoCo 关节被动力矩补偿 (电机坐标系):
-            //   tau_urdf = -damping * urdf_dq - frictionloss * sign(urdf_dq)
-            //   tau_motor = tau_urdf * direction = -damping * dq_motor - frictionloss * sign(dq_motor)
             double tau_ff = -cfg_.joint_damping[i] * dq_motor;
+            constexpr double friction_deadband = 0.1;
             if (std::abs(dq_motor) > friction_deadband) {
-                tau_ff += -cfg_.joint_frictionloss[i] * std::copysign(1.0, dq_motor);
+                tau_ff -= cfg_.joint_frictionloss[i] * std::copysign(1.0, dq_motor);
             }
-
             robot_->Motors[i]->pos_vel_tqe_kp_kd(
-                (float)m_target, 0.0f, (float)tau_ff,
-                (float)kp[i], (float)kd[i]);
+                (float)m_target, 0.0f, (float)tau_ff, (float)kp[i], (float)kd[i]);
         }
     }
 
@@ -723,39 +750,31 @@ private:
                 continue;
             }
 
-            // === 构造单步观测 (与训练环境 legged_robot.py 顺序一致) ===
-            // [0:3]   commands * cmd_scale
-            // [3:6]   ang_vel * ang_vel_scale
-            // [6:9]   projected_gravity
-            // [9:21]  dof_pos - default_angles
-            // [21:33] dof_vel * dof_vel_scale
-            // [33:45] last_action
+            // === 构造单步观测 (与 deploy_galileo_keyboard.py current_obs 一致) ===
+            // [cmd*scale (3), ang_vel*scale (3), gravity (3),
+            //  qj=(q-default)*scale (12), dqj=dq*scale (12), last_action (12)]
             double cmd_local[3], avel[3], grav[3];
             { std::lock_guard<std::mutex> lk(cmd_mtx_); std::memcpy(cmd_local, cmd_, sizeof(cmd_)); }
             { std::lock_guard<std::mutex> lk(imu_mtx_);
               std::memcpy(avel, ang_vel_, sizeof(ang_vel_));
               std::memcpy(grav, gravity_, sizeof(gravity_));
             }
-
             std::vector<double> q_local, dq_local;
             { std::lock_guard<std::mutex> lk(joint_mtx_); q_local = q_; dq_local = dq_; }
 
-            // commands * cmd_scale
             current_obs[0] = (float)(cmd_local[0] * cfg_.cmd_scale[0]);
             current_obs[1] = (float)(cmd_local[1] * cfg_.cmd_scale[1]);
             current_obs[2] = (float)(cmd_local[2] * cfg_.cmd_scale[2]);
-            // ang_vel * ang_vel_scale
             current_obs[3] = (float)(avel[0] * cfg_.ang_vel_scale);
             current_obs[4] = (float)(avel[1] * cfg_.ang_vel_scale);
             current_obs[5] = (float)(avel[2] * cfg_.ang_vel_scale);
-            // projected_gravity
-            current_obs[6] = (float)(grav[0]);
-            current_obs[7] = (float)(grav[1]);
-            current_obs[8] = (float)(grav[2]);
+            current_obs[6] = (float)grav[0];
+            current_obs[7] = (float)grav[1];
+            current_obs[8] = (float)grav[2];
             for (int i = 0; i < N_; ++i) {
-                current_obs[9 + i]          = (float)((q_local[i] - cfg_.default_angles[i]) * cfg_.dof_pos_scale);
-                current_obs[9 + N_ + i]     = (float)(dq_local[i] * cfg_.dof_vel_scale);
-                current_obs[9 + 2 * N_ + i] = last_action_[i];
+                current_obs[9 + i]                 = (float)((q_local[i] - cfg_.default_angles[i]) * cfg_.dof_pos_scale);
+                current_obs[9 + N_ + i]            = (float)(dq_local[i] * cfg_.dof_vel_scale);
+                current_obs[9 + 2 * N_ + i]        = last_action_[i];
             }
             // clip
             for (auto& v : current_obs) v = std::clamp(v, (float)-cfg_.clip_obs, (float)cfg_.clip_obs);
@@ -779,7 +798,7 @@ private:
             std::vector<double> new_target(N_);
             for (int i = 0; i < N_; ++i) {
                 action[i] = std::clamp(action[i], (float)-cfg_.clip_action, (float)cfg_.clip_action);
-                new_target[i] = action[i] * cfg_.action_scale[i] + cfg_.default_angles[i];
+                new_target[i] = action[i] * cfg_.action_scale + cfg_.default_angles[i];
             }
             {
                 std::lock_guard<std::mutex> lk(rl_mtx_);
@@ -793,6 +812,73 @@ private:
 
             rate.sleep();
         }
+    }
+
+    void motorMonitorLoop()
+    {
+        ros::Rate rate(10.0);
+        while (ros::ok() && running_.load()) {
+            const bool healthy = checkMotorHealth();
+
+            if (!healthy && motor_comm_healthy_.load()) {
+                motor_comm_healthy_.store(false);
+                ROS_ERROR("[MotorMonitor] Motor feedback lost or abnormal. Switching to SIT for protection.");
+
+                const State cur = (State)state_.load();
+                if (cur != State::IDLE && cur != State::SIT) {
+                    transitionTo(State::SIT);
+                }
+            } else if (healthy && !motor_comm_healthy_.load()) {
+                motor_comm_healthy_.store(true);
+                ROS_INFO("[MotorMonitor] Motor feedback recovered.");
+            }
+
+            rate.sleep();
+        }
+    }
+
+    bool checkMotorHealth()
+    {
+        const ros::Time now = ros::Time::now();
+        if ((now - protection_started_at_).toSec() < cfg_.motor_protection.startup_grace_sec) {
+            return true;
+        }
+
+        for (int i = 0; i < N_; ++i) {
+            auto* state = robot_->Motors[i]->get_current_motor_state();
+            if (state == nullptr) {
+                ROS_WARN_THROTTLE(1.0, "[MotorMonitor] Motor %d state is null", i);
+                return false;
+            }
+            if (!std::isfinite(state->position) ||
+                !std::isfinite(state->velocity) ||
+                !std::isfinite(state->torque)) {
+                ROS_WARN_THROTTLE(1.0, "[MotorMonitor] Motor %d state has non-finite value", i);
+                return false;
+            }
+
+            const double age = now.toSec() - state->time;
+            if (state->time <= 0.0 || age > cfg_.motor_protection.timeout_sec) {
+                ROS_WARN_THROTTLE(1.0, "[MotorMonitor] Motor %d timeout %.3fs last=%.3f",
+                                  i, age, state->time);
+                return false;
+            }
+
+            if (std::abs(state->position) > cfg_.motor_protection.position_threshold ||
+                state->position < -900.0) {
+                ROS_WARN_THROTTLE(1.0, "[MotorMonitor] Motor %d position anomaly %.3f",
+                                  i, state->position);
+                return false;
+            }
+
+            if (std::abs(state->velocity) > cfg_.motor_protection.velocity_threshold) {
+                ROS_WARN_THROTTLE(1.0, "[MotorMonitor] Motor %d velocity anomaly %.3f",
+                                  i, state->velocity);
+                return false;
+            }
+        }
+
+        return true;
     }
 
     // ===== 日志循环 (10Hz 发布关节状态) =====
@@ -816,84 +902,8 @@ private:
             }
             pub_state_.publish(st);
             pub_target_.publish(tg);
-
-            // 打印进入 obs 的 cmd 值 (已乘 cmd_scale, 已 clamp)
-            double cmd_local[3];
-            { std::lock_guard<std::mutex> lk(cmd_mtx_); std::memcpy(cmd_local, cmd_, sizeof(cmd_)); }
-            ROS_INFO("[CMD->OBS] vx=%.3f vy=%.3f wz=%.3f  (scaled: %.3f %.3f %.3f)",
-                     cmd_local[0], cmd_local[1], cmd_local[2],
-                     cmd_local[0] * cfg_.cmd_scale[0],
-                     cmd_local[1] * cfg_.cmd_scale[1],
-                     cmd_local[2] * cfg_.cmd_scale[2]);
             rate.sleep();
         }
-    }
-
-    // ===== 电机通信监控循环 (10Hz 检测电机健康状态) =====
-    void motorMonitorLoop()
-    {
-        ros::Rate rate(10.0);
-        while (ros::ok() && running_.load()) {
-            bool healthy = checkMotorHealth();
-
-            if (!healthy && motor_comm_healthy_.load()) {
-                // 从健康变为不健康：触发保护
-                motor_comm_healthy_.store(false);
-                ROS_ERROR("[MotorMonitor] Motor communication lost or anomaly detected! Entering SIT state for safety.");
-
-                // 只有在非 IDLE 和非 SIT 状态时才触发进入 SIT
-                State cur = (State)state_.load();
-                if (cur != State::IDLE && cur != State::SIT) {
-                    transitionTo(State::SIT);
-                }
-            } else if (healthy && !motor_comm_healthy_.load()) {
-                // 从不健康恢复为健康
-                motor_comm_healthy_.store(true);
-                ROS_INFO("[MotorMonitor] Motor communication recovered.");
-            }
-
-            rate.sleep();
-        }
-    }
-
-    // ===== 检查电机健康状态 =====
-    bool checkMotorHealth()
-    {
-        ros::Time now = ros::Time::now();
-
-        for (int i = 0; i < N_; ++i) {
-            auto* motor = robot_->Motors[i];
-            auto* state = motor->get_current_motor_state();
-
-            if (!state) {
-                ROS_WARN_THROTTLE(1.0, "[MotorMonitor] Motor %d: state is null", i);
-                return false;
-            }
-
-            // 检查1: 数据超时（电机通信丢失）
-            double time_since_update = now.toSec() - state->time;
-            if (time_since_update > MOTOR_TIMEOUT_SEC) {
-                ROS_WARN_THROTTLE(1.0, "[MotorMonitor] Motor %d: timeout %.3f sec (last update %.3f)",
-                                  i, time_since_update, state->time);
-                return false;
-            }
-
-            // 检查2: 位置异常值（例如 position == -999 或超出合理范围）
-            if (std::abs(state->position) > MOTOR_POS_ANOMALY_THRESHOLD || state->position < -900) {
-                ROS_WARN_THROTTLE(1.0, "[MotorMonitor] Motor %d: position anomaly %.3f",
-                                  i, state->position);
-                return false;
-            }
-
-            // 检查3: 速度异常值
-            if (std::abs(state->velocity) > MOTOR_VEL_ANOMALY_THRESHOLD) {
-                ROS_WARN_THROTTLE(1.0, "[MotorMonitor] Motor %d: velocity anomaly %.3f",
-                                  i, state->velocity);
-                return false;
-            }
-        }
-
-        return true;
     }
 
 private:
@@ -906,15 +916,8 @@ private:
     std::atomic<int>  state_{(int)State::IDLE};
     std::atomic<bool> running_{false};
     bool lb_latch_{false};
-    bool a_latch_{false};
-
-    action::StairClimb stair_action_;
-
-    // 电机通信健康检测
     std::atomic<bool> motor_comm_healthy_{true};
-    static constexpr double MOTOR_TIMEOUT_SEC = 0.15;  // 电机数据超时阈值（秒）
-    static constexpr double MOTOR_POS_ANOMALY_THRESHOLD = 50.0;  // 位置异常阈值（rad）
-    static constexpr double MOTOR_VEL_ANOMALY_THRESHOLD = 100.0; // 速度异常阈值（rad/s）
+    ros::Time protection_started_at_;
 
     // 共享数据
     std::mutex imu_mtx_;

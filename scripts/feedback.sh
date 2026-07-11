@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 调零后查看 12 电机的版本和实际位置/速度/力矩
-set -euo pipefail
+set -eo pipefail
 cd "$(dirname "$0")/.."
 
 prepare_device_permissions() {
@@ -41,5 +41,7 @@ prepare_device_permissions() {
 prepare_device_permissions
 # 远端环境可能把 ROS console 设成只输出 ERROR，反馈信息全部是 INFO。
 unset ROSCONSOLE_CONFIG_FILE
+set +u
 source devel/setup.bash
+set -u
 roslaunch quadruped_deploy feedback_htdw_4438.launch "$@"
