@@ -2,6 +2,9 @@
 <!-- HTDW-4438 四足部署主入口
      需要权限: /dev/ttyACM*, /dev/ttyS7, /dev/input/js0 -->
 <launch>
+  <arg name="policy1_path" default="$(find quadruped_deploy)/policy/policy1.rknn"/>
+  <arg name="policy2_path" default="$(find quadruped_deploy)/policy/policy2.rknn"/>
+
   <!-- 1) 加载 12 电机硬件参数 (livelybot_serial::robot 在构造时读取) -->
   <rosparam file="$(find quadruped_deploy)/config/htdw_4438_hardware.yaml" command="load"/>
 
@@ -19,7 +22,9 @@
   <node pkg="quadruped_deploy" type="quadruped_deploy_node" name="quadruped_deploy_node"
         output="screen" required="true">
     <rosparam file="$(find quadruped_deploy)/config/htdw_4438.yaml" command="load"/>
-    <param name="policy_path_full"
-           value="$(find quadruped_deploy)/policy/policy_htdw_4438_himloco.rknn"/>
+    <param name="policy1_path_full"
+           value="$(arg policy1_path)"/>
+    <param name="policy2_path_full"
+           value="$(arg policy2_path)"/>
   </node>
 </launch>

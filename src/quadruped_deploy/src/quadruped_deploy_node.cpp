@@ -17,8 +17,9 @@
 //
 // 手柄按键 (LT+RT 作为安全锁):
 //   LT+RT + start  => STAND
-//   LT+RT + lb     => 切换 STAND <-> RUN
+//   LT+RT + lb     => 切换 STAND <-> RUN，进入 RUN 时默认 policy1
 //   LT+RT + rb     => SIT
+//   x              => RUN 中切换 policy1 <-> policy2
 //   center         => 紧急停止 (回到 IDLE, 0 电流)
 //
 // 电气零位 == 训练 default_angles 站立姿态 (已通过电机 set_zero 校准)
@@ -66,6 +67,12 @@ enum class State : int
     SIT = 3,
 };
 
+enum class Policy : int
+{
+    POLICY1 = 0,
+    POLICY2 = 1,
+};
+
 static const char* stateName(State s)
 {
     switch (s) {
@@ -73,6 +80,15 @@ static const char* stateName(State s)
         case State::STAND: return "STAND";
         case State::RUN:   return "RUN";
         case State::SIT:   return "SIT";
+    }
+    return "?";
+}
+
+static const char* policyName(Policy policy)
+{
+    switch (policy) {
+        case Policy::POLICY1: return "policy1";
+        case Policy::POLICY2: return "policy2";
     }
     return "?";
 }
@@ -193,7 +209,8 @@ struct Cfg
     DynamicPdCfg dynamic_pd;
     MotorProtectionCfg motor_protection;
 
-    std::string policy_path_full;
+    std::string policy1_path_full;
+    std::string policy2_path_full;
 
     bool loadFromRos(ros::NodeHandle& nh)
     {
@@ -256,7 +273,11 @@ struct Cfg
         dynamic_pd.loadFromRos(nh);
         motor_protection.loadFromRos(nh);
 
-        ok &= nh.getParam("policy_path_full", policy_path_full);
+        // policy_path_full is retained as a policy1 fallback for older launch files.
+        const bool has_policy1 = nh.getParam("policy1_path_full", policy1_path_full) ||
+                                 nh.getParam("policy_path_full", policy1_path_full);
+        ok &= has_policy1;
+        ok &= nh.getParam("policy2_path_full", policy2_path_full);
 
         if (!ok) {
             ROS_ERROR("[Cfg] required parameter missing");
@@ -371,9 +392,11 @@ public:
         }
         ROS_INFO("[Deploy] %zu motors ready", robot_->Motors.size());
 
-        // === RKNN 加载 ===
-        if (!rknn_.init(cfg_.policy_path_full, cfg_.num_obs, cfg_.num_actions)) return false;
-        ROS_INFO("[Deploy] policy loaded: %s", cfg_.policy_path_full.c_str());
+        // === RKNN 加载（预加载两个上下文，切换时不触发磁盘 IO）===
+        if (!rknn_policy1_.init(cfg_.policy1_path_full, cfg_.num_obs, cfg_.num_actions)) return false;
+        if (!rknn_policy2_.init(cfg_.policy2_path_full, cfg_.num_obs, cfg_.num_actions)) return false;
+        ROS_INFO("[Deploy] policy1 loaded: %s", cfg_.policy1_path_full.c_str());
+        ROS_INFO("[Deploy] policy2 loaded: %s", cfg_.policy2_path_full.c_str());
 
         // === 缓冲区分配 ===
         N_ = cfg_.num_actions;
@@ -394,6 +417,7 @@ public:
         protection_started_at_ = ros::Time::now();
 
         state_.store((int)State::IDLE);
+        active_policy_.store((int)Policy::POLICY1);
         stand_start_q_.assign(N_, 0.0);
         sit_start_q_.assign(N_, 0.0);
 
@@ -468,9 +492,29 @@ private:
             transitionTo(State::IDLE);
             return;
         }
+
+        // X 不需要安全锁，但仅在 RUN 中生效。使用 latch 只响应按下沿。
+        if (msg->x > 0.5 && !x_latch_) {
+            x_latch_ = true;
+            {
+                std::lock_guard<std::mutex> state_lk(state_mtx_);
+                if ((State)state_.load() == State::RUN) {
+                    const Policy current = (Policy)active_policy_.load();
+                    selectPolicy(current == Policy::POLICY1 ? Policy::POLICY2 : Policy::POLICY1);
+                } else {
+                    ROS_WARN("[Joy] X ignored, policy can only be switched in RUN");
+                }
+            }
+        } else if (msg->x < 0.5) {
+            x_latch_ = false;
+        }
+
+        const bool lb_pressed = msg->lb > 0.5;
+        if (!lb_pressed) lb_latch_ = false;
+
         // 必须 LT+RT 同时按下作为安全锁
         const bool armed = (msg->lt < -0.5) && (msg->rt < -0.5);
-        if (!armed) { lb_latch_ = false; return; }
+        if (!armed) return;
 
         if (msg->start > 0.5) {
             transitionTo(State::STAND);
@@ -480,7 +524,7 @@ private:
             transitionTo(State::SIT);
             return;
         }
-        if (msg->lb > 0.5 && !lb_latch_) {
+        if (lb_pressed && !lb_latch_) {
             lb_latch_ = true;
             int s = state_.load();
             if (s == (int)State::RUN) {
@@ -491,16 +535,22 @@ private:
                 ROS_WARN("[Joy] LB ignored, must be in STAND or RUN, current=%s",
                          stateName((State)s));
             }
-        } else if (msg->lb < 0.5) {
-            lb_latch_ = false;
         }
     }
 
     // ===== 状态机切换 =====
-    void transitionTo(State target)
+    void transitionTo(State target, bool protection_only = false)
     {
+        std::lock_guard<std::mutex> state_lk(state_mtx_);
         State cur = (State)state_.load();
         if (cur == target) return;
+        if (protection_only && (cur == State::IDLE || cur == State::SIT)) return;
+        if ((target == State::STAND || target == State::RUN) &&
+            !motor_comm_healthy_.load()) {
+            ROS_WARN("[FSM] reject %s -> %s (motor feedback unhealthy)",
+                     stateName(cur), stateName(target));
+            return;
+        }
         // 安全规则:
         //   - RUN 只能从 STAND 进入 (确保腿已就位)
         //   - SIT/STAND/IDLE 任意切换
@@ -511,30 +561,63 @@ private:
         ROS_INFO("[FSM] %s -> %s", stateName(cur), stateName(target));
         // 进入 STAND/SIT 时记录起始姿态用于插值
         readJointState();
+        std::vector<double> current_q;
+        {
+            std::lock_guard<std::mutex> joint_lk(joint_mtx_);
+            current_q = q_;
+        }
         if (target == State::STAND) {
             std::lock_guard<std::mutex> lk(traj_mtx_);
-            for (int i = 0; i < N_; ++i) stand_start_q_[i] = q_[i];
+            stand_start_q_ = current_q;
             traj_t0_ = ros::Time::now();
         } else if (target == State::SIT) {
             std::lock_guard<std::mutex> lk(traj_mtx_);
-            for (int i = 0; i < N_; ++i) sit_start_q_[i] = q_[i];
+            sit_start_q_ = current_q;
             traj_t0_ = ros::Time::now();
         }
         if (target == State::RUN) {
-            // 复位策略历史，避免进入 RUN 时动态 PD 看到旧 action 跳变。
-            {
-                std::lock_guard<std::mutex> lk(rl_mtx_);
+            // 每次进入 RUN 都从 policy1 开始，并清空上一轮策略历史。
+            selectPolicy(Policy::POLICY1, true, true);
+            resetDynamicPd();
+        }
+        if (cur == State::RUN && target != State::RUN) {
+            std::lock_guard<std::mutex> rl_lk(rl_mtx_);
+            policy_generation_.fetch_add(1);
+            state_generation_.fetch_add(1);
+            state_.store((int)target);
+        } else {
+            state_generation_.fetch_add(1);
+            state_.store((int)target);
+        }
+    }
+
+    // Caller holds state_mtx_, so policy changes cannot race main FSM transitions.
+    void selectPolicy(Policy target, bool reset_history = false, bool reset_target = false)
+    {
+        const Policy current = (Policy)active_policy_.load();
+        if (current == target && !reset_history) return;
+
+        // 与 RL 结果提交使用相同的加锁顺序，确保旧策略的在途结果不会覆盖新状态。
+        {
+            std::lock_guard<std::mutex> rl_lk(rl_mtx_);
+            active_policy_.store((int)target);
+            policy_generation_.fetch_add(1);
+            if (reset_history) {
                 std::fill(last_action_.begin(), last_action_.end(), 0.0f);
                 std::fill(previous_action_.begin(), previous_action_.end(), 0.0f);
                 std::fill(obs_.begin(), obs_.end(), 0.0f);
             }
-            {
-                std::lock_guard<std::mutex> lk(target_mtx_);
-                for (int i = 0; i < N_; ++i) target_q_[i] = cfg_.default_angles[i];
+            if (reset_target) {
+                std::lock_guard<std::mutex> target_lk(target_mtx_);
+                target_q_ = cfg_.default_angles;
             }
-            resetDynamicPd();
         }
-        state_.store((int)target);
+
+        if (current != target) {
+            ROS_INFO("[PolicyFSM] %s -> %s", policyName(current), policyName(target));
+        } else {
+            ROS_INFO("[PolicyFSM] reset %s", policyName(target));
+        }
     }
 
     // ===== 读取电机当前状态 (URDF 坐标系) =====
@@ -564,41 +647,50 @@ private:
     {
         ros::Rate rate(cfg_.pd_hz);
         while (ros::ok() && running_.load()) {
-            const State s = (State)state_.load();
-            readJointState();
+            State state_snapshot;
+            unsigned int state_generation;
+            {
+                std::lock_guard<std::mutex> state_lk(state_mtx_);
+                state_snapshot = (State)state_.load();
+                state_generation = state_generation_.load();
+                readJointState();
 
-            switch (s) {
-                case State::IDLE: {
-                    // 0 电流: 用 0 增益位控 (kp=0, kd=0)
-                    for (int i = 0; i < N_; ++i) {
-                        robot_->Motors[i]->pos_vel_kp_kd(0.0f, 0.0f, 0.0f, 0.0f);
+                switch (state_snapshot) {
+                    case State::IDLE: {
+                        // 0 电流: 用 0 增益位控 (kp=0, kd=0)
+                        for (int i = 0; i < N_; ++i) {
+                            robot_->Motors[i]->pos_vel_kp_kd(0.0f, 0.0f, 0.0f, 0.0f);
+                        }
+                        break;
                     }
-                    break;
-                }
-                case State::STAND: {
-                    interpAndCommand(/*to=*/cfg_.default_angles, cfg_.stand_duration);
-                    break;
-                }
-                case State::SIT: {
-                    interpAndCommand(/*to=*/cfg_.sit_angles, cfg_.sit_duration);
-                    break;
-                }
-                case State::RUN: {
-                    // RL 线程已经写好 target_q_ (URDF 坐标系)
-                    std::vector<double> tgt(N_);
-                    {
-                        std::lock_guard<std::mutex> lk(target_mtx_);
-                        tgt = target_q_;
+                    case State::STAND: {
+                        interpAndCommand(/*to=*/cfg_.default_angles, cfg_.stand_duration);
+                        break;
                     }
-                    if (cfg_.dynamic_pd.enabled) {
-                        updateDynamicPdGains(tgt);
-                        sendUrdfTargetsWithGains(tgt, dynamic_kp_, dynamic_kd_);
-                    } else {
-                        sendUrdfTargets(tgt);
+                    case State::SIT: {
+                        interpAndCommand(/*to=*/cfg_.sit_angles, cfg_.sit_duration);
+                        break;
                     }
-                    break;
+                    case State::RUN: {
+                        // RL 线程已经写好 target_q_ (URDF 坐标系)
+                        std::vector<double> tgt(N_);
+                        {
+                            std::lock_guard<std::mutex> lk(target_mtx_);
+                            tgt = target_q_;
+                        }
+                        if (cfg_.dynamic_pd.enabled) {
+                            updateDynamicPdGains(tgt);
+                            sendUrdfTargetsWithGains(tgt, dynamic_kp_, dynamic_kd_);
+                        } else {
+                            sendUrdfTargets(tgt);
+                        }
+                        break;
+                    }
                 }
             }
+
+            // 串口发送可能阻塞，不能持有 FSM 锁。状态已变化时丢弃刚准备的旧命令。
+            if (state_generation != state_generation_.load()) continue;
             robot_->motor_send_2();
             rate.sleep();
         }
@@ -774,25 +866,32 @@ private:
             for (int i = 0; i < N_; ++i) {
                 current_obs[9 + i]                 = (float)((q_local[i] - cfg_.default_angles[i]) * cfg_.dof_pos_scale);
                 current_obs[9 + N_ + i]            = (float)(dq_local[i] * cfg_.dof_vel_scale);
-                current_obs[9 + 2 * N_ + i]        = last_action_[i];
             }
-            // clip
-            for (auto& v : current_obs) v = std::clamp(v, (float)-cfg_.clip_obs, (float)cfg_.clip_obs);
-
             // === frame_stack: 把 current_obs 塞到 obs 头部, 旧的整体后移 ===
+            Policy policy;
+            unsigned int policy_generation;
+            std::vector<float> obs_copy;
             {
                 std::lock_guard<std::mutex> lk(rl_mtx_);
+                policy = (Policy)active_policy_.load();
+                policy_generation = policy_generation_.load();
+                for (int i = 0; i < N_; ++i) {
+                    current_obs[9 + 2 * N_ + i] = last_action_[i];
+                }
+                for (auto& v : current_obs) {
+                    v = std::clamp(v, (float)-cfg_.clip_obs, (float)cfg_.clip_obs);
+                }
                 const int S = cfg_.num_one_step_obs;
                 // shift: obs[S:] = obs[:-S]; obs[:S] = current_obs
                 std::memmove(obs_.data() + S, obs_.data(),
                              (cfg_.num_obs - S) * sizeof(float));
                 std::memcpy(obs_.data(), current_obs.data(), S * sizeof(float));
+                obs_copy = obs_;
             }
 
             // === 推理 ===
-            std::vector<float> obs_copy;
-            { std::lock_guard<std::mutex> lk(rl_mtx_); obs_copy = obs_; }
-            if (!rknn_.run(obs_copy.data(), action.data())) continue;
+            RKNNRunner& runner = policy == Policy::POLICY1 ? rknn_policy1_ : rknn_policy2_;
+            if (!runner.run(obs_copy.data(), action.data())) continue;
 
             // clip action + 计算 target_q (URDF)
             std::vector<double> new_target(N_);
@@ -801,12 +900,14 @@ private:
                 new_target[i] = action[i] * cfg_.action_scale + cfg_.default_angles[i];
             }
             {
-                std::lock_guard<std::mutex> lk(rl_mtx_);
+                std::lock_guard<std::mutex> rl_lk(rl_mtx_);
+                if (policy_generation != policy_generation_.load() ||
+                    (State)state_.load() != State::RUN) {
+                    continue;
+                }
+                std::lock_guard<std::mutex> target_lk(target_mtx_);
                 previous_action_ = last_action_;
                 std::memcpy(last_action_.data(), action.data(), N_ * sizeof(float));
-            }
-            {
-                std::lock_guard<std::mutex> lk(target_mtx_);
                 target_q_ = new_target;
             }
 
@@ -824,10 +925,7 @@ private:
                 motor_comm_healthy_.store(false);
                 ROS_ERROR("[MotorMonitor] Motor feedback lost or abnormal. Switching to SIT for protection.");
 
-                const State cur = (State)state_.load();
-                if (cur != State::IDLE && cur != State::SIT) {
-                    transitionTo(State::SIT);
-                }
+                transitionTo(State::SIT, true);
             } else if (healthy && !motor_comm_healthy_.load()) {
                 motor_comm_healthy_.store(true);
                 ROS_INFO("[MotorMonitor] Motor feedback recovered.");
@@ -911,11 +1009,17 @@ private:
     Cfg cfg_;
     int N_{12};
     std::shared_ptr<livelybot_serial::robot> robot_;
-    RKNNRunner rknn_;
+    RKNNRunner rknn_policy1_;
+    RKNNRunner rknn_policy2_;
 
     std::atomic<int>  state_{(int)State::IDLE};
+    std::atomic<unsigned int> state_generation_{0};
+    std::atomic<int>  active_policy_{(int)Policy::POLICY1};
+    std::atomic<unsigned int> policy_generation_{0};
     std::atomic<bool> running_{false};
+    std::mutex state_mtx_;
     bool lb_latch_{false};
+    bool x_latch_{false};
     std::atomic<bool> motor_comm_healthy_{true};
     ros::Time protection_started_at_;
 

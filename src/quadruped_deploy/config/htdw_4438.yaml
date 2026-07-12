@@ -1,6 +1,6 @@
 # 四足部署节点配置（HTDW-4438，HIMloco 策略）
 # 与训练 sim2sim deploy_galileo_keyboard.py / HTDW_4438.yaml 一致
-# 注意: 实际策略文件路径由 launch 通过 policy_path_full 注入。
+# 注意: 两个策略文件路径由 launch 通过 policy1_path_full / policy2_path_full 注入。
 
 # 关节顺序 (12 DoF, 与电机硬件顺序一致 -> 1:1 映射)
 joint_names: [

@@ -8,7 +8,8 @@
 ```
 Quadruped_Sim2real/
 ├── build.sh                  一键编译
-├── policy.pt                 原始 TorchScript 策略（可替换）
+├── policy1.pt                策略 1 TorchScript 模型（默认策略）
+├── policy2.pt                策略 2 TorchScript 模型
 ├── tools/
 │   ├── model_convert/        模型转换工具 (PT -> ONNX -> RKNN)
 │   │   ├── convert_model.sh  一键转换脚本
@@ -35,7 +36,8 @@ Quadruped_Sim2real/
         ├── config/htdw_4438.yaml             控制策略与 PD 参数
         ├── config/htdw_4438_hardware.yaml    12 电机硬件映射
         ├── config/joy.yaml                   手柄 axis/button 映射
-        ├── policy/policy_htdw_4438_himloco.rknn  策略权重
+        ├── policy/policy1.rknn                   策略 1 权重
+        ├── policy/policy2.rknn                   策略 2 权重
         └── launch/{deploy,set_zero,feedback,joy_teleop}.launch
 ```
 
@@ -70,29 +72,32 @@ chmod +x tools/model_convert/convert_model.sh
 ./tools/model_convert/convert_model.sh
 ```
 
-默认输入/输出：
+默认会依次转换两个策略，输入/输出如下：
 
-- 输入 PT: `policy.pt`
-- 输出 ONNX: `policy.onnx`
-- 输出 RKNN: `src/quadruped_deploy/policy/policy_htdw_4438_himloco.rknn`（覆盖原策略）
+- 策略 1: `policy1.pt` -> `policy1.onnx` -> `src/quadruped_deploy/policy/policy1.rknn`
+- 策略 2: `policy2.pt` -> `policy2.onnx` -> `src/quadruped_deploy/policy/policy2.rknn`
 
 常用参数示例：
 
 ```bash
 ./tools/model_convert/convert_model.sh \
-      --pt ./policy.pt \
-      --onnx ./policy_custom.onnx \
-      --rknn ./src/quadruped_deploy/policy/policy_htdw_4438_himloco.rknn \
+      --pt1 ./policy1.pt \
+      --pt2 ./policy2.pt \
+      --onnx1 ./policy1.onnx \
+      --onnx2 ./policy2.onnx \
+      --rknn1 ./src/quadruped_deploy/policy/policy1.rknn \
+      --rknn2 ./src/quadruped_deploy/policy/policy2.rknn \
       --num-single-obs 45 \
       --frame-stack 6 \
       --num-actions 12 \
-      --target rk3588s
+      --target rk3588
 ```
 
 可选参数：
 
-- `--quantize`: 启用 RKNN 量化构建
+- `--quantize --dataset ./dataset.txt`: 使用指定校准数据列表启用 RKNN 量化构建
 - `--skip-verify`: 跳过 ONNX 校验
+- 旧参数 `--pt` / `--onnx` / `--rknn` 仍可使用，分别作为策略 1 参数的别名
 
 依赖说明（Python 环境）：
 
@@ -119,7 +124,8 @@ python3 tools/motor_error_debug/record_motor_errors.py --duration 10
                   v                     v
             +------------------------------------+
             |   quadruped_deploy_node            |
-            |   (FSM: IDLE / STAND / RUN / SIT)  |
+            | (FSM: IDLE / STAND / RUN / SIT)    |
+            | (PolicyFSM: policy1 / policy2)     |
             |   PD 1000Hz   |  RKNN 50Hz         |
             +------------------------------------+
                             |
@@ -135,10 +141,15 @@ python3 tools/motor_error_debug/record_motor_errors.py --duration 10
 | 组合               | 动作                       |
 | ----------------- | -------------------------- |
 | LT+RT + Start     | 进入 STAND (起立)           |
-| LT+RT + LB        | STAND <-> RUN 切换         |
+| LT+RT + LB        | STAND <-> RUN；进入 RUN 时选择策略 1 |
 | LT+RT + RB        | 进入 SIT (蹲下)             |
+| X（RUN 中）        | 策略 1 <-> 策略 2 切换      |
 | Center            | 紧急停止 (回到 IDLE, 0 电流) |
 | 左/右摇杆          | `/cmd_vel` (vx/vy/wz)      |
+
+为保留起立安全流程，RUN 只能从 STAND 进入：先按 `LT+RT+Start` 起立，再按
+`LT+RT+LB` 进入 RUN。每次进入 RUN 都选择策略 1；进入 RUN 后，单独按 X 即可在
+策略 1 和策略 2 之间切换，长按 X 只触发一次。
 
 ## 调零流程
 
@@ -153,7 +164,7 @@ python3 tools/motor_error_debug/record_motor_errors.py --duration 10
 
 - `htdw_4438_hardware.yaml`: 电机数量/名称/CAN 拓扑
 - `htdw_4438.yaml`: `direction` / `motor_zero_angles` / `default_angles` / `kp/kd` / 关节限位
-- `policy/*.rknn`: 替换为新策略；同时按需调整 `num_actions` / `num_obs`
+- `policy/policy1.rknn` / `policy/policy2.rknn`: 替换两个策略；同时按需调整 `num_actions` / `num_obs`
 - 必要时调整 `launch/deploy_htdw_4438.launch` 中的 IMU 串口名
 
 其中：
