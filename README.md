@@ -146,7 +146,7 @@ python3 tools/motor_error_debug/record_motor_errors.py --duration 10
 | LT+RT + Start     | 进入 STAND (起立)           |
 | LT+RT + LB        | STAND <-> RUN；进入 RUN 时选择策略 1 |
 | LT+RT + RB        | 进入 SIT (蹲下)             |
-| A 单键（RUN 静止时）| 执行四足跳跃，稳定完成后返回 RUN |
+| A 单键（RUN 静止时）| 执行四足向前跳跃，稳定完成后返回 RUN |
 | X（RUN 中）        | 策略 1 <-> 策略 2 切换      |
 | Center            | 紧急停止 (回到 IDLE, 0 电流) |
 | 左/右摇杆          | `/cmd_vel` (vx/vy/wz)      |
@@ -158,10 +158,12 @@ LT+RT 是 Start/LB/RB 状态切换的安全锁。为保留起立安全流程，R
 
 ## 四足跳跃动作
 
-A 单键动作按 `预蹲 -> 四腿同步蹬伸 -> 空中收腿 -> 缓冲落地 -> 恢复站姿` 串联执行。
+A 单键动作按 `前倾预蹲 -> 前腿向上伸展/后腿向后蹬伸 -> 空中收腿 -> 缓冲落地 -> 恢复站姿`
+串联执行。预蹲和蹬伸均使用前后腿独立角度，使动作获得更大的向前冲量。
 动作只在 RUN 且速度指令、关节速度、站姿误差、机身倾角和角速度均低于
-`actions/jump/` 阈值时启动。稳定完成后恢复触发前的策略并返回 RUN；落地未稳定则停在
-STAND，反馈失效则进入 SIT。Center 急停、`LT+RT+RB` 或电机反馈保护会中断动作。
+`actions/jump/` 阈值时启动。轨迹结束后会继续保持站姿等待落稳，随后恢复触发前的策略并
+自动返回 RUN；超过 `finish_settle_timeout` 仍未完全稳定时，只要电机和 IMU 反馈有效也会
+恢复 RUN，反馈失效则进入 SIT。Center 急停、`LT+RT+RB` 或电机反馈保护会中断动作。
 
 动作角度、阶段时间和 PD 缩放位于 `src/quadruped_deploy/config/htdw_4438.yaml` 的
 `actions/jump/`。这是固定时序的开环动作，没有触地检测；配置中的 `max_kp/max_kd`

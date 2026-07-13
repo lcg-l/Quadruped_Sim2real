@@ -281,10 +281,22 @@ struct Cfg
 
         nh.param("actions/jump/enabled", jump.enabled, jump.enabled);
         nh.param("actions/jump/hip_abduction", jump.hip_abduction, jump.hip_abduction);
-        nh.param("actions/jump/crouch_thigh", jump.crouch_thigh, jump.crouch_thigh);
-        nh.param("actions/jump/crouch_calf", jump.crouch_calf, jump.crouch_calf);
-        nh.param("actions/jump/extend_thigh", jump.extend_thigh, jump.extend_thigh);
-        nh.param("actions/jump/extend_calf", jump.extend_calf, jump.extend_calf);
+        nh.param("actions/jump/front_crouch_thigh", jump.front_crouch_thigh,
+                 jump.front_crouch_thigh);
+        nh.param("actions/jump/front_crouch_calf", jump.front_crouch_calf,
+                 jump.front_crouch_calf);
+        nh.param("actions/jump/rear_crouch_thigh", jump.rear_crouch_thigh,
+                 jump.rear_crouch_thigh);
+        nh.param("actions/jump/rear_crouch_calf", jump.rear_crouch_calf,
+                 jump.rear_crouch_calf);
+        nh.param("actions/jump/front_extend_thigh", jump.front_extend_thigh,
+                 jump.front_extend_thigh);
+        nh.param("actions/jump/front_extend_calf", jump.front_extend_calf,
+                 jump.front_extend_calf);
+        nh.param("actions/jump/rear_extend_thigh", jump.rear_extend_thigh,
+                 jump.rear_extend_thigh);
+        nh.param("actions/jump/rear_extend_calf", jump.rear_extend_calf,
+                 jump.rear_extend_calf);
         nh.param("actions/jump/tuck_thigh", jump.tuck_thigh, jump.tuck_thigh);
         nh.param("actions/jump/tuck_calf", jump.tuck_calf, jump.tuck_calf);
         nh.param("actions/jump/landing_thigh", jump.landing_thigh, jump.landing_thigh);
@@ -294,6 +306,8 @@ struct Cfg
         nh.param("actions/jump/tuck_duration", jump.tuck_duration_s, jump.tuck_duration_s);
         nh.param("actions/jump/landing_duration", jump.landing_duration_s, jump.landing_duration_s);
         nh.param("actions/jump/recover_duration", jump.recover_duration_s, jump.recover_duration_s);
+        nh.param("actions/jump/finish_settle_timeout", jump.finish_settle_timeout_s,
+                 jump.finish_settle_timeout_s);
         nh.param("actions/jump/thrust_kp_scale", jump.thrust_kp_scale, jump.thrust_kp_scale);
         nh.param("actions/jump/flight_kp_scale", jump.flight_kp_scale, jump.flight_kp_scale);
         nh.param("actions/jump/landing_kd_scale", jump.landing_kd_scale, jump.landing_kd_scale);
@@ -637,6 +651,10 @@ private:
             return;
         }
 
+        jump_return_policy_ = (Policy)active_policy_.load();
+        jump_settling_ = false;
+        jump_settle_started_at_ = ros::Time(0);
+        jump_last_finish_check_ = ros::Time(0);
         {
             std::lock_guard<std::mutex> rl_lk(rl_mtx_);
             policy_generation_.fetch_add(1);
@@ -687,6 +705,7 @@ private:
         if (cur == State::ACTION && target != State::ACTION) {
             jump_action_.cancel();
             jump_phase_ = -1;
+            jump_settling_ = false;
             ROS_WARN("[Action] quadruped jump canceled by %s", stateName(target));
         }
         ROS_INFO("[FSM] %s -> %s", stateName(cur), stateName(target));
@@ -756,6 +775,19 @@ private:
         std::lock_guard<std::mutex> state_lk(state_mtx_);
         if ((State)state_.load() != State::ACTION || jump_action_.isActive()) return;
 
+        const ros::Time now = ros::Time::now();
+        if (!jump_settling_) {
+            jump_settling_ = true;
+            jump_settle_started_at_ = now;
+            jump_last_finish_check_ = ros::Time(0);
+            ROS_INFO("[Action] jump trajectory complete, waiting for landing to settle");
+        }
+        if (!jump_last_finish_check_.isZero() &&
+            (now - jump_last_finish_check_).toSec() < 0.05) {
+            return;
+        }
+        jump_last_finish_check_ = now;
+
         std::vector<double> current_q, current_dq;
         if (!motor_comm_healthy_.load() ||
             !readFreshJointStateForAction(current_q, current_dq)) {
@@ -766,30 +798,48 @@ private:
                 traj_t0_ = ros::Time::now();
             }
             jump_phase_ = -1;
+            jump_settling_ = false;
             state_generation_.fetch_add(1);
             state_.store((int)State::SIT);
             ROS_ERROR("[Action] jump completed with unhealthy feedback, ACTION -> SIT");
             return;
         }
 
-        if (!checkJumpPosture(current_q, current_dq, "finish") ||
-            !checkJumpImuSafety("finish")) {
-            {
-                std::lock_guard<std::mutex> traj_lk(traj_mtx_);
-                stand_start_q_ = current_q;
-                traj_t0_ = ros::Time::now();
-            }
-            jump_phase_ = -1;
-            state_generation_.fetch_add(1);
-            state_.store((int)State::STAND);
-            ROS_WARN("[FSM] ACTION -> STAND (landing not settled)");
+        const bool posture_settled = checkJumpPosture(current_q, current_dq, "finish");
+        bool imu_feedback_valid = false;
+        const bool imu_settled = checkJumpImuSafety("finish", &imu_feedback_valid);
+        const double settle_elapsed = (now - jump_settle_started_at_).toSec();
+        const bool settle_timeout = settle_elapsed >= cfg_.jump.finish_settle_timeout_s;
+        if ((!posture_settled || !imu_settled) && !settle_timeout) {
+            ROS_WARN_THROTTLE(0.5,
+                              "[Action] waiting for landing stability %.2f/%.2fs",
+                              settle_elapsed, cfg_.jump.finish_settle_timeout_s);
             return;
         }
+        if (!imu_feedback_valid) {
+            {
+                std::lock_guard<std::mutex> traj_lk(traj_mtx_);
+                sit_start_q_ = current_q;
+                traj_t0_ = now;
+            }
+            jump_phase_ = -1;
+            jump_settling_ = false;
+            state_generation_.fetch_add(1);
+            state_.store((int)State::SIT);
+            ROS_ERROR("[Action] landing settle timeout with invalid IMU feedback, ACTION -> SIT");
+            return;
+        }
+        if (!posture_settled || !imu_settled) {
+            ROS_WARN("[Action] landing settle timeout after %.2fs; motor and IMU feedback "
+                     "are healthy, "
+                     "forcing ACTION -> RUN", settle_elapsed);
+        }
 
-        const Policy return_policy = (Policy)active_policy_.load();
+        const Policy return_policy = jump_return_policy_;
         selectPolicy(return_policy, true, true);
         resetDynamicPd();
         jump_phase_ = -1;
+        jump_settling_ = false;
         state_generation_.fetch_add(1);
         state_.store((int)State::RUN);
         ROS_INFO("[FSM] ACTION -> RUN, resumed %s", policyName(return_policy));
@@ -871,15 +921,17 @@ private:
         }
         if (max_position_error > cfg_.jump.max_start_pose_error ||
             max_joint_velocity > cfg_.jump.max_start_joint_velocity) {
-            ROS_WARN("[Action] jump %s rejected, pose_error=%.3f velocity=%.3f",
-                     stage, max_position_error, max_joint_velocity);
+            ROS_WARN_THROTTLE(0.5,
+                              "[Action] jump %s rejected, pose_error=%.3f velocity=%.3f",
+                              stage, max_position_error, max_joint_velocity);
             return false;
         }
         return true;
     }
 
-    bool checkJumpImuSafety(const char* stage)
+    bool checkJumpImuSafety(const char* stage, bool* feedback_valid = nullptr)
     {
+        if (feedback_valid != nullptr) *feedback_valid = false;
         double angular_velocity[3], gravity[3];
         ros::Time updated_at;
         {
@@ -891,7 +943,8 @@ private:
 
         const double imu_age = (ros::Time::now() - updated_at).toSec();
         if (updated_at.isZero() || imu_age < -0.05 || imu_age > cfg_.jump.max_imu_age) {
-            ROS_WARN("[Action] jump %s rejected, IMU age=%.3fs", stage, imu_age);
+            ROS_WARN_THROTTLE(0.5,
+                              "[Action] jump %s rejected, IMU age=%.3fs", stage, imu_age);
             return false;
         }
 
@@ -899,7 +952,8 @@ private:
         double max_angular_velocity = 0.0;
         for (int i = 0; i < 3; ++i) {
             if (!std::isfinite(angular_velocity[i]) || !std::isfinite(gravity[i])) {
-                ROS_WARN("[Action] jump %s rejected, IMU data is invalid", stage);
+                ROS_WARN_THROTTLE(0.5,
+                                  "[Action] jump %s rejected, IMU data is invalid", stage);
                 return false;
             }
             gravity_norm_sq += gravity[i] * gravity[i];
@@ -907,16 +961,20 @@ private:
         }
         const double gravity_norm = std::sqrt(gravity_norm_sq);
         if (gravity_norm < 0.8 || gravity_norm > 1.2) {
-            ROS_WARN("[Action] jump %s rejected, gravity norm=%.3f", stage, gravity_norm);
+            ROS_WARN_THROTTLE(0.5,
+                              "[Action] jump %s rejected, gravity norm=%.3f",
+                              stage, gravity_norm);
             return false;
         }
+        if (feedback_valid != nullptr) *feedback_valid = true;
 
         const double upright_cos = std::clamp(-gravity[2] / gravity_norm, -1.0, 1.0);
         const double tilt = std::acos(upright_cos);
         if (tilt > cfg_.jump.max_start_tilt ||
             max_angular_velocity > cfg_.jump.max_start_angular_velocity) {
-            ROS_WARN("[Action] jump %s rejected, tilt=%.3f angular_velocity=%.3f",
-                     stage, tilt, max_angular_velocity);
+            ROS_WARN_THROTTLE(0.5,
+                              "[Action] jump %s rejected, tilt=%.3f angular_velocity=%.3f",
+                              stage, tilt, max_angular_velocity);
             return false;
         }
         return true;
@@ -981,7 +1039,11 @@ private:
                         double kd_scale = 1.0;
 
                         if (sample.status == actions::SequenceStatus::IDLE) {
-                            ROS_ERROR("[Action] jump sequence became idle while ACTION is active");
+                            if (!jump_settling_) {
+                                ROS_ERROR_THROTTLE(
+                                    1.0,
+                                    "[Action] jump sequence became idle while ACTION is active");
+                            }
                             finish_jump_after_send = true;
                         } else {
                             target = sample.target;
@@ -1347,6 +1409,10 @@ private:
     bool a_latch_{false};
     bool x_latch_{false};
     int jump_phase_{-1};
+    bool jump_settling_{false};
+    Policy jump_return_policy_{Policy::POLICY1};
+    ros::Time jump_settle_started_at_;
+    ros::Time jump_last_finish_check_;
     std::atomic<bool> motor_comm_healthy_{true};
     ros::Time protection_started_at_;
 
