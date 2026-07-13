@@ -10,6 +10,9 @@ Quadruped_Sim2real/
 ├── build.sh                  一键编译
 ├── policy1.pt                策略 1 TorchScript 模型（默认策略）
 ├── policy2.pt                策略 2 TorchScript 模型
+├── actions/                  可复用关键帧动作组
+│   ├── action_sequence.h     通用动作序列器
+│   └── quadruped_jump.h      四足串联跳跃动作
 ├── tools/
 │   ├── model_convert/        模型转换工具 (PT -> ONNX -> RKNN)
 │   │   ├── convert_model.sh  一键转换脚本
@@ -124,7 +127,7 @@ python3 tools/motor_error_debug/record_motor_errors.py --duration 10
                   v                     v
             +------------------------------------+
             |   quadruped_deploy_node            |
-            | (FSM: IDLE / STAND / RUN / SIT)    |
+            | (FSM: IDLE / STAND / RUN / SIT / ACTION) |
             | (PolicyFSM: policy1 / policy2)     |
             |   PD 1000Hz   |  RKNN 50Hz         |
             +------------------------------------+
@@ -136,24 +139,38 @@ python3 tools/motor_error_debug/record_motor_errors.py --duration 10
                        12 电机 (CAN-FD)
 ```
 
-## 手柄按键 (LT+RT 作为安全锁)
+## 手柄按键
 
 | 组合               | 动作                       |
 | ----------------- | -------------------------- |
 | LT+RT + Start     | 进入 STAND (起立)           |
 | LT+RT + LB        | STAND <-> RUN；进入 RUN 时选择策略 1 |
 | LT+RT + RB        | 进入 SIT (蹲下)             |
+| A 单键（RUN 静止时）| 执行四足跳跃，稳定完成后返回 RUN |
 | X（RUN 中）        | 策略 1 <-> 策略 2 切换      |
 | Center            | 紧急停止 (回到 IDLE, 0 电流) |
 | 左/右摇杆          | `/cmd_vel` (vx/vy/wz)      |
 
-为保留起立安全流程，RUN 只能从 STAND 进入：先按 `LT+RT+Start` 起立，再按
-`LT+RT+LB` 进入 RUN。每次进入 RUN 都选择策略 1；进入 RUN 后，单独按 X 即可在
-策略 1 和策略 2 之间切换，长按 X 只触发一次。
+LT+RT 是 Start/LB/RB 状态切换的安全锁。为保留起立安全流程，RUN 只能在 STAND
+插值完成后进入：先按 `LT+RT+Start` 起立，等待站稳，再按 `LT+RT+LB` 进入 RUN。
+每次从 STAND 进入 RUN 都选择策略 1；进入 RUN 后，单独按 X 即可在策略 1 和策略 2
+之间切换，长按 X 只触发一次。
+
+## 四足跳跃动作
+
+A 单键动作按 `预蹲 -> 四腿同步蹬伸 -> 空中收腿 -> 缓冲落地 -> 恢复站姿` 串联执行。
+动作只在 RUN 且速度指令、关节速度、站姿误差、机身倾角和角速度均低于
+`actions/jump/` 阈值时启动。稳定完成后恢复触发前的策略并返回 RUN；落地未稳定则停在
+STAND，反馈失效则进入 SIT。Center 急停、`LT+RT+RB` 或电机反馈保护会中断动作。
+
+动作角度、阶段时间和 PD 缩放位于 `src/quadruped_deploy/config/htdw_4438.yaml` 的
+`actions/jump/`。这是固定时序的开环动作，没有触地检测；配置中的 `max_kp/max_kd`
+只限制动作 PD 增益，不等同于电机扭矩保护。首次实机执行前应在悬空或保护架状态下验证，
+并从较小的蹬伸幅度和 `thrust_kp_scale` 开始调整。
 
 ## 调零流程
 
-1. 手动把机器人摆成 `motor_zero_angles` 对应的姿态；当前默认是 12 关节 URDF 角度 = `[0, 0.9, -1.5] × 4`
+1. 手动把机器人摆成 `motor_zero_angles` 对应的姿态；当前默认是 12 关节 URDF 角度 = `[0, 0.9, -1.8] × 4`
 2. 关闭其它所有占用电机的节点
 3. 运行 `./scripts/set_zero.sh`
 4. 验证: 运行 `./scripts/feedback.sh`，所有 motor.position 应接近 0

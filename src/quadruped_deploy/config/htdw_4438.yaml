@@ -90,6 +90,37 @@ motor_protection:
   velocity_threshold: 100.0
   startup_grace_sec: 1.0
 
+# A 键四足跳跃动作。仅在 RUN、速度指令接近 0 且关节速度足够低时触发；
+# 动作完成后恢复触发前的策略并返回 RUN。
+actions:
+  jump:
+    enabled: true
+    hip_abduction: 0.05
+    crouch_thigh: 1.25
+    crouch_calf: -2.35
+    extend_thigh: 0.55
+    extend_calf: -1.05
+    tuck_thigh: 1.15
+    tuck_calf: -2.15
+    landing_thigh: 1.25
+    landing_calf: -2.35
+    preload_duration: 0.35
+    thrust_duration: 0.12
+    tuck_duration: 0.18
+    landing_duration: 0.30
+    recover_duration: 0.50
+    thrust_kp_scale: 1.25
+    flight_kp_scale: 0.75
+    landing_kd_scale: 1.60
+    max_kp: 30.0
+    max_kd: 2.0
+    max_start_command: 0.05
+    max_start_joint_velocity: 1.0
+    max_start_pose_error: 0.35
+    max_start_tilt: 0.25
+    max_start_angular_velocity: 0.50
+    max_imu_age: 0.10
+
 num_actions: 12
 num_one_step_obs: 45
 frame_stack: 6
@@ -103,7 +134,7 @@ pd_hz: 1000.0
 rl_hz: 50.0
 
 # 速度指令范围
-cmd_vx_max: 1.0
+cmd_vx_max: 1.5
 cmd_vy_max: 0.7
 cmd_wz_max: 1.0
 

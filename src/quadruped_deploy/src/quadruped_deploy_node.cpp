@@ -14,11 +14,13 @@
 //   STAND  : 平滑插值到 default_angles（持续 stand_duration 秒）
 //   RUN    : 调用 RKNN 进行策略推理，跟随 /cmd_vel
 //   SIT    : 平滑插值到 sit_angles（持续 sit_duration 秒）
+//   ACTION : 执行独占关键帧动作，当前为四足跳跃
 //
 // 手柄按键 (LT+RT 作为安全锁):
 //   LT+RT + start  => STAND
 //   LT+RT + lb     => 切换 STAND <-> RUN，进入 RUN 时默认 policy1
 //   LT+RT + rb     => SIT
+//   a              => RUN 静止时执行四足跳跃，完成后返回 RUN
 //   x              => RUN 中切换 policy1 <-> policy2
 //   center         => 紧急停止 (回到 IDLE, 0 电流)
 //
@@ -40,6 +42,7 @@
 
 #include <livelybot_serial/hardware/robot.h>
 #include <rknn_api.h>
+#include <actions/quadruped_jump.h>
 
 #include <Eigen/Dense>
 
@@ -65,6 +68,7 @@ enum class State : int
     STAND = 1,
     RUN = 2,
     SIT = 3,
+    ACTION = 4,
 };
 
 enum class Policy : int
@@ -80,6 +84,7 @@ static const char* stateName(State s)
         case State::STAND: return "STAND";
         case State::RUN:   return "RUN";
         case State::SIT:   return "SIT";
+        case State::ACTION:return "ACTION";
     }
     return "?";
 }
@@ -208,6 +213,7 @@ struct Cfg
 
     DynamicPdCfg dynamic_pd;
     MotorProtectionCfg motor_protection;
+    actions::QuadrupedJumpConfig jump;
 
     std::string policy1_path_full;
     std::string policy2_path_full;
@@ -272,6 +278,36 @@ struct Cfg
 
         dynamic_pd.loadFromRos(nh);
         motor_protection.loadFromRos(nh);
+
+        nh.param("actions/jump/enabled", jump.enabled, jump.enabled);
+        nh.param("actions/jump/hip_abduction", jump.hip_abduction, jump.hip_abduction);
+        nh.param("actions/jump/crouch_thigh", jump.crouch_thigh, jump.crouch_thigh);
+        nh.param("actions/jump/crouch_calf", jump.crouch_calf, jump.crouch_calf);
+        nh.param("actions/jump/extend_thigh", jump.extend_thigh, jump.extend_thigh);
+        nh.param("actions/jump/extend_calf", jump.extend_calf, jump.extend_calf);
+        nh.param("actions/jump/tuck_thigh", jump.tuck_thigh, jump.tuck_thigh);
+        nh.param("actions/jump/tuck_calf", jump.tuck_calf, jump.tuck_calf);
+        nh.param("actions/jump/landing_thigh", jump.landing_thigh, jump.landing_thigh);
+        nh.param("actions/jump/landing_calf", jump.landing_calf, jump.landing_calf);
+        nh.param("actions/jump/preload_duration", jump.preload_duration_s, jump.preload_duration_s);
+        nh.param("actions/jump/thrust_duration", jump.thrust_duration_s, jump.thrust_duration_s);
+        nh.param("actions/jump/tuck_duration", jump.tuck_duration_s, jump.tuck_duration_s);
+        nh.param("actions/jump/landing_duration", jump.landing_duration_s, jump.landing_duration_s);
+        nh.param("actions/jump/recover_duration", jump.recover_duration_s, jump.recover_duration_s);
+        nh.param("actions/jump/thrust_kp_scale", jump.thrust_kp_scale, jump.thrust_kp_scale);
+        nh.param("actions/jump/flight_kp_scale", jump.flight_kp_scale, jump.flight_kp_scale);
+        nh.param("actions/jump/landing_kd_scale", jump.landing_kd_scale, jump.landing_kd_scale);
+        nh.param("actions/jump/max_kp", jump.max_kp, jump.max_kp);
+        nh.param("actions/jump/max_kd", jump.max_kd, jump.max_kd);
+        nh.param("actions/jump/max_start_command", jump.max_start_command, jump.max_start_command);
+        nh.param("actions/jump/max_start_joint_velocity", jump.max_start_joint_velocity,
+                 jump.max_start_joint_velocity);
+        nh.param("actions/jump/max_start_pose_error", jump.max_start_pose_error,
+                 jump.max_start_pose_error);
+        nh.param("actions/jump/max_start_tilt", jump.max_start_tilt, jump.max_start_tilt);
+        nh.param("actions/jump/max_start_angular_velocity", jump.max_start_angular_velocity,
+                 jump.max_start_angular_velocity);
+        nh.param("actions/jump/max_imu_age", jump.max_imu_age, jump.max_imu_age);
 
         // policy_path_full is retained as a policy1 fallback for older launch files.
         const bool has_policy1 = nh.getParam("policy1_path_full", policy1_path_full) ||
@@ -381,6 +417,13 @@ public:
     bool init()
     {
         if (!cfg_.loadFromRos(nhp_)) return false;
+        if (!jump_action_.configure(cfg_.jump, cfg_.default_angles,
+                                    cfg_.joint_lower, cfg_.joint_upper)) {
+            ROS_ERROR("[Action] invalid quadruped jump configuration");
+            return false;
+        }
+        ROS_INFO("[Action] quadruped jump configured, duration=%.2fs, enabled=%s",
+                 jump_action_.totalDuration(), cfg_.jump.enabled ? "true" : "false");
 
         // === 硬件初始化 (livelybot_serial::robot 自动从 rosparam 读取硬件配置) ===
         ROS_INFO("[Deploy] creating livelybot_serial::robot ...");
@@ -463,6 +506,7 @@ private:
     void onImu(const sensor_msgs::Imu::ConstPtr& msg)
     {
         std::lock_guard<std::mutex> lk(imu_mtx_);
+        imu_updated_at_ = ros::Time::now();
         ang_vel_[0] = msg->angular_velocity.x;
         ang_vel_[1] = msg->angular_velocity.y;
         ang_vel_[2] = msg->angular_velocity.z;
@@ -491,6 +535,14 @@ private:
         if (msg->center > 0.5) {
             transitionTo(State::IDLE);
             return;
+        }
+
+        // A 不需要安全锁，仅在 RUN 且机器人近似静止时启动跳跃动作。
+        if (msg->a > 0.5 && !a_latch_) {
+            a_latch_ = true;
+            startJumpAction();
+        } else if (msg->a < 0.5) {
+            a_latch_ = false;
         }
 
         // X 不需要安全锁，但仅在 RUN 中生效。使用 latch 只响应按下沿。
@@ -538,6 +590,67 @@ private:
         }
     }
 
+    void startJumpAction()
+    {
+        std::lock_guard<std::mutex> state_lk(state_mtx_);
+        const State current = (State)state_.load();
+        if (!cfg_.jump.enabled) {
+            ROS_WARN("[Action] jump ignored, action is disabled");
+            return;
+        }
+        if (current != State::RUN) {
+            ROS_WARN("[Action] jump ignored, current state=%s (RUN required)", stateName(current));
+            return;
+        }
+        if (!motor_comm_healthy_.load()) {
+            ROS_WARN("[Action] jump ignored, motor feedback unhealthy");
+            return;
+        }
+
+        double command[3];
+        {
+            std::lock_guard<std::mutex> cmd_lk(cmd_mtx_);
+            std::memcpy(command, cmd_, sizeof(cmd_));
+        }
+        for (double value : command) {
+            if (!std::isfinite(value)) {
+                ROS_WARN("[Action] jump ignored, velocity command is invalid");
+                return;
+            }
+        }
+        const double max_command = std::max({std::abs(command[0]),
+                                             std::abs(command[1]),
+                                             std::abs(command[2])});
+        if (max_command > cfg_.jump.max_start_command) {
+            ROS_WARN("[Action] jump ignored, velocity command %.3f exceeds %.3f",
+                     max_command, cfg_.jump.max_start_command);
+            return;
+        }
+
+        std::vector<double> current_q, current_dq;
+        if (!readFreshJointStateForAction(current_q, current_dq)) return;
+        if (!checkJumpPosture(current_q, current_dq, "start")) return;
+        if (!checkJumpImuSafety("start")) return;
+
+        if (!jump_action_.start(current_q, ros::Time::now().toSec())) {
+            ROS_ERROR("[Action] failed to start quadruped jump");
+            return;
+        }
+
+        {
+            std::lock_guard<std::mutex> rl_lk(rl_mtx_);
+            policy_generation_.fetch_add(1);
+        }
+        {
+            std::lock_guard<std::mutex> target_lk(target_mtx_);
+            target_q_ = current_q;
+        }
+        jump_phase_ = -1;
+        state_generation_.fetch_add(1);
+        state_.store((int)State::ACTION);
+        ROS_INFO("[FSM] RUN -> ACTION (quadruped_jump)");
+    }
+
     // ===== 状态机切换 =====
     void transitionTo(State target, bool protection_only = false)
     {
@@ -557,6 +670,24 @@ private:
         if (target == State::RUN && cur != State::STAND) {
             ROS_WARN("[FSM] reject %s -> RUN (must be STAND first)", stateName(cur));
             return;
+        }
+        if (target == State::RUN) {
+            ros::Time stand_started_at;
+            {
+                std::lock_guard<std::mutex> traj_lk(traj_mtx_);
+                stand_started_at = traj_t0_;
+            }
+            const double stand_elapsed = (ros::Time::now() - stand_started_at).toSec();
+            if (stand_elapsed < cfg_.stand_duration) {
+                ROS_WARN("[FSM] reject STAND -> RUN (stand settling %.2f/%.2fs)",
+                         std::max(0.0, stand_elapsed), cfg_.stand_duration);
+                return;
+            }
+        }
+        if (cur == State::ACTION && target != State::ACTION) {
+            jump_action_.cancel();
+            jump_phase_ = -1;
+            ROS_WARN("[Action] quadruped jump canceled by %s", stateName(target));
         }
         ROS_INFO("[FSM] %s -> %s", stateName(cur), stateName(target));
         // 进入 STAND/SIT 时记录起始姿态用于插值
@@ -620,6 +751,50 @@ private:
         }
     }
 
+    void finishJumpAction()
+    {
+        std::lock_guard<std::mutex> state_lk(state_mtx_);
+        if ((State)state_.load() != State::ACTION || jump_action_.isActive()) return;
+
+        std::vector<double> current_q, current_dq;
+        if (!motor_comm_healthy_.load() ||
+            !readFreshJointStateForAction(current_q, current_dq)) {
+            if (current_q.size() != (std::size_t)N_) current_q = cfg_.default_angles;
+            {
+                std::lock_guard<std::mutex> traj_lk(traj_mtx_);
+                sit_start_q_ = current_q;
+                traj_t0_ = ros::Time::now();
+            }
+            jump_phase_ = -1;
+            state_generation_.fetch_add(1);
+            state_.store((int)State::SIT);
+            ROS_ERROR("[Action] jump completed with unhealthy feedback, ACTION -> SIT");
+            return;
+        }
+
+        if (!checkJumpPosture(current_q, current_dq, "finish") ||
+            !checkJumpImuSafety("finish")) {
+            {
+                std::lock_guard<std::mutex> traj_lk(traj_mtx_);
+                stand_start_q_ = current_q;
+                traj_t0_ = ros::Time::now();
+            }
+            jump_phase_ = -1;
+            state_generation_.fetch_add(1);
+            state_.store((int)State::STAND);
+            ROS_WARN("[FSM] ACTION -> STAND (landing not settled)");
+            return;
+        }
+
+        const Policy return_policy = (Policy)active_policy_.load();
+        selectPolicy(return_policy, true, true);
+        resetDynamicPd();
+        jump_phase_ = -1;
+        state_generation_.fetch_add(1);
+        state_.store((int)State::RUN);
+        ROS_INFO("[FSM] ACTION -> RUN, resumed %s", policyName(return_policy));
+    }
+
     // ===== 读取电机当前状态 (URDF 坐标系) =====
     // urdf_q  = m.q  * direction + motor_zero_angles
     // urdf_dq = m.dq * direction
@@ -633,6 +808,118 @@ private:
             q_[i]  = mq * cfg_.direction[i] + cfg_.motor_zero_angles[i];
             dq_[i] = mv * cfg_.direction[i];
         }
+    }
+
+    bool readFreshJointStateForAction(std::vector<double>& position,
+                                      std::vector<double>& velocity)
+    {
+        const ros::Time now = ros::Time::now();
+        position.resize(N_);
+        velocity.resize(N_);
+
+        std::lock_guard<std::mutex> joint_lk(joint_mtx_);
+        for (int i = 0; i < N_; ++i) {
+            auto* feedback = robot_->Motors[i]->get_current_motor_state();
+            if (feedback == nullptr ||
+                !std::isfinite(feedback->position) ||
+                !std::isfinite(feedback->velocity) ||
+                !std::isfinite(feedback->torque)) {
+                ROS_WARN("[Action] jump rejected, motor %d feedback is invalid", i);
+                position.clear();
+                velocity.clear();
+                return false;
+            }
+
+            const double age = now.toSec() - feedback->time;
+            if (feedback->time <= 0.0 || age < -0.05 ||
+                age > cfg_.motor_protection.timeout_sec) {
+                ROS_WARN("[Action] jump rejected, motor %d feedback age=%.3fs", i, age);
+                position.clear();
+                velocity.clear();
+                return false;
+            }
+
+            const double urdf_position =
+                feedback->position * cfg_.direction[i] + cfg_.motor_zero_angles[i];
+            const double urdf_velocity = feedback->velocity * cfg_.direction[i];
+            if (!std::isfinite(urdf_position) || !std::isfinite(urdf_velocity) ||
+                urdf_position < cfg_.joint_lower[i] || urdf_position > cfg_.joint_upper[i]) {
+                ROS_WARN("[Action] jump rejected, motor %d state outside joint limits", i);
+                position.clear();
+                velocity.clear();
+                return false;
+            }
+            position[i] = urdf_position;
+            velocity[i] = urdf_velocity;
+        }
+
+        q_ = position;
+        dq_ = velocity;
+        return true;
+    }
+
+    bool checkJumpPosture(const std::vector<double>& position,
+                          const std::vector<double>& velocity,
+                          const char* stage) const
+    {
+        double max_position_error = 0.0;
+        double max_joint_velocity = 0.0;
+        for (int i = 0; i < N_; ++i) {
+            max_position_error = std::max(
+                max_position_error, std::abs(position[i] - cfg_.default_angles[i]));
+            max_joint_velocity = std::max(max_joint_velocity, std::abs(velocity[i]));
+        }
+        if (max_position_error > cfg_.jump.max_start_pose_error ||
+            max_joint_velocity > cfg_.jump.max_start_joint_velocity) {
+            ROS_WARN("[Action] jump %s rejected, pose_error=%.3f velocity=%.3f",
+                     stage, max_position_error, max_joint_velocity);
+            return false;
+        }
+        return true;
+    }
+
+    bool checkJumpImuSafety(const char* stage)
+    {
+        double angular_velocity[3], gravity[3];
+        ros::Time updated_at;
+        {
+            std::lock_guard<std::mutex> imu_lk(imu_mtx_);
+            std::memcpy(angular_velocity, ang_vel_, sizeof(ang_vel_));
+            std::memcpy(gravity, gravity_, sizeof(gravity_));
+            updated_at = imu_updated_at_;
+        }
+
+        const double imu_age = (ros::Time::now() - updated_at).toSec();
+        if (updated_at.isZero() || imu_age < -0.05 || imu_age > cfg_.jump.max_imu_age) {
+            ROS_WARN("[Action] jump %s rejected, IMU age=%.3fs", stage, imu_age);
+            return false;
+        }
+
+        double gravity_norm_sq = 0.0;
+        double max_angular_velocity = 0.0;
+        for (int i = 0; i < 3; ++i) {
+            if (!std::isfinite(angular_velocity[i]) || !std::isfinite(gravity[i])) {
+                ROS_WARN("[Action] jump %s rejected, IMU data is invalid", stage);
+                return false;
+            }
+            gravity_norm_sq += gravity[i] * gravity[i];
+            max_angular_velocity = std::max(max_angular_velocity, std::abs(angular_velocity[i]));
+        }
+        const double gravity_norm = std::sqrt(gravity_norm_sq);
+        if (gravity_norm < 0.8 || gravity_norm > 1.2) {
+            ROS_WARN("[Action] jump %s rejected, gravity norm=%.3f", stage, gravity_norm);
+            return false;
+        }
+
+        const double upright_cos = std::clamp(-gravity[2] / gravity_norm, -1.0, 1.0);
+        const double tilt = std::acos(upright_cos);
+        if (tilt > cfg_.jump.max_start_tilt ||
+            max_angular_velocity > cfg_.jump.max_start_angular_velocity) {
+            ROS_WARN("[Action] jump %s rejected, tilt=%.3f angular_velocity=%.3f",
+                     stage, tilt, max_angular_velocity);
+            return false;
+        }
+        return true;
     }
 
     // 平滑 SmoothStep 插值 t in [0,1]
@@ -649,6 +936,7 @@ private:
         while (ros::ok() && running_.load()) {
             State state_snapshot;
             unsigned int state_generation;
+            bool finish_jump_after_send = false;
             {
                 std::lock_guard<std::mutex> state_lk(state_mtx_);
                 state_snapshot = (State)state_.load();
@@ -686,12 +974,48 @@ private:
                         }
                         break;
                     }
+                    case State::ACTION: {
+                        const auto sample = jump_action_.sample(ros::Time::now().toSec());
+                        std::vector<double> target = cfg_.default_angles;
+                        double kp_scale = 1.0;
+                        double kd_scale = 1.0;
+
+                        if (sample.status == actions::SequenceStatus::IDLE) {
+                            ROS_ERROR("[Action] jump sequence became idle while ACTION is active");
+                            finish_jump_after_send = true;
+                        } else {
+                            target = sample.target;
+                            kp_scale = sample.kp_scale;
+                            kd_scale = sample.kd_scale;
+                            if ((int)sample.phase != jump_phase_) {
+                                jump_phase_ = (int)sample.phase;
+                                ROS_INFO("[Action] quadruped_jump phase=%s",
+                                         sample.phase_name.c_str());
+                            }
+                            finish_jump_after_send =
+                                sample.status == actions::SequenceStatus::FINISHED;
+                        }
+
+                        std::vector<double> action_kp = cfg_.stand_kp;
+                        std::vector<double> action_kd = cfg_.stand_kd;
+                        for (int i = 0; i < N_; ++i) {
+                            action_kp[i] = std::min(action_kp[i] * kp_scale, cfg_.jump.max_kp);
+                            action_kd[i] = std::min(action_kd[i] * kd_scale, cfg_.jump.max_kd);
+                        }
+                        {
+                            std::lock_guard<std::mutex> target_lk(target_mtx_);
+                            target_q_ = target;
+                        }
+                        sendUrdfTargetsWithGains(target, action_kp, action_kd);
+                        break;
+                    }
                 }
             }
 
             // 串口发送可能阻塞，不能持有 FSM 锁。状态已变化时丢弃刚准备的旧命令。
             if (state_generation != state_generation_.load()) continue;
             robot_->motor_send_2();
+            if (finish_jump_after_send) finishJumpAction();
             rate.sleep();
         }
     }
@@ -1011,6 +1335,7 @@ private:
     std::shared_ptr<livelybot_serial::robot> robot_;
     RKNNRunner rknn_policy1_;
     RKNNRunner rknn_policy2_;
+    actions::QuadrupedJump jump_action_;
 
     std::atomic<int>  state_{(int)State::IDLE};
     std::atomic<unsigned int> state_generation_{0};
@@ -1019,13 +1344,16 @@ private:
     std::atomic<bool> running_{false};
     std::mutex state_mtx_;
     bool lb_latch_{false};
+    bool a_latch_{false};
     bool x_latch_{false};
+    int jump_phase_{-1};
     std::atomic<bool> motor_comm_healthy_{true};
     ros::Time protection_started_at_;
 
     // 共享数据
     std::mutex imu_mtx_;
     double ang_vel_[3]{0,0,0}, gravity_[3]{0,0,-1};
+    ros::Time imu_updated_at_;
     std::mutex cmd_mtx_;
     double cmd_[3]{0,0,0};
     std::mutex joint_mtx_;
