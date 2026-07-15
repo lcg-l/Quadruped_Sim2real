@@ -43,15 +43,15 @@ stand_kd: [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
 sit_kp: [18.0, 18.0, 18.0, 18.0, 18.0, 18.0, 18.0, 18.0, 18.0, 18.0, 18.0, 18.0]
 sit_kd: [0.9, 0.9, 0.9, 0.9, 0.9, 0.9, 0.9, 0.9, 0.9, 0.9, 0.9, 0.9]
 
-# 关节限位 (URDF 坐标系下, 与当前训练 URDF/MuJoCo XML 一致)
-joint_lower: [-1.05, -1.57, -2.71,
-              -1.05, -1.57, -2.71,
-              -1.05, -1.57, -2.71,
-              -1.05, -1.57, -2.71]
-joint_upper: [ 1.05,  3.49, -0.84,
-               1.05,  3.49, -0.84,
-               1.05,  3.49, -0.84,
-               1.05,  3.49, -0.84]
+# 关节限位（URDF 坐标系）；hip 已按确认后的机械 90° 行程放宽到 ±1.60 rad。
+joint_lower: [-1.60, -1.57, -2.71,
+              -1.60, -1.57, -2.71,
+              -1.60, -1.57, -2.71,
+              -1.60, -1.57, -2.71]
+joint_upper: [ 1.60,  3.49, -0.84,
+               1.60,  3.49, -0.84,
+               1.60,  3.49, -0.84,
+               1.60,  3.49, -0.84]
 
 # 观测/动作缩放
 lin_vel_scale: 2.0
@@ -90,24 +90,27 @@ motor_protection:
   velocity_threshold: 100.0
   startup_grace_sec: 1.0
 
-# A 键四足跳跃动作。仅在 RUN、速度指令接近 0 且关节速度足够低时触发；
-# 动作完成后恢复触发前的策略并返回 RUN。
+# 四足向前跳跃，仅允许在 RUN 中通过 LT+RT+A 安全组合触发。
 actions:
   jump:
     enabled: true
     hip_abduction: 0.03
 
-    # 前腿压得更低、后腿保持更长，起跳前主动形成前倾姿态。
-    front_crouch_thigh: 2.35
-    front_crouch_calf: -2.62
-    rear_crouch_thigh: 1.75
-    rear_crouch_calf: -2.35
+    # 前腿 thigh 只转到 1.70 rad，避免前脚支点过度后移、前半身蹬转力不足；
+    # 后腿 thigh 只比默认角度 0.90 rad 稍向后。
+    front_crouch_thigh: 1.70
+    front_crouch_calf: -2.50
+    rear_crouch_thigh: 1.15
+    rear_crouch_calf: -2.50
 
-    # 前腿提供向上支撑，后腿以更大的后摆角和接近伸直的小腿向后蹬。
-    front_extend_thigh: 0.30
-    front_extend_calf: -1.05
-    rear_extend_thigh: -1.15
-    rear_extend_calf: -1.50
+    # 后腿先完成 60% 的蹬伸后前腿便开始发力，避免后半身先抬高造成前翻。
+    # 前腿 thigh 只蹬到 1.10 rad，与空中收腿的 1.30 rad 接近，离地后
+    # 不再发生大幅回摆；calf 稍多展开以补足前半身向上的蹬力。
+    front_extend_thigh: 1.10
+    front_extend_calf: -1.00
+    rear_extend_thigh: 1.30
+    rear_extend_calf: -1.10
+    rear_drive_ratio: 0.60
 
     # 空中收腿：大腿抬得稍低一点，避免过度后仰
     tuck_thigh: 1.3                # 从 1.5 降至 1.3
@@ -117,7 +120,8 @@ actions:
     landing_calf: -2.60
 
     preload_duration: 0.5
-    thrust_duration: 0.24
+    rear_drive_duration: 0.16
+    front_release_duration: 0.20
     tuck_duration: 0.15
     landing_duration: 0.4
     recover_duration: 0.5
@@ -135,6 +139,76 @@ actions:
     max_start_pose_error: 0.5
     max_start_tilt: 0.4
     max_start_angular_velocity: 0.8
+    max_imu_age: 0.10
+
+  stair_step:
+    enabled: true
+
+    # 已确认机械 hip 允许 90°；目标为 π/2，软件限位留余量设为 ±1.60 rad。
+    hip_abduction: 1.57079632679
+    # 摆动腿抬起前，同一对的另一条腿向内收拢，扩大三点支撑稳定性。
+    support_hip_adduction: 0.30
+    calf_tuck: -2.60
+    # X 前腿保持大幅前送到 -0.20 rad。
+    front_thigh_forward: -0.20
+    # Y 后腿从后摆 1.40 rad 只前送到 0.25 rad，行程由原来的 1.60 rad
+    # 减为 1.15 rad，防止前送过多导致膝盖着地。
+    rear_thigh_forward: 0.25
+    # Y 的两条后腿在 hip 外展前，先将 thigh 从默认 0.90 向后摆到 1.40 rad，
+    # 同时收起 calf，避免脚端直接横扫台阶立面。
+    rear_thigh_backward: 1.40
+    # 按 Y 后两条前腿先趴低并外展：thigh 使用工程的 SIT 角度 1.40 rad，
+    # 避免原 2.35 rad 目标让前腿竖直戳地；calf 距软件下限保留 0.03 rad。
+    rear_crouch_front_thigh: 1.40
+    rear_crouch_front_calf: -2.68
+    rear_crouch_front_hip_abduction: 0.30
+    # 前腿到达趴低姿态后，后腿同步绕行期间前腿 kp/kd 设为 0，近似失能；
+    # 最后四腿站起关键帧会自动恢复普通承重刚度。
+    rear_front_prone_kp_scale: 0.0
+    rear_front_prone_kd_scale: 0.0
+
+    # X 前腿公共前送：对侧内收 -> calf 收起并锁住 -> hip 外展 90° ->
+    # thigh 大幅前送，随后先回正两个 hip，再慢速展开 calf。
+    brace_duration: 0.25
+    support_adduct_duration: 0.30
+    calf_tuck_duration: 0.35
+    hip_abduct_duration: 0.50
+    thigh_forward_duration: 0.70
+    thigh_hold_duration: 0.30
+    hip_recover_duration: 0.35
+    support_hip_recover_duration: 0.35
+    calf_recover_duration: 1.50
+    # Y 由动作组独占控制：前腿趴低失能后，两条后腿同步执行
+    # thigh 后摆并收起 calf -> hip 外展 90° -> thigh 前送并锁住 calf ->
+    # hip 越过零位内收 0.30 rad。
+    rear_hip_adduction: 0.30
+    rear_thigh_backward_duration: 0.50
+    rear_hip_adduct_duration: 1.00
+    rear_front_crouch_abduct_duration: 0.80
+    rear_all_legs_stand_duration: 1.80
+    # X 的右前腿保持 65% 倍率；Y 的两条后腿使用相同时长同步运动。
+    right_leg_motion_duration_scale: 0.65
+
+    # 以 stand_kp/stand_kd 为基准。摆动腿使用 swing_*，普通承重腿使用
+    # support_*；Y 后腿绕行时前腿使用上面的 prone_*_scale。
+    swing_kp_scale: 1.10
+    swing_kd_scale: 1.15
+    support_kp_scale: 1.65
+    support_kd_scale: 1.50
+    max_kp: 45.0
+    max_kd: 3.5
+
+    # 触发条件
+    # 允许持有前推摇杆触发 X/Y；动作状态会立即抢占并阻断策略输出。
+    max_start_command: 1.0
+    # 只允许低速前蹭时抢占，实际关节速度过高仍拒绝动作。
+    max_start_joint_velocity: 1.5
+    # 前腿上台阶后 thigh 相对默认值约偏离 1.10 rad，允许继续按 Y 或再次按 X。
+    max_start_pose_error: 1.30
+    # 允许约 43° 的上楼纵向俯仰；侧向横滚仍限制在约 20°。
+    max_start_pitch: 0.75
+    max_start_roll: 0.35
+    max_start_angular_velocity: 0.6
     max_imu_age: 0.10
 
 num_actions: 12

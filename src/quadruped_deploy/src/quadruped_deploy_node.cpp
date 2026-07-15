@@ -14,14 +14,17 @@
 //   STAND  : 平滑插值到 default_angles（持续 stand_duration 秒）
 //   RUN    : 调用 RKNN 进行策略推理，跟随 /cmd_vel
 //   SIT    : 平滑插值到 sit_angles（持续 sit_duration 秒）
-//   ACTION : 执行独占关键帧动作，当前为四足跳跃
+//   ACTION       : 执行独占关键帧动作，当前为四足跳跃
+//   STAIR_ACTION : X/Y 各自执行一对腿的逐关节上台阶动作
 //
 // 手柄按键 (LT+RT 作为安全锁):
 //   LT+RT + start  => STAND
 //   LT+RT + lb     => 切换 STAND <-> RUN，进入 RUN 时默认 policy1
 //   LT+RT + rb     => SIT
-//   a              => RUN 静止时执行四足跳跃，完成后返回 RUN
-//   x              => RUN 中切换 policy1 <-> policy2
+//   LT+RT + a      => RUN 静止时执行向前跳跃，完成后返回 RUN
+//   b              => RUN 中切换 policy1 <-> policy2
+//   x              => RUN 静止时依次抬左前/右前腿并搭在台阶上
+//   y              => RUN 低速时前腿趴低失能、两条后腿同步上台阶
 //   center         => 紧急停止 (回到 IDLE, 0 电流)
 //
 // 电气零位 == 训练 default_angles 站立姿态 (已通过电机 set_zero 校准)
@@ -43,6 +46,7 @@
 #include <livelybot_serial/hardware/robot.h>
 #include <rknn_api.h>
 #include <actions/quadruped_jump.h>
+#include <actions/quadruped_stair_step.h>
 
 #include <Eigen/Dense>
 
@@ -69,6 +73,7 @@ enum class State : int
     RUN = 2,
     SIT = 3,
     ACTION = 4,
+    STAIR_ACTION = 5,
 };
 
 enum class Policy : int
@@ -85,6 +90,7 @@ static const char* stateName(State s)
         case State::RUN:   return "RUN";
         case State::SIT:   return "SIT";
         case State::ACTION:return "ACTION";
+        case State::STAIR_ACTION: return "STAIR_ACTION";
     }
     return "?";
 }
@@ -214,6 +220,7 @@ struct Cfg
     DynamicPdCfg dynamic_pd;
     MotorProtectionCfg motor_protection;
     actions::QuadrupedJumpConfig jump;
+    actions::QuadrupedStairStepConfig stair_step;
 
     std::string policy1_path_full;
     std::string policy2_path_full;
@@ -297,12 +304,17 @@ struct Cfg
                  jump.rear_extend_thigh);
         nh.param("actions/jump/rear_extend_calf", jump.rear_extend_calf,
                  jump.rear_extend_calf);
+        nh.param("actions/jump/rear_drive_ratio", jump.rear_drive_ratio,
+                 jump.rear_drive_ratio);
         nh.param("actions/jump/tuck_thigh", jump.tuck_thigh, jump.tuck_thigh);
         nh.param("actions/jump/tuck_calf", jump.tuck_calf, jump.tuck_calf);
         nh.param("actions/jump/landing_thigh", jump.landing_thigh, jump.landing_thigh);
         nh.param("actions/jump/landing_calf", jump.landing_calf, jump.landing_calf);
         nh.param("actions/jump/preload_duration", jump.preload_duration_s, jump.preload_duration_s);
-        nh.param("actions/jump/thrust_duration", jump.thrust_duration_s, jump.thrust_duration_s);
+        nh.param("actions/jump/rear_drive_duration", jump.rear_drive_duration_s,
+                 jump.rear_drive_duration_s);
+        nh.param("actions/jump/front_release_duration", jump.front_release_duration_s,
+                 jump.front_release_duration_s);
         nh.param("actions/jump/tuck_duration", jump.tuck_duration_s, jump.tuck_duration_s);
         nh.param("actions/jump/landing_duration", jump.landing_duration_s, jump.landing_duration_s);
         nh.param("actions/jump/recover_duration", jump.recover_duration_s, jump.recover_duration_s);
@@ -322,6 +334,97 @@ struct Cfg
         nh.param("actions/jump/max_start_angular_velocity", jump.max_start_angular_velocity,
                  jump.max_start_angular_velocity);
         nh.param("actions/jump/max_imu_age", jump.max_imu_age, jump.max_imu_age);
+
+        nh.param("actions/stair_step/enabled", stair_step.enabled, stair_step.enabled);
+        nh.param("actions/stair_step/hip_abduction", stair_step.hip_abduction,
+                 stair_step.hip_abduction);
+        nh.param("actions/stair_step/support_hip_adduction", stair_step.support_hip_adduction,
+                 stair_step.support_hip_adduction);
+        nh.param("actions/stair_step/calf_tuck", stair_step.calf_tuck,
+                 stair_step.calf_tuck);
+        nh.param("actions/stair_step/front_thigh_forward", stair_step.front_thigh_forward,
+                 stair_step.front_thigh_forward);
+        nh.param("actions/stair_step/rear_thigh_forward", stair_step.rear_thigh_forward,
+                 stair_step.rear_thigh_forward);
+        nh.param("actions/stair_step/rear_thigh_backward", stair_step.rear_thigh_backward,
+                 stair_step.rear_thigh_backward);
+        nh.param("actions/stair_step/rear_crouch_front_thigh",
+                 stair_step.rear_crouch_front_thigh,
+                 stair_step.rear_crouch_front_thigh);
+        nh.param("actions/stair_step/rear_crouch_front_calf",
+                 stair_step.rear_crouch_front_calf,
+                 stair_step.rear_crouch_front_calf);
+        nh.param("actions/stair_step/rear_crouch_front_hip_abduction",
+                 stair_step.rear_crouch_front_hip_abduction,
+                 stair_step.rear_crouch_front_hip_abduction);
+        nh.param("actions/stair_step/rear_front_prone_kp_scale",
+                 stair_step.rear_front_prone_kp_scale,
+                 stair_step.rear_front_prone_kp_scale);
+        nh.param("actions/stair_step/rear_front_prone_kd_scale",
+                 stair_step.rear_front_prone_kd_scale,
+                 stair_step.rear_front_prone_kd_scale);
+        nh.param("actions/stair_step/brace_duration", stair_step.brace_duration_s,
+                 stair_step.brace_duration_s);
+        nh.param("actions/stair_step/support_adduct_duration",
+                 stair_step.support_adduct_duration_s,
+                 stair_step.support_adduct_duration_s);
+        nh.param("actions/stair_step/calf_tuck_duration", stair_step.calf_tuck_duration_s,
+                 stair_step.calf_tuck_duration_s);
+        nh.param("actions/stair_step/hip_abduct_duration", stair_step.hip_abduct_duration_s,
+                 stair_step.hip_abduct_duration_s);
+        nh.param("actions/stair_step/thigh_forward_duration", stair_step.thigh_forward_duration_s,
+                 stair_step.thigh_forward_duration_s);
+        nh.param("actions/stair_step/thigh_hold_duration", stair_step.thigh_hold_duration_s,
+                 stair_step.thigh_hold_duration_s);
+        nh.param("actions/stair_step/hip_recover_duration", stair_step.hip_recover_duration_s,
+                 stair_step.hip_recover_duration_s);
+        nh.param("actions/stair_step/support_hip_recover_duration",
+                 stair_step.support_hip_recover_duration_s,
+                 stair_step.support_hip_recover_duration_s);
+        nh.param("actions/stair_step/calf_recover_duration",
+                 stair_step.calf_recover_duration_s,
+                 stair_step.calf_recover_duration_s);
+        nh.param("actions/stair_step/rear_hip_adduction",
+                 stair_step.rear_hip_adduction,
+                 stair_step.rear_hip_adduction);
+        nh.param("actions/stair_step/rear_thigh_backward_duration",
+                 stair_step.rear_thigh_backward_duration_s,
+                 stair_step.rear_thigh_backward_duration_s);
+        nh.param("actions/stair_step/rear_hip_adduct_duration",
+                 stair_step.rear_hip_adduct_duration_s,
+                 stair_step.rear_hip_adduct_duration_s);
+        nh.param("actions/stair_step/rear_front_crouch_abduct_duration",
+                 stair_step.rear_front_crouch_abduct_duration_s,
+                 stair_step.rear_front_crouch_abduct_duration_s);
+        nh.param("actions/stair_step/rear_all_legs_stand_duration",
+                 stair_step.rear_all_legs_stand_duration_s,
+                 stair_step.rear_all_legs_stand_duration_s);
+        nh.param("actions/stair_step/right_leg_motion_duration_scale",
+                 stair_step.right_leg_motion_duration_scale,
+                 stair_step.right_leg_motion_duration_scale);
+        nh.param("actions/stair_step/swing_kp_scale", stair_step.swing_kp_scale,
+                 stair_step.swing_kp_scale);
+        nh.param("actions/stair_step/swing_kd_scale", stair_step.swing_kd_scale,
+                 stair_step.swing_kd_scale);
+        nh.param("actions/stair_step/support_kp_scale", stair_step.support_kp_scale,
+                 stair_step.support_kp_scale);
+        nh.param("actions/stair_step/support_kd_scale", stair_step.support_kd_scale,
+                 stair_step.support_kd_scale);
+        nh.param("actions/stair_step/max_kp", stair_step.max_kp, stair_step.max_kp);
+        nh.param("actions/stair_step/max_kd", stair_step.max_kd, stair_step.max_kd);
+        nh.param("actions/stair_step/max_start_command", stair_step.max_start_command,
+                 stair_step.max_start_command);
+        nh.param("actions/stair_step/max_start_joint_velocity", stair_step.max_start_joint_velocity,
+                 stair_step.max_start_joint_velocity);
+        nh.param("actions/stair_step/max_start_pose_error", stair_step.max_start_pose_error,
+                 stair_step.max_start_pose_error);
+        nh.param("actions/stair_step/max_start_pitch", stair_step.max_start_pitch,
+                 stair_step.max_start_pitch);
+        nh.param("actions/stair_step/max_start_roll", stair_step.max_start_roll,
+                 stair_step.max_start_roll);
+        nh.param("actions/stair_step/max_start_angular_velocity", stair_step.max_start_angular_velocity,
+                 stair_step.max_start_angular_velocity);
+        nh.param("actions/stair_step/max_imu_age", stair_step.max_imu_age, stair_step.max_imu_age);
 
         // policy_path_full is retained as a policy1 fallback for older launch files.
         const bool has_policy1 = nh.getParam("policy1_path_full", policy1_path_full) ||
@@ -439,6 +542,15 @@ public:
         ROS_INFO("[Action] quadruped jump configured, duration=%.2fs, enabled=%s",
                  jump_action_.totalDuration(), cfg_.jump.enabled ? "true" : "false");
 
+        if (!stair_step_action_.configure(cfg_.stair_step, cfg_.default_angles,
+                                          cfg_.joint_lower, cfg_.joint_upper)) {
+            ROS_ERROR("[Action] invalid quadruped stair step configuration");
+            return false;
+        }
+        ROS_INFO("[Action] stair step configured, front=%.2fs rear=%.2fs enabled=%s",
+                 stair_step_action_.frontDuration(), stair_step_action_.rearDuration(),
+                 cfg_.stair_step.enabled ? "true" : "false");
+
         // === 硬件初始化 (livelybot_serial::robot 自动从 rosparam 读取硬件配置) ===
         ROS_INFO("[Deploy] creating livelybot_serial::robot ...");
         robot_ = std::make_shared<livelybot_serial::robot>();
@@ -551,28 +663,39 @@ private:
             return;
         }
 
-        // A 不需要安全锁，仅在 RUN 且机器人近似静止时启动跳跃动作。
-        if (msg->a > 0.5 && !a_latch_) {
-            a_latch_ = true;
-            startJumpAction();
-        } else if (msg->a < 0.5) {
-            a_latch_ = false;
-        }
+        const bool a_pressed = msg->a > 0.5;
+        if (!a_pressed) a_latch_ = false;
 
-        // X 不需要安全锁，但仅在 RUN 中生效。使用 latch 只响应按下沿。
+        // X 可在 RUN 低速前蹭时抢占策略，进入独占的上楼梯动作。
         if (msg->x > 0.5 && !x_latch_) {
             x_latch_ = true;
+            startFrontStairStepAction();
+        } else if (msg->x < 0.5) {
+            x_latch_ = false;
+        }
+
+        // Y 与 X 独立，也可在 RUN 低速前蹭时抢占策略并启动后腿循环。
+        if (msg->y > 0.5 && !y_latch_) {
+            y_latch_ = true;
+            startRearStairStepAction();
+        } else if (msg->y < 0.5) {
+            y_latch_ = false;
+        }
+
+        // B 不需要安全锁，但仅在 RUN 中生效。使用 latch 只响应按下沿。
+        if (msg->b > 0.5 && !b_latch_) {
+            b_latch_ = true;
             {
                 std::lock_guard<std::mutex> state_lk(state_mtx_);
                 if ((State)state_.load() == State::RUN) {
                     const Policy current = (Policy)active_policy_.load();
                     selectPolicy(current == Policy::POLICY1 ? Policy::POLICY2 : Policy::POLICY1);
                 } else {
-                    ROS_WARN("[Joy] X ignored, policy can only be switched in RUN");
+                    ROS_WARN("[Joy] B ignored, policy can only be switched in RUN");
                 }
             }
-        } else if (msg->x < 0.5) {
-            x_latch_ = false;
+        } else if (msg->b < 0.5) {
+            b_latch_ = false;
         }
 
         const bool lb_pressed = msg->lb > 0.5;
@@ -581,6 +704,13 @@ private:
         // 必须 LT+RT 同时按下作为安全锁
         const bool armed = (msg->lt < -0.5) && (msg->rt < -0.5);
         if (!armed) return;
+
+        // 跳跃必须由 LT+RT+A 的按下沿触发；A 单键不会锁存，也不会启动动作。
+        if (a_pressed && !a_latch_) {
+            a_latch_ = true;
+            startJumpAction();
+            return;
+        }
 
         if (msg->start > 0.5) {
             transitionTo(State::STAND);
@@ -689,24 +819,19 @@ private:
             ROS_WARN("[FSM] reject %s -> RUN (must be STAND first)", stateName(cur));
             return;
         }
-        if (target == State::RUN) {
-            ros::Time stand_started_at;
-            {
-                std::lock_guard<std::mutex> traj_lk(traj_mtx_);
-                stand_started_at = traj_t0_;
-            }
-            const double stand_elapsed = (ros::Time::now() - stand_started_at).toSec();
-            if (stand_elapsed < cfg_.stand_duration) {
-                ROS_WARN("[FSM] reject STAND -> RUN (stand settling %.2f/%.2fs)",
-                         std::max(0.0, stand_elapsed), cfg_.stand_duration);
-                return;
-            }
+        if (target == State::RUN && cur == State::STAND) {
+            // 允许在 STAND 过程中任意时刻切换到 RUN，无需等待 stand_duration 完成
         }
         if (cur == State::ACTION && target != State::ACTION) {
             jump_action_.cancel();
             jump_phase_ = -1;
             jump_settling_ = false;
             ROS_WARN("[Action] quadruped jump canceled by %s", stateName(target));
+        }
+        if (cur == State::STAIR_ACTION && target != State::STAIR_ACTION) {
+            stair_step_action_.cancel();
+            stair_phase_ = -1;
+            ROS_WARN("[Action] stair step canceled by %s", stateName(target));
         }
         ROS_INFO("[FSM] %s -> %s", stateName(cur), stateName(target));
         // 进入 STAND/SIT 时记录起始姿态用于插值
@@ -845,6 +970,181 @@ private:
         ROS_INFO("[FSM] ACTION -> RUN, resumed %s", policyName(return_policy));
     }
 
+    void startFrontStairStepAction()
+    {
+        std::lock_guard<std::mutex> state_lk(state_mtx_);
+        const State current = (State)state_.load();
+        if (!cfg_.stair_step.enabled) {
+            ROS_WARN("[Action] stair step ignored, action is disabled");
+            return;
+        }
+        if (current != State::RUN) {
+            ROS_WARN("[Action] front stair step ignored, current state=%s (RUN required)",
+                     stateName(current));
+            return;
+        }
+        if (!motor_comm_healthy_.load()) {
+            ROS_WARN("[Action] front stair step ignored, motor feedback unhealthy");
+            return;
+        }
+        if (!checkStairStepCommand("front start")) return;
+
+        std::vector<double> current_q, current_dq;
+        if (!readFreshJointStateForAction(current_q, current_dq)) return;
+        if (!checkStairStepPosture(current_q, current_dq, cfg_.default_angles,
+                                   "front start")) return;
+        if (!checkStairStepImuSafety("front start")) return;
+
+        if (!stair_step_action_.startFront(current_q, ros::Time::now().toSec())) {
+            ROS_ERROR("[Action] failed to start front stair step");
+            return;
+        }
+
+        stair_return_policy_ = (Policy)active_policy_.load();
+        {
+            std::lock_guard<std::mutex> rl_lk(rl_mtx_);
+            policy_generation_.fetch_add(1);
+        }
+        {
+            std::lock_guard<std::mutex> target_lk(target_mtx_);
+            target_q_ = current_q;
+        }
+        stair_phase_ = -1;
+        state_generation_.fetch_add(1);
+        state_.store((int)State::STAIR_ACTION);
+        ROS_INFO("[FSM] RUN -> STAIR_ACTION (front left -> front right); "
+                 "policy output preempted");
+    }
+
+    void startRearStairStepAction()
+    {
+        std::lock_guard<std::mutex> state_lk(state_mtx_);
+        const State current = (State)state_.load();
+        if (!cfg_.stair_step.enabled) {
+            ROS_WARN("[Action] stair step ignored, action is disabled");
+            return;
+        }
+        if (current != State::RUN) {
+            ROS_WARN("[Action] rear stair step ignored, current state=%s (RUN required)",
+                     stateName(current));
+            return;
+        }
+        if (!motor_comm_healthy_.load()) {
+            ROS_WARN("[Action] rear stair step ignored, motor feedback unhealthy");
+            return;
+        }
+        if (!checkStairStepCommand("rear start")) return;
+
+        std::vector<double> current_q, current_dq;
+        if (!readFreshJointStateForAction(current_q, current_dq)) return;
+        if (!checkStairStepPosture(current_q, current_dq, cfg_.default_angles,
+                                   "rear start")) return;
+        if (!checkStairStepImuSafety("rear start")) return;
+
+        if (!stair_step_action_.startRear(current_q, ros::Time::now().toSec())) {
+            ROS_ERROR("[Action] failed to start rear stair step");
+            return;
+        }
+
+        stair_return_policy_ = (Policy)active_policy_.load();
+        {
+            std::lock_guard<std::mutex> rl_lk(rl_mtx_);
+            policy_generation_.fetch_add(1);
+        }
+        {
+            std::lock_guard<std::mutex> target_lk(target_mtx_);
+            target_q_ = current_q;
+        }
+        stair_phase_ = -1;
+        state_generation_.fetch_add(1);
+        state_.store((int)State::STAIR_ACTION);
+        ROS_INFO("[FSM] RUN -> STAIR_ACTION (front legs prone/disabled; "
+                 "rear pair moves together -> all legs stand); policy output preempted");
+    }
+
+    void finishFrontStairStepAction()
+    {
+        std::lock_guard<std::mutex> state_lk(state_mtx_);
+        if ((State)state_.load() != State::STAIR_ACTION ||
+            !stair_step_action_.frontComplete()) return;
+
+        // 保留最后一个前腿目标，直到下一次策略推理提交，避免先跳回 default_angles。
+        selectPolicy(stair_return_policy_, true, false);
+        resetDynamicPd();
+        stair_step_action_.cancel();
+        stair_phase_ = -1;
+        state_generation_.fetch_add(1);
+        state_.store((int)State::RUN);
+        ROS_INFO("[FSM] front stair stage complete -> RUN (%s); X can retry, Y is independent",
+                 policyName(stair_return_policy_));
+    }
+
+    void finishRearStairStepAction()
+    {
+        std::lock_guard<std::mutex> state_lk(state_mtx_);
+        if ((State)state_.load() != State::STAIR_ACTION ||
+            !stair_step_action_.rearComplete()) return;
+
+        // 保留最后一个恢复目标，直到下一次策略推理提交。
+        selectPolicy(stair_return_policy_, true, false);
+        resetDynamicPd();
+        stair_step_action_.cancel();
+        stair_phase_ = -1;
+        state_generation_.fetch_add(1);
+        state_.store((int)State::RUN);
+        ROS_INFO("[FSM] rear stair stage complete -> RUN, resumed %s",
+                 policyName(stair_return_policy_));
+    }
+
+    bool checkStairStepCommand(const char* stage)
+    {
+        double command[3];
+        {
+            std::lock_guard<std::mutex> cmd_lk(cmd_mtx_);
+            std::memcpy(command, cmd_, sizeof(cmd_));
+        }
+        for (double value : command) {
+            if (!std::isfinite(value)) {
+                ROS_WARN("[Action] stair step %s rejected, velocity command is invalid", stage);
+                return false;
+            }
+        }
+        const double max_command = std::max({std::abs(command[0]),
+                                             std::abs(command[1]),
+                                             std::abs(command[2])});
+        if (max_command > cfg_.stair_step.max_start_command) {
+            ROS_WARN("[Action] stair step %s rejected, velocity command %.3f exceeds %.3f",
+                     stage, max_command, cfg_.stair_step.max_start_command);
+            return false;
+        }
+        return true;
+    }
+
+    bool checkStairStepPosture(const std::vector<double>& position,
+                               const std::vector<double>& velocity,
+                               const std::vector<double>& expected_position,
+                               const char* stage) const
+    {
+        if (position.size() != (std::size_t)N_ ||
+            velocity.size() != (std::size_t)N_ ||
+            expected_position.size() != (std::size_t)N_) return false;
+        double max_position_error = 0.0;
+        double max_joint_velocity = 0.0;
+        for (int i = 0; i < N_; ++i) {
+            max_position_error = std::max(
+                max_position_error, std::abs(position[i] - expected_position[i]));
+            max_joint_velocity = std::max(max_joint_velocity, std::abs(velocity[i]));
+        }
+        if (max_position_error > cfg_.stair_step.max_start_pose_error ||
+            max_joint_velocity > cfg_.stair_step.max_start_joint_velocity) {
+            ROS_WARN_THROTTLE(0.5,
+                              "[Action] stair step %s rejected, pose_error=%.3f velocity=%.3f",
+                              stage, max_position_error, max_joint_velocity);
+            return false;
+        }
+        return true;
+    }
+
     // ===== 读取电机当前状态 (URDF 坐标系) =====
     // urdf_q  = m.q  * direction + motor_zero_angles
     // urdf_dq = m.dq * direction
@@ -980,6 +1280,64 @@ private:
         return true;
     }
 
+    bool checkStairStepImuSafety(const char* stage)
+    {
+        double angular_velocity[3], gravity[3];
+        ros::Time updated_at;
+        {
+            std::lock_guard<std::mutex> imu_lk(imu_mtx_);
+            std::memcpy(angular_velocity, ang_vel_, sizeof(ang_vel_));
+            std::memcpy(gravity, gravity_, sizeof(gravity_));
+            updated_at = imu_updated_at_;
+        }
+
+        const double imu_age = (ros::Time::now() - updated_at).toSec();
+        if (updated_at.isZero() || imu_age < -0.05 ||
+            imu_age > cfg_.stair_step.max_imu_age) {
+            ROS_WARN_THROTTLE(0.5,
+                              "[Action] stair step %s rejected, IMU age=%.3fs",
+                              stage, imu_age);
+            return false;
+        }
+
+        double gravity_norm_sq = 0.0;
+        double max_angular_velocity = 0.0;
+        for (int i = 0; i < 3; ++i) {
+            if (!std::isfinite(angular_velocity[i]) || !std::isfinite(gravity[i])) {
+                ROS_WARN_THROTTLE(0.5,
+                                  "[Action] stair step %s rejected, IMU data is invalid",
+                                  stage);
+                return false;
+            }
+            gravity_norm_sq += gravity[i] * gravity[i];
+            max_angular_velocity = std::max(max_angular_velocity,
+                                            std::abs(angular_velocity[i]));
+        }
+        const double gravity_norm = std::sqrt(gravity_norm_sq);
+        if (gravity_norm < 0.8 || gravity_norm > 1.2) {
+            ROS_WARN_THROTTLE(0.5,
+                              "[Action] stair step %s rejected, gravity norm=%.3f",
+                              stage, gravity_norm);
+            return false;
+        }
+
+        // 上楼时纵向俯仰是正常状态，侧向横滚仍需严格限制。
+        const double pitch = std::abs(std::atan2(
+            gravity[0], std::hypot(gravity[1], gravity[2])));
+        const double roll = std::abs(std::atan2(-gravity[1], -gravity[2]));
+        if (pitch > cfg_.stair_step.max_start_pitch ||
+            roll > cfg_.stair_step.max_start_roll ||
+            max_angular_velocity > cfg_.stair_step.max_start_angular_velocity) {
+            ROS_WARN_THROTTLE(
+                0.5,
+                "[Action] stair step %s rejected, pitch=%.3f roll=%.3f "
+                "angular_velocity=%.3f",
+                stage, pitch, roll, max_angular_velocity);
+            return false;
+        }
+        return true;
+    }
+
     // 平滑 SmoothStep 插值 t in [0,1]
     static double smoothStep(double t)
     {
@@ -995,6 +1353,8 @@ private:
             State state_snapshot;
             unsigned int state_generation;
             bool finish_jump_after_send = false;
+            bool finish_front_stair_after_send = false;
+            bool finish_rear_stair_after_send = false;
             {
                 std::lock_guard<std::mutex> state_lk(state_mtx_);
                 state_snapshot = (State)state_.load();
@@ -1071,6 +1431,45 @@ private:
                         sendUrdfTargetsWithGains(target, action_kp, action_kd);
                         break;
                     }
+                    case State::STAIR_ACTION: {
+                        const auto sample = stair_step_action_.sample(ros::Time::now().toSec());
+                        std::vector<double> target = cfg_.default_angles;
+
+                        if (sample.status == actions::SequenceStatus::IDLE) {
+                            ROS_ERROR_THROTTLE(
+                                1.0,
+                                "[Action] stair sequence became idle while STAIR_ACTION is active");
+                        } else {
+                            target = sample.target;
+                            if ((int)sample.phase != stair_phase_) {
+                                stair_phase_ = (int)sample.phase;
+                                ROS_INFO("[Action] stair_step phase=%s", sample.phase_name.c_str());
+                            }
+                            finish_front_stair_after_send =
+                                sample.stage == actions::StairStepStage::FRONT_COMPLETE;
+                            finish_rear_stair_after_send =
+                                sample.stage == actions::StairStepStage::REAR_COMPLETE;
+                        }
+
+                        std::vector<double> action_kp = cfg_.stand_kp;
+                        std::vector<double> action_kd = cfg_.stand_kd;
+                        for (int i = 0; i < N_; ++i) {
+                            const double kp_scale = sample.kp_scale.size() == (std::size_t)N_
+                                ? sample.kp_scale[i] : 1.0;
+                            const double kd_scale = sample.kd_scale.size() == (std::size_t)N_
+                                ? sample.kd_scale[i] : 1.0;
+                            action_kp[i] = std::min(action_kp[i] * kp_scale,
+                                                    cfg_.stair_step.max_kp);
+                            action_kd[i] = std::min(action_kd[i] * kd_scale,
+                                                    cfg_.stair_step.max_kd);
+                        }
+                        {
+                            std::lock_guard<std::mutex> target_lk(target_mtx_);
+                            target_q_ = target;
+                        }
+                        sendUrdfTargetsWithGains(target, action_kp, action_kd);
+                        break;
+                    }
                 }
             }
 
@@ -1078,6 +1477,8 @@ private:
             if (state_generation != state_generation_.load()) continue;
             robot_->motor_send_2();
             if (finish_jump_after_send) finishJumpAction();
+            if (finish_front_stair_after_send) finishFrontStairStepAction();
+            if (finish_rear_stair_after_send) finishRearStairStepAction();
             rate.sleep();
         }
     }
@@ -1208,7 +1609,11 @@ private:
             const double dq_motor = dq_[i] * cfg_.direction[i];
             double tau_ff = -cfg_.joint_damping[i] * dq_motor;
             constexpr double friction_deadband = 0.1;
-            if (std::abs(dq_motor) > friction_deadband) {
+            // 动作组可用 kp=kd=0 请求关节失能；此时也关闭被动项补偿，
+            // 最终发送零位置刚度、零速度刚度和零前馈力矩。
+            if (kp[i] <= 0.0 && kd[i] <= 0.0) {
+                tau_ff = 0.0;
+            } else if (std::abs(dq_motor) > friction_deadband) {
                 tau_ff -= cfg_.joint_frictionloss[i] * std::copysign(1.0, dq_motor);
             }
             robot_->Motors[i]->pos_vel_tqe_kp_kd(
@@ -1398,6 +1803,7 @@ private:
     RKNNRunner rknn_policy1_;
     RKNNRunner rknn_policy2_;
     actions::QuadrupedJump jump_action_;
+    actions::QuadrupedStairStep stair_step_action_;
 
     std::atomic<int>  state_{(int)State::IDLE};
     std::atomic<unsigned int> state_generation_{0};
@@ -1408,6 +1814,8 @@ private:
     bool lb_latch_{false};
     bool a_latch_{false};
     bool x_latch_{false};
+    bool y_latch_{false};
+    bool b_latch_{false};
     int jump_phase_{-1};
     bool jump_settling_{false};
     Policy jump_return_policy_{Policy::POLICY1};
@@ -1415,6 +1823,8 @@ private:
     ros::Time jump_last_finish_check_;
     std::atomic<bool> motor_comm_healthy_{true};
     ros::Time protection_started_at_;
+    int stair_phase_{-1};
+    Policy stair_return_policy_{Policy::POLICY1};
 
     // 共享数据
     std::mutex imu_mtx_;

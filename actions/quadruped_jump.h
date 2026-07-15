@@ -15,19 +15,23 @@ struct QuadrupedJumpConfig {
 
     double hip_abduction{0.03};
 
-    // 前腿压低、后腿稍伸长，使机身在蹬地前形成前倾。
-    double front_crouch_thigh{2.35};
-    double front_crouch_calf{-2.62};
-    double rear_crouch_thigh{1.75};
-    double rear_crouch_calf{-2.35};
+    // 前腿只做中等幅度预蹲，避免支点过度后移、前半身失去蹬转力；
+    // 后腿 thigh 也只比默认姿态稍向后，避免蓄力时接近竖直。
+    double front_crouch_thigh{1.70};
+    double front_crouch_calf{-2.50};
+    double rear_crouch_thigh{1.15};
+    double rear_crouch_calf{-2.50};
 
-    // 蹬地角度 – 支持前后腿独立（实现向前跳跃）
-    // 前腿：大腿稍前伸，维持前半身高度
-    double front_extend_thigh{0.30};
-    double front_extend_calf{-1.05};
-    // 后腿：大腿向后摆，小腿接近伸直，产生向前向上的冲量
-    double rear_extend_thigh{-1.15};
-    double rear_extend_calf{-1.15};
+    // 蹬地角度：后腿 thigh 仅小幅后摆，主要由 calf 展开向下蹬地；
+    // 前腿 thigh 终点靠近空中收腿角度，避免离地后大幅回摆造成前翻。
+    double front_extend_thigh{1.10};
+    double front_extend_calf{-1.00};
+    double rear_extend_thigh{1.30};
+    double rear_extend_calf{-1.10};
+
+    // 后腿预蹬阶段只走完蓄力到完全蹬伸之间的一部分，避免前腿尚未
+    // 释放时后脚过早离地；剩余行程在前腿释放阶段完成。
+    double rear_drive_ratio{0.60};
 
     // 空中收腿角度 – 对称
     double tuck_thigh{1.25};
@@ -39,7 +43,8 @@ struct QuadrupedJumpConfig {
 
     // 各阶段持续时间（秒）
     double preload_duration_s{0.50};
-    double thrust_duration_s{0.24};
+    double rear_drive_duration_s{0.16};
+    double front_release_duration_s{0.20};
     double tuck_duration_s{0.15};
     double landing_duration_s{0.40};
     double recover_duration_s{0.50};
@@ -82,7 +87,17 @@ public:
                                             config.front_crouch_calf,
                                             config.rear_crouch_thigh,
                                             config.rear_crouch_calf);
-        const auto extend = makeForeAftPose(config.front_extend_thigh,
+        const double rear_drive_thigh =
+            config.rear_crouch_thigh +
+            (config.rear_extend_thigh - config.rear_crouch_thigh) * config.rear_drive_ratio;
+        const double rear_drive_calf =
+            config.rear_crouch_calf +
+            (config.rear_extend_calf - config.rear_crouch_calf) * config.rear_drive_ratio;
+        const auto rear_drive = makeForeAftPose(config.front_crouch_thigh,
+                                                config.front_crouch_calf,
+                                                rear_drive_thigh,
+                                                rear_drive_calf);
+        const auto launch = makeForeAftPose(config.front_extend_thigh,
                                             config.front_extend_calf,
                                             config.rear_extend_thigh,
                                             config.rear_extend_calf);
@@ -91,7 +106,8 @@ public:
 
         // 检查所有姿态是否在关节限位内
         if (!withinLimits(crouch, joint_lower, joint_upper) ||
-            !withinLimits(extend, joint_lower, joint_upper) ||
+            !withinLimits(rear_drive, joint_lower, joint_upper) ||
+            !withinLimits(launch, joint_lower, joint_upper) ||
             !withinLimits(tuck, joint_lower, joint_upper) ||
             !withinLimits(landing, joint_lower, joint_upper) ||
             !withinLimits(default_angles_, joint_lower, joint_upper)) {
@@ -101,7 +117,9 @@ public:
         // 构建关键帧序列
         std::vector<ActionKeyframe> keyframes;
         keyframes.push_back({"preload", crouch, config.preload_duration_s, 1.0, 1.0});
-        keyframes.push_back({"thrust", extend, config.thrust_duration_s,
+        keyframes.push_back({"rear_drive", rear_drive, config.rear_drive_duration_s,
+                             config.thrust_kp_scale, 1.0});
+        keyframes.push_back({"front_release", launch, config.front_release_duration_s,
                              config.thrust_kp_scale, 1.0});
         keyframes.push_back({"tuck", tuck, config.tuck_duration_s,
                              config.flight_kp_scale, 0.80});
@@ -147,7 +165,10 @@ private:
         }
 
         return positiveFinite(config.preload_duration_s) &&
-               positiveFinite(config.thrust_duration_s) &&
+               std::isfinite(config.rear_drive_ratio) &&
+               config.rear_drive_ratio > 0.0 && config.rear_drive_ratio < 1.0 &&
+               positiveFinite(config.rear_drive_duration_s) &&
+               positiveFinite(config.front_release_duration_s) &&
                positiveFinite(config.tuck_duration_s) &&
                positiveFinite(config.landing_duration_s) &&
                positiveFinite(config.recover_duration_s) &&
