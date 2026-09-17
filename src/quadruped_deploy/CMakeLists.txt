@@ -27,6 +27,8 @@ include_directories(
   ${catkin_INCLUDE_DIRS}
   ${EIGEN3_INCLUDE_DIRS}
   ${RKNN_DIR}
+  ${CMAKE_CURRENT_SOURCE_DIR}/../..
+  ${CMAKE_CURRENT_SOURCE_DIR}/../../action
 )
 
 # livelybot_serial 安装时把头文件放到 install/include/livelybot_serial/{crc,hardware,...}
