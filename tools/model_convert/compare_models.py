@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare the DreamWaQ bundle, ONNX graph and RKNN graph."""
+"""Compare the DreamWaQ policy files, ONNX graph and RKNN graph."""
 
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ def _test_input() -> np.ndarray:
     return rng.uniform(-1.0, 1.0, (1, EXPECTED_INPUT_DIM)).astype(np.float32)
 
 
-def _bundle_output(policy_dir: Path, x: np.ndarray) -> np.ndarray:
+def _policy_output(policy_dir: Path, x: np.ndarray) -> np.ndarray:
     model = DreamWaQFusedPolicy(policy_dir).eval()
     with torch.inference_mode():
         return model(torch.from_numpy(x)).cpu().numpy()
@@ -43,7 +43,7 @@ def _print_error(name: str, reference: np.ndarray, actual: np.ndarray) -> bool:
     return max_error < 1e-4
 
 
-def compare_onnx(bundle_output: np.ndarray, onnx_path: Path, x: np.ndarray) -> bool:
+def compare_onnx(policy_output: np.ndarray, onnx_path: Path, x: np.ndarray) -> bool:
     try:
         import onnxruntime as ort
     except ImportError:
@@ -54,10 +54,12 @@ def compare_onnx(bundle_output: np.ndarray, onnx_path: Path, x: np.ndarray) -> b
         str(onnx_path), providers=["CPUExecutionProvider"]
     )
     output = np.asarray(session.run(["output"], {"input": x})[0])
-    return _print_error("bundle vs ONNX", bundle_output, output)
+    return _print_error("policy vs ONNX", policy_output, output)
 
 
-def compare_rknn(onnx_path: Path, rknn_path: Path, x: np.ndarray) -> bool:
+def compare_rknn(
+    onnx_path: Path, rknn_path: Path, x: np.ndarray, target: str
+) -> bool:
     try:
         from rknn.api import RKNN
     except ImportError:
@@ -81,7 +83,7 @@ def compare_rknn(onnx_path: Path, rknn_path: Path, x: np.ndarray) -> bool:
         if ret != 0:
             print(f"RKNN load failed: {ret}")
             return False
-        ret = rknn.init_runtime()
+        ret = rknn.init_runtime(target=target)
         if ret != 0:
             print(f"RKNN runtime initialization failed: {ret}")
             return False
@@ -99,15 +101,7 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--policy-dir",
-        default=str(
-            REPO_DIR.parent
-            / "DreamWaQ"
-            / "legged_gym"
-            / "logs"
-            / "rough_ri_4438"
-            / "exported"
-            / "policies"
-        ),
+        default=str(REPO_DIR / "pt"),
     )
     parser.add_argument(
         "--onnx",
@@ -118,6 +112,11 @@ def parse_args() -> argparse.Namespace:
         default=str(
             REPO_DIR / "src/quadruped_deploy/policy/dreamwaq_ri_4438.rknn"
         ),
+    )
+    parser.add_argument(
+        "--target",
+        default="rk3588",
+        help="RKNN runtime target (default: rk3588; RK3588S uses rk3588)",
     )
     return parser.parse_args()
 
@@ -139,14 +138,14 @@ def main() -> int:
         return 1
 
     x = _test_input()
-    bundle_output = _bundle_output(policy_dir, x)
-    if bundle_output.shape != (1, EXPECTED_NUM_ACTIONS):
-        print(f"Bundle output shape {bundle_output.shape} is invalid")
+    policy_output = _policy_output(policy_dir, x)
+    if policy_output.shape != (1, EXPECTED_NUM_ACTIONS):
+        print(f"Policy output shape {policy_output.shape} is invalid")
         return 1
-    print(f"Bundle output: {bundle_output[0]}")
+    print(f"Policy output: {policy_output[0]}")
 
-    ok = compare_onnx(bundle_output, onnx_path, x)
-    ok = compare_rknn(onnx_path, rknn_path, x) and ok
+    ok = compare_onnx(policy_output, onnx_path, x)
+    ok = compare_rknn(onnx_path, rknn_path, x, args.target) and ok
     return 0 if ok else 1
 
 

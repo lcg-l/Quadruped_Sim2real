@@ -8,3 +8,5 @@ logs/
 tools/model_convert/artifacts/
 .catkin_tools
 __pycache__/
+.venv-rknn/
+.uv-python/

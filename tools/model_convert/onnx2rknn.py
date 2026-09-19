@@ -19,7 +19,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--onnx", required=True, help="Input ONNX path")
     parser.add_argument("--rknn", required=True, help="Output RKNN path")
     parser.add_argument(
-        "--target", default="rk3588s", help="Target Rockchip platform"
+        "--target",
+        default="rk3588",
+        help="Target Rockchip platform (RK3588S uses rk3588)",
     )
     parser.add_argument(
         "--quantize",

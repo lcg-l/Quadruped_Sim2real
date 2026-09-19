@@ -6,6 +6,7 @@
 #include <libserialport.h>
 #include <dirent.h>
 #include <algorithm>
+#include <cmath>
 
 namespace yesense{
 
@@ -24,14 +25,32 @@ YesenseDriver::YesenseDriver(ros::NodeHandle& nh, ros::NodeHandle& nh_private)
     nh_private_.param("yesense_port",port_,port_);
     nh_private_.param("yesense_baudrate",baudrate_,baudrate_);
 
-    nh_private_.param<std::string>("tf_parent_frame_id", tf_parent_frame_id_, "imu_base");
+    nh_private_.param<std::string>("tf_parent_frame_id", tf_parent_frame_id_, "base_link");
 	nh_private_.param<std::string>("tf_frame_id", tf_frame_id_, "imu_link");
-	nh_private_.param<std::string>("frame_id", frame_id_, "imu_link");
+	nh_private_.param<std::string>("frame_id", frame_id_, "base_link");
 	nh_private_.param<double>("time_offset_in_seconds", time_offset_in_seconds_, 0.0);
 	nh_private_.param<bool>("broadcast_tf", broadcast_tf_, true);
 	nh_private_.param<double>("linear_acceleration_stddev", linear_acceleration_stddev_, 0.0);
 	nh_private_.param<double>("angular_velocity_stddev", angular_velocity_stddev_, 0.0);
 	nh_private_.param<double>("orientation_stddev", orientation_stddev_, 0.0);
+	nh_private_.param<double>("imu_to_base_roll_deg", imu_to_base_roll_deg_, 90.0);
+	nh_private_.param<double>("imu_to_base_pitch_deg", imu_to_base_pitch_deg_, 0.0);
+	nh_private_.param<double>("imu_to_base_yaw_deg", imu_to_base_yaw_deg_, 0.0);
+
+    imu_to_base_rotation_.setRPY(
+        imu_to_base_roll_deg_ * M_PI / 180.0,
+        imu_to_base_pitch_deg_ * M_PI / 180.0,
+        imu_to_base_yaw_deg_ * M_PI / 180.0
+    );
+    imu_to_base_rotation_.normalize();
+    ROS_INFO(
+        "[IMU] vector transform imu->base RPY(deg)=(%.3f, %.3f, %.3f), "
+        "output frame=%s",
+        imu_to_base_roll_deg_,
+        imu_to_base_pitch_deg_,
+        imu_to_base_yaw_deg_,
+        frame_id_.c_str()
+    );
 
     // sensor_msgs::Imu g_imu;
 	g_imu_.header.frame_id = frame_id_;
@@ -1696,24 +1715,59 @@ void YesenseDriver::publish_imu(const protocol_info_t &imu_data)
     // publish imu message
     g_imu_.header.stamp = ros::Time::now();
 
-    g_imu_.orientation = tf::createQuaternionMsgFromRollPitchYaw(
-        imu_data.roll / 180.0 * M_PI, imu_data.pitch / 180.0 * M_PI,
-        imu_data.yaw / 180.0 * M_PI);
-    // std::cout << imu_data.roll << ", " << imu_data.pitch << ", " << imu_data.yaw << ", " << std::endl;
+    // The vendor orientation is world<-imu. Convert it to world<-base by
+    // post-multiplying the inverse of the vector rotation imu->base.
+    tf::Quaternion world_from_imu(
+        imu_data.quaternion_data1,
+        imu_data.quaternion_data2,
+        imu_data.quaternion_data3,
+        imu_data.quaternion_data0
+    );
+    if (world_from_imu.length2() < 1.0e-12) {
+        world_from_imu.setRPY(
+            imu_data.roll / 180.0 * M_PI,
+            imu_data.pitch / 180.0 * M_PI,
+            imu_data.yaw / 180.0 * M_PI
+        );
+    } else {
+        world_from_imu.normalize();
+    }
 
-    g_imu_.angular_velocity.x = imu_data.angle_x / 180.0 * M_PI;
-    g_imu_.angular_velocity.y = imu_data.angle_y / 180.0 * M_PI;
-    g_imu_.angular_velocity.z = imu_data.angle_z / 180.0 * M_PI;
+    tf::Quaternion world_from_base =
+        world_from_imu * imu_to_base_rotation_.inverse();
+    world_from_base.normalize();
+    g_imu_.orientation.x = world_from_base.x();
+    g_imu_.orientation.y = world_from_base.y();
+    g_imu_.orientation.z = world_from_base.z();
+    g_imu_.orientation.w = world_from_base.w();
 
-    g_imu_.linear_acceleration.x = imu_data.accel_x;
-    g_imu_.linear_acceleration.y = imu_data.accel_y;
-    g_imu_.linear_acceleration.z = imu_data.accel_z;
+    const tf::Vector3 angular_imu(
+        imu_data.angle_x / 180.0 * M_PI,
+        imu_data.angle_y / 180.0 * M_PI,
+        imu_data.angle_z / 180.0 * M_PI
+    );
+    const tf::Matrix3x3 imu_to_base_matrix(imu_to_base_rotation_);
+    const tf::Vector3 angular_base = imu_to_base_matrix * angular_imu;
+    g_imu_.angular_velocity.x = angular_base.x();
+    g_imu_.angular_velocity.y = angular_base.y();
+    g_imu_.angular_velocity.z = angular_base.z();
+
+    const tf::Vector3 acceleration_imu(
+        imu_data.accel_x,
+        imu_data.accel_y,
+        imu_data.accel_z
+    );
+    const tf::Vector3 acceleration_base =
+        imu_to_base_matrix * acceleration_imu;
+    g_imu_.linear_acceleration.x = acceleration_base.x();
+    g_imu_.linear_acceleration.y = acceleration_base.y();
+    g_imu_.linear_acceleration.z = acceleration_base.z();
 
     imu_pub_.publish(g_imu_);
     
     // update imu pose
     geometry_msgs::PoseStamped pose;
-    pose.header.frame_id = "imu_link";
+    pose.header.frame_id = frame_id_;
     pose.header.stamp = g_imu_.header.stamp;
     pose.pose.position.x = 0.0;
     pose.pose.position.y = 0.0;
@@ -1728,7 +1782,7 @@ void YesenseDriver::publish_imu(const protocol_info_t &imu_data)
     
     // update imu marker
     visualization_msgs::Marker marker_info;
-    marker_info.header.frame_id = "imu_link";
+    marker_info.header.frame_id = frame_id_;
     marker_info.header.stamp = ros::Time::now();
 
     // set namespace and id
@@ -1840,7 +1894,7 @@ void YesenseDriver::publish_imu(const protocol_info_t &imu_data)
     
     // publish paths
     static nav_msgs::Path paths;
-    paths.header.frame_id = "imu_link";
+    paths.header.frame_id = frame_id_;
     paths.header.stamp = ros::Time::now();
     paths.poses.push_back(pose);
     imu_path_pub_.publish(paths);

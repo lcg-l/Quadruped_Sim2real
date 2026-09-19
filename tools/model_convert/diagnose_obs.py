@@ -66,15 +66,7 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--policy-dir",
-        default=str(
-            REPO_DIR.parent
-            / "DreamWaQ"
-            / "legged_gym"
-            / "logs"
-            / "rough_ri_4438"
-            / "exported"
-            / "policies"
-        ),
+        default=str(REPO_DIR / "pt"),
     )
     return parser.parse_args()
 

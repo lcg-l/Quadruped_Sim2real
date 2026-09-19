@@ -26,38 +26,57 @@ RKNN output : float32 [1, 12]
 history[最后 45 个值] = 当前单步观测
 ```
 
-当前 policy bundle 位于 DreamWaQ 工程的：
+当前策略文件位于本仓库根目录的 `pt/`：
 
 ```text
-../DreamWaQ/legged_gym/logs/rough_ri_4438/exported/policies/
+pt/
+├── actor_dwaq.pt
+├── encoder_dwaq.pt
+├── latent_mu_dwaq.pt
+├── latent_var_dwaq.pt
+├── vel_mu_dwaq.pt
+└── vel_var_dwaq.pt
 ```
 
-其中必须包含 `manifest.json`、`parameters.pkl` 以及六个
-`*_dwaq.pt` 文件。部署端只使用确定性的 `vel_mu_dwaq.pt` 和
-`latent_mu_dwaq.pt`，不会进行 latent 或 velocity sampling。
+ONNX/RKNN 转换阶段只需要其中四个均值/策略文件；生成 `.rknn` 后，
+实机部署只读取 RKNN 模型。`latent_var_dwaq.pt` 和 `vel_var_dwaq.pt`
+用于 latent/velocity sampling，当前确定性部署不会加载它们。
 
 ## 模型转换
 
 在有 `torch`、`onnx` 和 `rknn-toolkit2` 的转换环境中运行：
 
 ```bash
-cd /home/lcg/Sim2real_master
-PYTHON_BIN=/path/to/python ./tools/model_convert/convert_model.sh
+cd /home/hightorque/Sim2real
+./tools/model_convert/convert_model.sh
 ```
 
-默认输入是相邻 DreamWaQ 工程中的 policy bundle，默认输出为：
+脚本会优先使用仓库内的 `.venv-rknn/bin/python`；如果该环境不存在，
+则回退到 `python3`。也可以手动激活环境或显式指定真实的 Python 路径：
+
+```bash
+source .venv-rknn/bin/activate
+./tools/model_convert/convert_model.sh
+
+# 或者
+PYTHON_BIN=/实际路径/bin/python ./tools/model_convert/convert_model.sh
+```
+
+其中 `/实际路径/bin/python` 只是示例占位符，不能直接原样执行。
+
+默认输入是本仓库 `pt/` 中的策略文件，默认输出为：
 
 ```text
 tools/model_convert/artifacts/dreamwaq_ri_4438.onnx
 src/quadruped_deploy/policy/dreamwaq_ri_4438.rknn
 ```
 
-也可以显式指定 bundle：
+也可以显式指定策略文件目录：
 
 ```bash
 ./tools/model_convert/convert_model.sh \
-  --policy-dir /path/to/exported/policies \
-  --target rk3588s
+  --policy-dir /path/to/policy-files \
+  --target rk3588
 ```
 
 量化构建必须提供 calibration dataset：
@@ -68,8 +87,7 @@ src/quadruped_deploy/policy/dreamwaq_ri_4438.rknn
   --dataset /path/to/dataset.txt
 ```
 
-转换脚本会拒绝错误的 robot、观测维度、历史长度、动作维度以及不完整或
-hash 不匹配的 DreamWaQ bundle。
+转换脚本会检查四个必需的 TorchScript 文件，并校验融合模型的输入输出维度。
 
 ## 编译与运行
 

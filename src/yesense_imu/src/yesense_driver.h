@@ -156,9 +156,15 @@ private:
 	std::string frame_id_;
 	double time_offset_in_seconds_;
 	bool broadcast_tf_;
-	double linear_acceleration_stddev_;
-	double angular_velocity_stddev_;
-	double orientation_stddev_;
+    double linear_acceleration_stddev_;
+    double angular_velocity_stddev_;
+    double orientation_stddev_;
+    // Rotation that maps vectors from the physical IMU frame into the
+    // DreamWaQ base frame. The current installation is +90 deg about X.
+    double imu_to_base_roll_deg_;
+    double imu_to_base_pitch_deg_;
+    double imu_to_base_yaw_deg_;
+    tf::Quaternion imu_to_base_rotation_;
 
 
     // RingBuffer环形存储区，用于存储从串口中读出的数据

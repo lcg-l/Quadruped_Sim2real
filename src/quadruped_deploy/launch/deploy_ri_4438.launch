@@ -6,6 +6,12 @@
   <arg name="imu_port" default="/dev/ttyS7"/>
   <arg name="imu_baudrate" default="460800"/>
   <arg name="joy_dev" default="/dev/input/js0"/>
+  <!-- Yesense is mounted with its X axis aligned to base X and its Y/Z
+       axes rotated by +90 deg about X. These params map IMU vectors to base. -->
+  <arg name="imu_to_base_roll_deg" default="90.0"/>
+  <arg name="imu_to_base_pitch_deg" default="0.0"/>
+  <arg name="imu_to_base_yaw_deg" default="0.0"/>
+  <arg name="imu_frame_id" default="base_link"/>
 
   <rosparam file="$(find quadruped_deploy)/config/ri_4438_hardware.yaml"
             command="load"/>
@@ -19,6 +25,13 @@
         respawn_delay="3">
     <param name="yesense_port" type="string" value="$(arg imu_port)"/>
     <param name="yesense_baudrate" type="int" value="$(arg imu_baudrate)"/>
+    <param name="imu_to_base_roll_deg" type="double"
+           value="$(arg imu_to_base_roll_deg)"/>
+    <param name="imu_to_base_pitch_deg" type="double"
+           value="$(arg imu_to_base_pitch_deg)"/>
+    <param name="imu_to_base_yaw_deg" type="double"
+           value="$(arg imu_to_base_yaw_deg)"/>
+    <param name="frame_id" type="string" value="$(arg imu_frame_id)"/>
   </node>
 
   <include file="$(find quadruped_deploy)/launch/joy_teleop.launch">
