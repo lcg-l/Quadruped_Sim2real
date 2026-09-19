@@ -1,0 +1,10 @@
+# Ignore build and compilation files
+build/
+devel/
+logs/
+*.pyc
+*.so
+!rknn/librknnrt.so
+tools/model_convert/artifacts/
+.catkin_tools
+__pycache__/

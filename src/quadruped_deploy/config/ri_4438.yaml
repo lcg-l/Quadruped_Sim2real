@@ -1,0 +1,104 @@
+# DreamWaQ ri_4438 hardware deployment contract.
+#
+# Source of truth:
+#   DreamWaQ/legged_gym/envs/ri_4438/ri_4438_config.py
+#   DreamWaQ/legged_gym/resources/robots/ri_4438/urdf/ri_4438.urdf
+#
+# The policy consumes five consecutive 45-value observations. The C++ node
+# flattens them oldest-to-newest into the 225-value RKNN input.
+
+joint_names: [
+  "FL_hip_joint", "FL_thigh_joint", "FL_calf_joint",
+  "FR_hip_joint", "FR_thigh_joint", "FR_calf_joint",
+  "RL_hip_joint", "RL_thigh_joint", "RL_calf_joint",
+  "RR_hip_joint", "RR_thigh_joint", "RR_calf_joint"
+]
+
+# urdf_joint = motor_position * direction + motor_zero_angles
+direction: [ 1,  1,  1,
+             1, -1, -1,
+            -1,  1,  1,
+            -1, -1, -1 ]
+
+# Motor electrical zero expressed in the DreamWaQ URDF frame. These values
+# are the passive flat-ground rest pose measured with all actuator commands
+# and applied forces disabled, rounded to four decimals and symmetrized across
+# identical joints.
+motor_zero_angles: [ 0.5807,  0.9206, -2.5307,
+                    -0.5807,  0.9206, -2.5307,
+                     0.5807,  0.9206, -2.5307,
+                    -0.5807,  0.9206, -2.5307]
+
+# DreamWaQ action = 0 target pose.
+default_angles: [0.0, 0.9, -1.8,
+                  0.0, 0.9, -1.8,
+                  0.0, 0.9, -1.8,
+                  0.0, 0.9, -1.8]
+
+# Hardware PVT controller gains. These are the current RI training values.
+kp: [32.50652905356971, 32.50652905356971, 32.50652905356971,
+     32.50652905356971, 32.50652905356971, 32.50652905356971,
+     32.50652905356971, 32.50652905356971, 32.50652905356971,
+     32.50652905356971, 32.50652905356971, 32.50652905356971]
+kd: [2.06942991271352, 2.06942991271352, 2.06942991271352,
+     2.06942991271352, 2.06942991271352, 2.06942991271352,
+     2.06942991271352, 2.06942991271352, 2.06942991271352,
+     2.06942991271352, 2.06942991271352, 2.06942991271352]
+
+# Passive terms from ri_4438.xml, mirrored as torque feed-forward.
+joint_damping: [0.02, 0.02, 0.02, 0.02, 0.02, 0.02,
+                0.02, 0.02, 0.02, 0.02, 0.02, 0.02]
+joint_frictionloss: [0.06, 0.06, 0.06, 0.06, 0.06, 0.06,
+                     0.06, 0.06, 0.06, 0.06, 0.06, 0.06]
+
+# Limits copied from ri_4438.urdf, in URDF joint coordinates.
+joint_lower: [-1.50, -1.57, -2.53,
+              -1.50, -1.57, -2.53,
+              -1.50, -1.57, -2.53,
+              -1.50, -1.57, -2.53]
+joint_upper: [ 1.50,  3.49, -0.84,
+                1.50,  3.49, -0.84,
+                1.50,  3.49, -0.84,
+                1.50,  3.49, -0.84]
+
+# Exact actor observation normalization.
+lin_vel_scale: 2.0
+ang_vel_scale: 0.25
+dof_pos_scale: 1.0
+dof_vel_scale: 0.05
+action_scale: 0.15381525329142837
+cmd_scale: [2.0, 2.0, 0.25]
+
+num_actions: 12
+num_one_step_obs: 45
+frame_stack: 5
+num_obs: 45
+clip_obs: 100.0
+clip_action: 100.0
+
+pd_hz: 1000.0
+rl_hz: 50.0
+
+# DreamWaQ command_ranges: lin_vel_x/y and ang_vel_yaw in [-1, 1].
+cmd_vx_max: 1.0
+cmd_vy_max: 1.0
+cmd_wz_max: 1.0
+
+stand_duration: 3.0
+sit_duration: 3.0
+
+# Deployment-only crouch pose, kept inside the URDF limits.
+sit_angles: [0.0, 1.4, -2.45,
+             0.0, 1.4, -2.45,
+             0.0, 1.4, -2.45,
+             0.0, 1.4, -2.45]
+
+# Same actuator envelope as the current training configuration. The motor
+# SDK receives PVT commands, so its internal P/K/D loop remains authoritative.
+tn_curve_enabled: true
+curve_param_a: -0.128416
+curve_param_b: -0.699618
+curve_param_c: 19.833274
+max_torque: 10.0
+max_velocity: 20.0
+saturation_effort: 10.0

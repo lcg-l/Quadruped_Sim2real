@@ -1,0 +1,17 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(git checkout *)",
+      "Bash(git push *)",
+      "Bash(git config *)",
+      "Bash(apt-cache search *)",
+      "Bash(catkin build *)",
+      "Bash(chmod +x /home/lcg/Sim2real_master/build.sh)",
+      "Bash(sudo chown -R lcg /home/lcg/Sim2real_master/build /home/lcg/Sim2real_master/devel /home/lcg/Sim2real_master/logs)",
+      "Bash(sudo chown -R lcg /home/lcg/Sim2real_master/.catkin_tools /home/lcg/Sim2real_master/build /home/lcg/Sim2real_master/devel /home/lcg/Sim2real_master/logs)",
+      "Bash(dpkg -l)",
+      "Read(//usr/**)",
+      "Bash(chmod +x /home/lcg/Sim2real_master/scripts/*.sh)"
+    ]
+  }
+}

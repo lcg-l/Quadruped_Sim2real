@@ -1,0 +1,37 @@
+<?xml version="1.0"?>
+<!-- DreamWaQ ri_4438 deployment entry point. -->
+<launch>
+  <arg name="policy_path"
+       default="$(find quadruped_deploy)/policy/dreamwaq_ri_4438.rknn"/>
+  <arg name="imu_port" default="/dev/ttyS7"/>
+  <arg name="imu_baudrate" default="460800"/>
+  <arg name="joy_dev" default="/dev/input/js0"/>
+
+  <rosparam file="$(find quadruped_deploy)/config/ri_4438_hardware.yaml"
+            command="load"/>
+
+  <node pkg="yesense_imu"
+        type="yesense_imu_node"
+        name="yesense_imu_node"
+        required="false"
+        output="screen"
+        respawn="true"
+        respawn_delay="3">
+    <param name="yesense_port" type="string" value="$(arg imu_port)"/>
+    <param name="yesense_baudrate" type="int" value="$(arg imu_baudrate)"/>
+  </node>
+
+  <include file="$(find quadruped_deploy)/launch/joy_teleop.launch">
+    <arg name="joy_dev" value="$(arg joy_dev)"/>
+  </include>
+
+  <node pkg="quadruped_deploy"
+        type="quadruped_deploy_node"
+        name="quadruped_deploy_node"
+        output="screen"
+        required="true">
+    <rosparam file="$(find quadruped_deploy)/config/ri_4438.yaml"
+              command="load"/>
+    <param name="policy_path_full" value="$(arg policy_path)"/>
+  </node>
+</launch>

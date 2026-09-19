@@ -1,0 +1,15 @@
+<?xml version="1.0"?>
+<!-- Write the current physical motor positions into the electrical zero. -->
+<launch>
+  <arg name="motor_index" default="-1"/>
+
+  <rosparam file="$(find quadruped_deploy)/config/ri_4438_hardware.yaml"
+            command="load"/>
+  <node pkg="livelybot_bringup"
+        name="motor_set_zero"
+        type="motor_set_zero"
+        output="screen"
+        required="true">
+    <param name="motor_index" value="$(arg motor_index)"/>
+  </node>
+</launch>

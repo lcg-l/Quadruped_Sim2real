@@ -1,0 +1,21 @@
+<?xml version="1.0"?>
+<!-- Read-only motor feedback for ri_4438 zero verification. -->
+<launch>
+  <arg name="print_rate_hz" default="2.0"/>
+  <arg name="query_rate_hz" default="50.0"/>
+  <arg name="startup_timeout_s" default="3.0"/>
+  <arg name="once" default="false"/>
+
+  <rosparam file="$(find quadruped_deploy)/config/ri_4438_hardware.yaml"
+            command="load"/>
+  <node pkg="livelybot_bringup"
+        name="motor_feedback"
+        type="motor_feedback"
+        output="screen"
+        required="true">
+    <param name="print_rate_hz" value="$(arg print_rate_hz)"/>
+    <param name="query_rate_hz" value="$(arg query_rate_hz)"/>
+    <param name="startup_timeout_s" value="$(arg startup_timeout_s)"/>
+    <param name="once" value="$(arg once)"/>
+  </node>
+</launch>
