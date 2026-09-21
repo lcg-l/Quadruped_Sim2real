@@ -131,9 +131,14 @@ cmd /cmd_vel  ─┘       ├─ PD/PVT 1000 Hz
 
 ```text
 action_scale : 0.15381525329142837
-kp / kd      : 32.50652905356971 / 2.06942991271352
+RUN kp / kd  : 32.50652905356971 / 0.1
+STAND kp / kd: 10 / 0.6
 cmd_scale    : [2.0, 2.0, 0.25]
 ```
+
+站立和蹲下默认对关节速度做一阶低通，再将 `stand_sit_kd` 作为外部阻尼
+力矩发送；此时电机内部原始速度 D 环的 `Kd` 为零。滤波时间常数和开关见
+`stand_sit_kd_filter_tau`、`stand_sit_kd_filter_enabled`。
 
 策略动作按以下公式解码：
 

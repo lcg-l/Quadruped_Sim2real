@@ -67,8 +67,10 @@ struct Cfg
     std::vector<double> default_angles;
     std::vector<double> motor_zero_angles;
     std::vector<double> sit_angles;
-    std::vector<double> kp;
-    std::vector<double> kd;
+    std::vector<double> stand_sit_kp;
+    std::vector<double> stand_sit_kd;
+    std::vector<double> policy_kp;
+    std::vector<double> policy_kd;
     std::vector<double> joint_damping;
     std::vector<double> joint_frictionloss;
     std::vector<double> joint_lower;
@@ -88,10 +90,14 @@ struct Cfg
 
     double cmd_vx_max{1.0};
     double cmd_vy_max{1.0};
-    double cmd_wz_max{1.0};
+    double cmd_wz_max{2.5};
 
     double stand_duration{3.0};
     double sit_duration{3.0};
+    // When enabled, STAND/SIT Kd is applied to filtered measured velocity as
+    // software torque feed-forward instead of the motor's raw-velocity D loop.
+    bool stand_sit_kd_filter_enabled{true};
+    double stand_sit_kd_filter_tau{0.02};
 
     // Kept in the deployment snapshot so the hardware profile documents the
     // same actuator envelope as the DreamWaQ training config.
@@ -123,10 +129,50 @@ struct Cfg
         ok &= nh.getParam("default_angles", default_angles);
         ok &= nh.getParam("motor_zero_angles", motor_zero_angles);
         ok &= nh.getParam("sit_angles", sit_angles);
-        ok &= nh.getParam("kp", kp);
-        ok &= nh.getParam("kd", kd);
-        ok &= nh.getParam("joint_damping", joint_damping);
-        ok &= nh.getParam("joint_frictionloss", joint_frictionloss);
+        const bool has_split_pd =
+            nh.hasParam("stand_sit_kp") ||
+            nh.hasParam("stand_sit_kd") ||
+            nh.hasParam("policy_kp") ||
+            nh.hasParam("policy_kd");
+        if (has_split_pd) {
+            ok &= nh.getParam("stand_sit_kp", stand_sit_kp);
+            ok &= nh.getParam("stand_sit_kd", stand_sit_kd);
+            ok &= nh.getParam("policy_kp", policy_kp);
+            ok &= nh.getParam("policy_kd", policy_kd);
+        } else {
+            // Compatibility with older deployment files that only expose one
+            // PD group. New profiles should always use the split parameters.
+            std::vector<double> legacy_kp;
+            std::vector<double> legacy_kd;
+            ok &= nh.getParam("kp", legacy_kp);
+            ok &= nh.getParam("kd", legacy_kd);
+            stand_sit_kp = legacy_kp;
+            stand_sit_kd = legacy_kd;
+            policy_kp = legacy_kp;
+            policy_kd = legacy_kd;
+            ROS_WARN(
+                "[Cfg] using legacy kp/kd for both STAND/SIT and RUN; "
+                "define split PD parameters"
+            );
+        }
+        // Optional feed-forward terms. Keep zero defaults when the
+        // deployment profile leaves the MuJoCo passive terms commented out.
+        joint_damping.assign(num_actions, 0.0);
+        joint_frictionloss.assign(num_actions, 0.0);
+        if (
+            nh.hasParam("joint_damping") &&
+            !nh.getParam("joint_damping", joint_damping)
+        ) {
+            ROS_ERROR("[Cfg] invalid optional joint_damping parameter");
+            return false;
+        }
+        if (
+            nh.hasParam("joint_frictionloss") &&
+            !nh.getParam("joint_frictionloss", joint_frictionloss)
+        ) {
+            ROS_ERROR("[Cfg] invalid optional joint_frictionloss parameter");
+            return false;
+        }
         ok &= nh.getParam("joint_lower", joint_lower);
         ok &= nh.getParam("joint_upper", joint_upper);
         ok &= nh.getParam("cmd_scale", cmd_scale);
@@ -146,6 +192,16 @@ struct Cfg
         nh.param("cmd_wz_max", cmd_wz_max, cmd_wz_max);
         nh.param("stand_duration", stand_duration, stand_duration);
         nh.param("sit_duration", sit_duration, sit_duration);
+        nh.param(
+            "stand_sit_kd_filter_enabled",
+            stand_sit_kd_filter_enabled,
+            stand_sit_kd_filter_enabled
+        );
+        nh.param(
+            "stand_sit_kd_filter_tau",
+            stand_sit_kd_filter_tau,
+            stand_sit_kd_filter_tau
+        );
         nh.param("tn_curve_enabled", tn_curve_enabled, tn_curve_enabled);
         nh.param("curve_param_a", curve_param_a, curve_param_a);
         nh.param("curve_param_b", curve_param_b, curve_param_b);
@@ -172,8 +228,10 @@ struct Cfg
             !valid_joint_vector(default_angles) ||
             !valid_joint_vector(motor_zero_angles) ||
             !valid_joint_vector(sit_angles) ||
-            !valid_joint_vector(kp) ||
-            !valid_joint_vector(kd) ||
+            !valid_joint_vector(stand_sit_kp) ||
+            !valid_joint_vector(stand_sit_kd) ||
+            !valid_joint_vector(policy_kp) ||
+            !valid_joint_vector(policy_kd) ||
             !valid_joint_vector(joint_damping) ||
             !valid_joint_vector(joint_frictionloss) ||
             !valid_joint_vector(joint_lower) ||
@@ -189,6 +247,11 @@ struct Cfg
         }
         if (pd_hz <= 0.0 || rl_hz <= 0.0 || clip_obs <= 0.0 || clip_action <= 0.0) {
             ROS_ERROR("[Cfg] control frequencies and clip limits must be positive");
+            return false;
+        }
+        if (!std::isfinite(stand_sit_kd_filter_tau) ||
+            stand_sit_kd_filter_tau < 0.0) {
+            ROS_ERROR("[Cfg] stand_sit_kd_filter_tau must be >= 0");
             return false;
         }
         if (tn_curve_enabled &&
@@ -404,11 +467,13 @@ public:
         target_q_ = cfg_.default_angles;
         stand_start_q_.assign(n, 0.0);
         sit_start_q_.assign(n, 0.0);
+        filtered_motor_dq_.assign(n, 0.0);
         history_obs_.assign(cfg_.policy_input_dim(), 0.0f);
         last_action_.assign(n, 0.0f);
 
         state_.store(static_cast<int>(State::IDLE));
         traj_t0_ = ros::Time::now();
+        kd_filter_last_t_ = traj_t0_;
 
         sub_imu_ = nh_.subscribe("/imu/data", 1, &DeployNode::onImu, this);
         sub_joy_ = nh_.subscribe("/joy_msg", 2, &DeployNode::onJoy, this);
@@ -418,7 +483,9 @@ public:
 
         ROS_INFO(
             "[Deploy] DreamWaQ ri_4438 ready: obs=45 history=5 "
-            "input=225 actions=12"
+            "input=225 actions=12, stand_sit_kd_filter=%s tau=%.3fs",
+            cfg_.stand_sit_kd_filter_enabled ? "on" : "off",
+            cfg_.stand_sit_kd_filter_tau
         );
         return true;
     }
@@ -606,6 +673,7 @@ private:
         while (ros::ok() && running_.load()) {
             const State state = static_cast<State>(state_.load());
             readJointState();
+            updateFilteredMotorVelocity();
 
             switch (state) {
                 case State::IDLE:
@@ -625,7 +693,12 @@ private:
                         std::lock_guard<std::mutex> lock(target_mtx_);
                         target = target_q_;
                     }
-                    sendUrdfTargets(target, cfg_.kp, cfg_.kd);
+                    sendUrdfTargets(
+                        target,
+                        cfg_.policy_kp,
+                        cfg_.policy_kd,
+                        false
+                    );
                     break;
                 }
             }
@@ -643,23 +716,74 @@ private:
         const State state = static_cast<State>(state_.load());
         {
             std::lock_guard<std::mutex> lock(traj_mtx_);
-            const double elapsed = (ros::Time::now() - traj_t0_).toSec();
+            const ros::Time now = ros::Time::now();
+            const double elapsed = (now - traj_t0_).toSec();
             const double alpha = smoothStep(elapsed / std::max(duration, 1e-3));
             const std::vector<double>& start =
                 state == State::STAND ? stand_start_q_ : sit_start_q_;
-            std::vector<double> interpolated(cfg_.num_actions);
+
+            std::vector<double> raw_target(cfg_.num_actions);
             for (int i = 0; i < cfg_.num_actions; ++i) {
-                interpolated[i] =
+                raw_target[i] =
                     start[i] * (1.0 - alpha) + target[i] * alpha;
             }
-            sendUrdfTargets(interpolated, cfg_.kp, cfg_.kd);
+
+            {
+                std::lock_guard<std::mutex> target_lock(target_mtx_);
+                target_q_ = raw_target;
+            }
+            sendUrdfTargets(
+                raw_target,
+                cfg_.stand_sit_kp,
+                cfg_.stand_sit_kd,
+                cfg_.stand_sit_kd_filter_enabled
+            );
         }
+    }
+
+    void updateFilteredMotorVelocity()
+    {
+        std::vector<double> dq_local;
+        {
+            std::lock_guard<std::mutex> lock(joint_mtx_);
+            dq_local = dq_;
+        }
+
+        const ros::Time now = ros::Time::now();
+        if (!kd_filter_initialized_) {
+            for (int i = 0; i < cfg_.num_actions; ++i) {
+                filtered_motor_dq_[i] =
+                    dq_local[i] * cfg_.direction[i];
+            }
+            kd_filter_last_t_ = now;
+            kd_filter_initialized_ = true;
+            return;
+        }
+
+        double dt = (now - kd_filter_last_t_).toSec();
+        if (!std::isfinite(dt) || dt < 0.0) {
+            dt = 0.0;
+        }
+        dt = std::min(dt, 0.05);
+        const double filter_alpha =
+            cfg_.stand_sit_kd_filter_tau > 0.0
+                ? 1.0 -
+                      std::exp(-dt / cfg_.stand_sit_kd_filter_tau)
+                : 1.0;
+
+        for (int i = 0; i < cfg_.num_actions; ++i) {
+            const double motor_dq = dq_local[i] * cfg_.direction[i];
+            filtered_motor_dq_[i] +=
+                filter_alpha * (motor_dq - filtered_motor_dq_[i]);
+        }
+        kd_filter_last_t_ = now;
     }
 
     void sendUrdfTargets(
         const std::vector<double>& urdf_target,
         const std::vector<double>& kp,
-        const std::vector<double>& kd
+        const std::vector<double>& kd,
+        bool use_filtered_kd
     )
     {
         constexpr double friction_deadband = 1e-3;
@@ -684,13 +808,18 @@ private:
                         cfg_.joint_frictionloss[i] *
                         std::copysign(1.0, motor_dq);
                 }
+                if (use_filtered_kd) {
+                    // Keep the motor's internal Kd at zero and provide the
+                    // same damping from a filtered velocity measurement.
+                    torque_ff -= kd[i] * filtered_motor_dq_[i];
+                }
             }
             robot_->Motors[i]->pos_vel_tqe_kp_kd(
                 static_cast<float>(motor_target),
                 0.0f,
                 static_cast<float>(torque_ff),
                 static_cast<float>(kp[i]),
-                static_cast<float>(kd[i])
+                static_cast<float>(use_filtered_kd ? 0.0 : kd[i])
             );
         }
     }
@@ -869,7 +998,10 @@ private:
     std::mutex traj_mtx_;
     std::vector<double> stand_start_q_;
     std::vector<double> sit_start_q_;
+    std::vector<double> filtered_motor_dq_;
     ros::Time traj_t0_;
+    ros::Time kd_filter_last_t_;
+    bool kd_filter_initialized_{false};
 
     ros::Subscriber sub_imu_;
     ros::Subscriber sub_joy_;

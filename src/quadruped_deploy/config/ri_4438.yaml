@@ -24,39 +24,51 @@ direction: [ 1,  1,  1,
 # are the passive flat-ground rest pose measured with all actuator commands
 # and applied forces disabled, rounded to four decimals and symmetrized across
 # identical joints.
-motor_zero_angles: [ 0.5807,  0.9206, -2.5307,
-                    -0.5807,  0.9206, -2.5307,
-                     0.5807,  0.9206, -2.5307,
-                    -0.5807,  0.9206, -2.5307]
+motor_zero_angles: [ 0.48,  0.9206, -2.5307,
+                    -0.48,  0.9206, -2.5307,
+                     0.48,  0.9206, -2.5307,
+                    -0.48,  0.9206, -2.5307]
 
 # DreamWaQ action = 0 target pose.
-default_angles: [0.0, 0.9, -1.8,
+default_angles: [ 0.0, 0.9, -1.8,
                   0.0, 0.9, -1.8,
                   0.0, 0.9, -1.8,
                   0.0, 0.9, -1.8]
 
-# Hardware PVT controller gains. These are the current RI training values.
-kp: [32.50652905356971, 32.50652905356971, 32.50652905356971,
-     32.50652905356971, 32.50652905356971, 32.50652905356971,
-     32.50652905356971, 32.50652905356971, 32.50652905356971,
-     32.50652905356971, 32.50652905356971, 32.50652905356971]
-kd: [2.06942991271352, 2.06942991271352, 2.06942991271352,
-     2.06942991271352, 2.06942991271352, 2.06942991271352,
-     2.06942991271352, 2.06942991271352, 2.06942991271352,
-     2.06942991271352, 2.06942991271352, 2.06942991271352]
+# STAND/SIT gains. Keep this group softer for transition tests.
+stand_sit_kp: [ 32.50652905356971, 32.50652905356971, 32.50652905356971,
+                32.50652905356971, 32.50652905356971, 32.50652905356971,
+                32.50652905356971, 32.50652905356971, 32.50652905356971,
+                32.50652905356971, 32.50652905356971, 32.50652905356971]
+stand_sit_kd: [ 2.06942991271352, 2.06942991271352, 2.06942991271352,
+                2.06942991271352, 2.06942991271352, 2.06942991271352,
+                2.06942991271352, 2.06942991271352, 2.06942991271352,
+                2.06942991271352, 2.06942991271352, 2.06942991271352]
+
+# RUN policy hardware PVT gains.
+policy_kp: [10, 10, 10,
+            10, 10, 10,
+            10, 10, 10,
+            10, 10, 10]
+policy_kd: [2.06942991271352, 2.06942991271352, 2.06942991271352,
+            2.06942991271352, 2.06942991271352, 2.06942991271352,
+            2.06942991271352, 2.06942991271352, 2.06942991271352,
+            2.06942991271352, 2.06942991271352, 2.06942991271352]
+
 
 # Passive terms from ri_4438.xml, mirrored as torque feed-forward.
-joint_damping: [0.02, 0.02, 0.02, 0.02, 0.02, 0.02,
-                0.02, 0.02, 0.02, 0.02, 0.02, 0.02]
-joint_frictionloss: [0.06, 0.06, 0.06, 0.06, 0.06, 0.06,
-                     0.06, 0.06, 0.06, 0.06, 0.06, 0.06]
+# Optional; zero feed-forward is used when these are not provided.
+# joint_damping: [0.02, 0.02, 0.02, 0.02, 0.02, 0.02,
+#                 0.02, 0.02, 0.02, 0.02, 0.02, 0.02]
+# joint_frictionloss: [0.06, 0.06, 0.06, 0.06, 0.06, 0.06,
+#                      0.06, 0.06, 0.06, 0.06, 0.06, 0.06]
 
 # Limits copied from ri_4438.urdf, in URDF joint coordinates.
-joint_lower: [-1.50, -1.57, -2.53,
-              -1.50, -1.57, -2.53,
-              -1.50, -1.57, -2.53,
-              -1.50, -1.57, -2.53]
-joint_upper: [ 1.50,  3.49, -0.84,
+joint_lower: [ -1.50, -1.57, -2.53,
+               -1.50, -1.57, -2.53,
+               -1.50, -1.57, -2.53,
+               -1.50, -1.57, -2.53]
+joint_upper: [  1.50,  3.49, -0.84,
                 1.50,  3.49, -0.84,
                 1.50,  3.49, -0.84,
                 1.50,  3.49, -0.84]
@@ -74,18 +86,27 @@ num_one_step_obs: 45
 frame_stack: 5
 num_obs: 45
 clip_obs: 100.0
-clip_action: 100.0
+clip_action: 3.0
 
 pd_hz: 1000.0
 rl_hz: 50.0
 
-# DreamWaQ command_ranges: lin_vel_x/y and ang_vel_yaw in [-1, 1].
+# DreamWaQ command ranges: linear x/y in [-1, 1] m/s and yaw in
+# [-2.5, 2.5] rad/s for the hardware joystick interface.
 cmd_vx_max: 1.0
 cmd_vy_max: 1.0
-cmd_wz_max: 1.0
+cmd_wz_max: 2.5
 
 stand_duration: 3.0
 sit_duration: 3.0
+
+# STAND/SIT D feedback filter.
+# When enabled, stand_sit_kd is applied to filtered measured velocity as
+# torque feed-forward and the motor's internal raw-velocity Kd is set to zero.
+# Set the tau to 0 to use the current velocity without filtering, or disable
+# the mode to send stand_sit_kd directly to the motor.
+stand_sit_kd_filter_enabled: true
+stand_sit_kd_filter_tau: 0.02
 
 # Deployment-only crouch pose, kept inside the URDF limits.
 sit_angles: [0.0, 1.4, -2.45,
@@ -93,8 +114,9 @@ sit_angles: [0.0, 1.4, -2.45,
              0.0, 1.4, -2.45,
              0.0, 1.4, -2.45]
 
-# Same actuator envelope as the current training configuration. The motor
-# SDK receives PVT commands, so its internal P/K/D loop remains authoritative.
+# Same actuator envelope as the current training configuration. The motor SDK
+# receives PVT commands; STAND/SIT Kd can be supplied as filtered torque
+# feed-forward by the deployment node above.
 tn_curve_enabled: true
 curve_param_a: -0.128416
 curve_param_b: -0.699618
