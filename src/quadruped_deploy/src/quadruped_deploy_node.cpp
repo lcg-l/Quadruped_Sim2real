@@ -487,6 +487,18 @@ public:
             cfg_.stand_sit_kd_filter_enabled ? "on" : "off",
             cfg_.stand_sit_kd_filter_tau
         );
+        int control_type = -1;
+        if (nh_.getParam("robot/control_type", control_type)) {
+            ROS_INFO(
+                "[Deploy] motor commands use control_type=%d dispatch",
+                control_type
+            );
+        } else {
+            ROS_WARN(
+                "[Deploy] robot/control_type is unavailable; "
+                "motor SDK dispatch will decide the command mode"
+            );
+        }
         return true;
     }
 
@@ -619,7 +631,16 @@ private:
             return;
         }
 
-        readJointState();
+        if (target != State::IDLE && !readJointState()) {
+            ROS_WARN(
+                "[FSM] reject %s -> %s; motor feedback is invalid",
+                stateName(current),
+                stateName(target)
+            );
+            return;
+        } else if (target == State::IDLE) {
+            readJointState();
+        }
         std::vector<double> current_q;
         {
             std::lock_guard<std::mutex> lock(joint_mtx_);
@@ -629,11 +650,25 @@ private:
             std::lock_guard<std::mutex> lock(traj_mtx_);
             stand_start_q_ = current_q;
             traj_t0_ = ros::Time::now();
+            resetKdFilter();
         } else if (target == State::SIT) {
             std::lock_guard<std::mutex> lock(traj_mtx_);
             sit_start_q_ = current_q;
             traj_t0_ = ros::Time::now();
+            resetKdFilter();
         } else if (target == State::RUN) {
+            {
+                std::lock_guard<std::mutex> lock(traj_mtx_);
+                const double stand_elapsed =
+                    (ros::Time::now() - traj_t0_).toSec();
+                if (stand_elapsed < cfg_.stand_duration) {
+                    ROS_WARN(
+                        "[FSM] reject STAND -> RUN; wait %.2fs for stand completion",
+                        cfg_.stand_duration - stand_elapsed
+                    );
+                    return;
+                }
+            }
             std::lock_guard<std::mutex> lock(rl_mtx_);
             std::fill(history_obs_.begin(), history_obs_.end(), 0.0f);
             std::fill(last_action_.begin(), last_action_.end(), 0.0f);
@@ -645,20 +680,71 @@ private:
         ROS_INFO("[FSM] %s -> %s", stateName(current), stateName(target));
     }
 
-    void readJointState()
+    bool parseMotorState(
+        int index,
+        const motor_back_t* motor_state,
+        double& q,
+        double& dq
+    ) const
     {
-        std::lock_guard<std::mutex> lock(joint_mtx_);
+        if (motor_state == nullptr ||
+            motor_state->time <= 0.0 ||
+            motor_state->fault != 0 ||
+            !std::isfinite(motor_state->position) ||
+            !std::isfinite(motor_state->velocity) ||
+            !std::isfinite(motor_state->torque) ||
+            motor_state->position == 999.0f ||
+            std::abs(static_cast<double>(motor_state->position)) > 50.0 ||
+            std::abs(static_cast<double>(motor_state->velocity)) > 100.0) {
+            return false;
+        }
+
+        q =
+            motor_state->position * cfg_.direction[index] +
+            cfg_.motor_zero_angles[index];
+        dq = motor_state->velocity * cfg_.direction[index];
+
+        constexpr double joint_limit_margin = 0.35;
+        return std::isfinite(q) &&
+               std::isfinite(dq) &&
+               q >= cfg_.joint_lower[index] - joint_limit_margin &&
+               q <= cfg_.joint_upper[index] + joint_limit_margin;
+    }
+
+    bool readJointState()
+    {
+        std::vector<double> q_local;
+        std::vector<double> dq_local;
+        {
+            std::lock_guard<std::mutex> lock(joint_mtx_);
+            q_local = q_;
+            dq_local = dq_;
+        }
+
+        bool all_valid = true;
         for (int i = 0; i < cfg_.num_actions; ++i) {
             auto* motor_state = robot_->Motors[i]->get_current_motor_state();
-            const double motor_q = motor_state ? motor_state->position : 0.0;
-            const double motor_dq = motor_state ? motor_state->velocity : 0.0;
-            q_[i] = motor_q * cfg_.direction[i] + cfg_.motor_zero_angles[i];
-            dq_[i] = motor_dq * cfg_.direction[i];
-            if (!std::isfinite(q_[i]) || !std::isfinite(dq_[i])) {
-                q_[i] = cfg_.default_angles[i];
-                dq_[i] = 0.0;
+            double q = 0.0;
+            double dq = 0.0;
+            if (!parseMotorState(i, motor_state, q, dq)) {
+                all_valid = false;
+                ROS_WARN_THROTTLE(
+                    1.0,
+                    "[Feedback] motor %d state invalid; keeping last joint state",
+                    i
+                );
+                continue;
             }
+            q_local[i] = q;
+            dq_local[i] = dq;
         }
+
+        {
+            std::lock_guard<std::mutex> lock(joint_mtx_);
+            q_ = q_local;
+            dq_ = dq_local;
+        }
+        return all_valid;
     }
 
     static double smoothStep(double value)
@@ -678,7 +764,17 @@ private:
             switch (state) {
                 case State::IDLE:
                     for (auto* motor : robot_->Motors) {
-                        motor->pos_vel_kp_kd(0.0f, 0.0f, 0.0f, 0.0f);
+                        motor->fresh_cmd_int16(
+                            0.0f,
+                            0.0f,
+                            0.0f,
+                            0.0f,
+                            0.0f,
+                            0.0f,
+                            0.0f,
+                            0.0f,
+                            0.0f
+                        );
                     }
                     break;
                 case State::STAND:
@@ -750,6 +846,7 @@ private:
         }
 
         const ros::Time now = ros::Time::now();
+        std::lock_guard<std::mutex> lock(kd_filter_mtx_);
         if (!kd_filter_initialized_) {
             for (int i = 0; i < cfg_.num_actions; ++i) {
                 filtered_motor_dq_[i] =
@@ -779,6 +876,14 @@ private:
         kd_filter_last_t_ = now;
     }
 
+    void resetKdFilter()
+    {
+        std::lock_guard<std::mutex> lock(kd_filter_mtx_);
+        std::fill(filtered_motor_dq_.begin(), filtered_motor_dq_.end(), 0.0);
+        kd_filter_last_t_ = ros::Time::now();
+        kd_filter_initialized_ = false;
+    }
+
     void sendUrdfTargets(
         const std::vector<double>& urdf_target,
         const std::vector<double>& kp,
@@ -791,6 +896,11 @@ private:
         {
             std::lock_guard<std::mutex> lock(joint_mtx_);
             dq_local = dq_;
+        }
+        std::vector<double> filtered_dq_local;
+        if (use_filtered_kd) {
+            std::lock_guard<std::mutex> lock(kd_filter_mtx_);
+            filtered_dq_local = filtered_motor_dq_;
         }
         for (int i = 0; i < cfg_.num_actions; ++i) {
             const double target = std::clamp(
@@ -811,15 +921,21 @@ private:
                 if (use_filtered_kd) {
                     // Keep the motor's internal Kd at zero and provide the
                     // same damping from a filtered velocity measurement.
-                    torque_ff -= kd[i] * filtered_motor_dq_[i];
+                    torque_ff -= kd[i] * filtered_dq_local[i];
                 }
             }
-            robot_->Motors[i]->pos_vel_tqe_kp_kd(
+            // Respect robot/control_type. For ri_4438 this selects the
+            // firmware's 0xB0 PVT mode instead of hard-coding legacy 0x93.
+            robot_->Motors[i]->fresh_cmd_int16(
                 static_cast<float>(motor_target),
                 0.0f,
                 static_cast<float>(torque_ff),
                 static_cast<float>(kp[i]),
-                static_cast<float>(use_filtered_kd ? 0.0 : kd[i])
+                0.0f,
+                static_cast<float>(use_filtered_kd ? 0.0 : kd[i]),
+                0.0f,
+                0.0f,
+                0.0f
             );
         }
     }
@@ -1001,6 +1117,7 @@ private:
     std::vector<double> filtered_motor_dq_;
     ros::Time traj_t0_;
     ros::Time kd_filter_last_t_;
+    std::mutex kd_filter_mtx_;
     bool kd_filter_initialized_{false};
 
     ros::Subscriber sub_imu_;
