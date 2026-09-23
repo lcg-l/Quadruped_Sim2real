@@ -8,6 +8,8 @@
  */
 #include "canport.h" // 包含头文件
 
+#include <memory>
+
 /**
  * @brief 构造函数
  * @param _CANport_num CAN端口号
@@ -21,6 +23,14 @@ canport::canport(int _CANport_num, int _CANboard_num, lively_serial *_ser) : ser
     canboard_id = _CANboard_num;
     canport_id = _CANport_num;
     
+    if (ser == nullptr || !ser->is_ready())
+    {
+        error_message_ = "CAN port has no ready serial transport";
+        ROS_ERROR("CANboard(%d) CANport(%d): %s", canboard_id, canport_id,
+                  error_message_.c_str());
+        return;
+    }
+
     // 从参数服务器获取电机数量
     if (n.getParam("robot/CANboard/No_" + std::to_string(_CANboard_num) + "_CANboard/CANport/CANport_" + std::to_string(_CANport_num) + "/motor_num", motor_num))
     {
@@ -29,14 +39,25 @@ canport::canport(int _CANport_num, int _CANboard_num, lively_serial *_ser) : ser
     else
     {
         ROS_ERROR("Faile to get params motor_num");
+        error_message_ = "missing motor_num parameter";
+        return;
     }
 
     // 检查电机数量是否超过最大值
     if (PORT_MOTOR_NUM_MAX < motor_num)
     {
         ROS_ERROR("Too many motors, Supports up to %d motors, but there are actually %d motors", PORT_MOTOR_NUM_MAX, motor_num);
-        exit(-1);
+        error_message_ = "motor_num exceeds PORT_MOTOR_NUM_MAX";
+        return;
     }        
+
+    if (motor_num <= 0)
+    {
+        error_message_ = "motor_num must be positive";
+        ROS_ERROR("CANboard(%d) CANport(%d): %s", canboard_id, canport_id,
+                  error_message_.c_str());
+        return;
+    }
 
     // 获取每个电机的ID
     for (int i = 1; i <= motor_num; i++)
@@ -53,26 +74,104 @@ canport::canport(int _CANport_num, int _CANboard_num, lively_serial *_ser) : ser
         else
         {
             ROS_ERROR("Faile to get params id");
+            error_message_ = "missing motor id parameter";
+            return;
         }
     }
-    
-    // 创建电机对象
-    for (size_t i = 1; i <= motor_num; i++)
+
+    std::unordered_set<int> seen_ids;
+    for (const int motor_id : port_motor_id)
     {
-        Motors.push_back(new motor(i, _CANport_num, _CANboard_num, &cdc_tr_message, id_max));
+        if (motor_id <= 0 || motor_id > 127 || !seen_ids.insert(motor_id).second)
+        {
+            error_message_ = "motor id is invalid or duplicated";
+            ROS_ERROR("CANboard(%d) CANport(%d): %s", canboard_id, canport_id,
+                      error_message_.c_str());
+            return;
+        }
+    }
+    // The largest existing command element is the five-field PD record.
+    // Reject a topology whose highest motor id would index beyond that fixed
+    // 256-byte CDC payload; otherwise a valid-looking high CAN id could make
+    // motor command staging write past the packed union arrays.
+    constexpr int kMaxCommandMotorId =
+        CDC_TR_MESSAGE_DATA_LEN / static_cast<int>(sizeof(motor_pos_val_tqe_rpd_s));
+    if (id_max > kMaxCommandMotorId)
+    {
+        error_message_ = "motor id exceeds the fixed CDC command payload capacity";
+        ROS_ERROR("CANboard(%d) CANport(%d): %s (max id %d)",
+                  canboard_id, canport_id, error_message_.c_str(),
+                  kMaxCommandMotorId);
+        return;
+    }
+    
+    // Keep ownership in local unique_ptrs until the complete port has been
+    // validated. A constructor exception (for example, a ROS publisher
+    // allocation failure) must not leak motors created for earlier slots.
+    std::vector<std::unique_ptr<motor>> owned_motors;
+    owned_motors.reserve(static_cast<std::size_t>(motor_num));
+    for (size_t i = 1; i <= static_cast<size_t>(motor_num); i++)
+    {
+        owned_motors.emplace_back(new motor(i, _CANport_num, _CANboard_num,
+                                             &cdc_tr_message, id_max,
+                                             &command_mutex_));
     }
     
     // 构建电机ID到电机对象的映射
-    for (motor *m : Motors)
+    for (const std::unique_ptr<motor>& owned_motor : owned_motors)
     {
+        motor *m = owned_motor.get();
+        if (m == nullptr || !m->is_valid() ||
+            Map_Motors_p.find(m->get_motor_id()) != Map_Motors_p.end())
+        {
+            error_message_ = (m != nullptr && !m->is_valid())
+                                  ? m->error_message()
+                                  : "failed to construct a unique motor map";
+            ROS_ERROR("CANboard(%d) CANport(%d): %s", canboard_id, canport_id,
+                      error_message_.c_str());
+            return;
+        }
         Map_Motors_p.insert(std::pair<int, motor *>(m->get_motor_id(), m));
     }
-    
+
     // 初始化串口相关参数
+    // Do this while owned_motors still owns every object.  If copying the
+    // receive map allocates and throws, the temporary owners clean up all
+    // motors and no serial receiver has been started yet.
     ser->init_map_motor(&Map_Motors_p);
     ser->port_version_init(&port_version);
     ser->port_motors_id_init(&motors_id, &mode_flag);
+    ser->port_state_mutex_init(&state_mutex_);
     ser->port_fun_v_init(&fun_v);
+
+    Motors.reserve(owned_motors.size());
+    for (std::unique_ptr<motor>& owned_motor : owned_motors)
+    {
+        Motors.push_back(owned_motor.release());
+    }
+    valid_ = true;
+}
+
+canport::~canport()
+{
+    // Receiver threads are joined by robot before the topology is destroyed,
+    // so no serial callback can retain one of these motor addresses here.
+    for (motor *m : Motors)
+    {
+        delete m;
+    }
+    Motors.clear();
+    Map_Motors_p.clear();
+}
+
+bool canport::is_valid() const
+{
+    return valid_;
+}
+
+std::string canport::error_message() const
+{
+    return error_message_;
 }
 
 /**
@@ -82,6 +181,7 @@ canport::canport(int _CANport_num, int _CANboard_num, lively_serial *_ser) : ser
  */
 float canport::set_motor_num()
 {
+    std::lock_guard<std::mutex> command_lock(command_mutex_);
     // 设置命令类型
     if (cdc_tr_message.head.s.cmd != MODE_SET_NUM)
     {
@@ -93,13 +193,21 @@ float canport::set_motor_num()
 
     // 设置电机数量
     cdc_tr_message.data.data[0] = motor_num;
-    
+    {
+        std::lock_guard<std::mutex> state_lock(state_mutex_);
+        port_version = 0.0f;
+    }
+
     int t = 0;
     #define MAX_DALAY 1000  // 单位ms
     while (t++ < MAX_DALAY)
     {
-        motor_send_2();
+        if (!motor_send_2_unlocked())
+        {
+            break;
+        }
         ros::Duration(0.02).sleep();
+        std::lock_guard<std::mutex> state_lock(state_mutex_);
         if (port_version >= 2)
         {
             // ROS_INFO("\033[1;32m ttt %d\033[0m", t);
@@ -108,16 +216,21 @@ float canport::set_motor_num()
     }
 
     // 检查是否成功获取版本信息
-    if (t < MAX_DALAY)
+    float version = 0.0f;
     {
-        ROS_INFO("\033[1;32mCANboard(%d) version is: v%.1f\033[0m", canboard_id, port_version);
+        std::lock_guard<std::mutex> state_lock(state_mutex_);
+        version = port_version;
+    }
+    if (version >= 2.0f)
+    {
+        ROS_INFO("\033[1;32mCANboard(%d) version is: v%.1f\033[0m", canboard_id, version);
     }
     else
     {
         ROS_ERROR("CANboard(%d) CANport(%d) Connection disconnected!!!", canboard_id, canport_id);
     }
 
-    return port_version;
+    return version;
 }
 
 /**
@@ -127,6 +240,7 @@ float canport::set_motor_num()
  */
 int canport::set_reset_zero()
 {
+    std::lock_guard<std::mutex> command_lock(command_mutex_);
     // 设置命令类型
     if (cdc_tr_message.head.s.cmd != MODE_RESET_ZERO)
     {
@@ -141,13 +255,17 @@ int canport::set_reset_zero()
     int t = 0;
     int num = 0;
     int max_delay = 10000;
-    motors_id.clear();
-    mode_flag = 0;
+    {
+        std::lock_guard<std::mutex> state_lock(state_mutex_);
+        motors_id.clear();
+        mode_flag = 0;
+    }
     while (t++ < max_delay)
     {
-        motor_send_2();
+        motor_send_2_unlocked();
         ros::Duration(0.02).sleep();
         num = 0;
+        std::lock_guard<std::mutex> state_lock(state_mutex_);
         if (mode_flag == MODE_RESET_ZERO)
         {
             for (int i = 1; i <= motor_num; i++)
@@ -187,6 +305,7 @@ int canport::set_reset_zero()
  */
 int canport::set_reset_zero(int id)
 {
+    std::lock_guard<std::mutex> command_lock(command_mutex_);
     // 设置命令类型
     if (cdc_tr_message.head.s.cmd != MODE_RESET_ZERO)
     {
@@ -200,12 +319,16 @@ int canport::set_reset_zero(int id)
 
     int t = 0;
     int max_delay = 10000;
-    motors_id.clear();
-    mode_flag = 0;
+    {
+        std::lock_guard<std::mutex> state_lock(state_mutex_);
+        motors_id.clear();
+        mode_flag = 0;
+    }
     while (t++ < max_delay)
     {
-        motor_send_2();
+        motor_send_2_unlocked();
         ros::Duration(0.02).sleep();
+        std::lock_guard<std::mutex> state_lock(state_mutex_);
         if (mode_flag == MODE_RESET_ZERO && motors_id.count(id) == 1)
         {
             return 0;
@@ -219,19 +342,14 @@ int canport::set_reset_zero(int id)
  * @brief 设置停止
  * @details 向所有电机发送停止命令
  */
-void canport::set_stop()
+bool canport::set_stop(const std::chrono::milliseconds io_lock_timeout)
 {
-    // 设置命令类型
-    if (cdc_tr_message.head.s.cmd != MODE_STOP)
-    {
-        cdc_tr_message.head.s.head = 0XF7;
-        cdc_tr_message.head.s.cmd = MODE_STOP;
-        cdc_tr_message.head.s.len = 1;
-        memset(&cdc_tr_message.data, 0, cdc_tr_message.head.s.len);
-    }
-    // 设置为所有电机(0x7f)
-    cdc_tr_message.data.data[0] = 0x7f;
-    motor_send_2();
+    std::lock_guard<std::mutex> lock(command_mutex_);
+    // MODE_STOP's existing broadcast target stops all motors attached to this
+    // CAN port. Always rebuild the one-byte frame so a previous command's
+    // payload length or target flags cannot leak into this safety transaction.
+    livelybot_serial::protocol::prepare_stop_command(cdc_tr_message);
+    return motor_send_2_unlocked(io_lock_timeout);
 }
 
 /**
@@ -240,6 +358,7 @@ void canport::set_stop()
  */
 void canport::set_motor_runzero()
 {
+    std::lock_guard<std::mutex> command_lock(command_mutex_);
     // 设置命令类型
     if (cdc_tr_message.head.s.cmd != MODE_RUNZERO)
     {
@@ -251,7 +370,7 @@ void canport::set_motor_runzero()
     // 设置为所有电机(0x7f)
     cdc_tr_message.data.data[0] = 0x7f;
 
-    motor_send_2();
+    motor_send_2_unlocked();
 }
 
 /**
@@ -260,6 +379,7 @@ void canport::set_motor_runzero()
  */
 void canport::set_reset()
 {
+    std::lock_guard<std::mutex> command_lock(command_mutex_);
     // 设置命令类型
     if (cdc_tr_message.head.s.cmd != MODE_RESET)
     {
@@ -270,9 +390,9 @@ void canport::set_reset()
     }
     // 设置为所有电机(0x7f)
     cdc_tr_message.data.data[0] = 0x7f;
-    motor_send_2();
-    motor_send_2();
-    motor_send_2();
+    motor_send_2_unlocked();
+    motor_send_2_unlocked();
+    motor_send_2_unlocked();
 }
 
 /**
@@ -282,6 +402,7 @@ void canport::set_reset()
  */
 void canport::set_reset(int id)
 {
+    std::lock_guard<std::mutex> command_lock(command_mutex_);
     // 设置命令类型
     if (cdc_tr_message.head.s.cmd != MODE_RESET)
     {
@@ -291,9 +412,9 @@ void canport::set_reset(int id)
         memset(&cdc_tr_message.data, 0, cdc_tr_message.head.s.len);
     }
     cdc_tr_message.data.data[0] = id;
-    motor_send_2();
-    motor_send_2();
-    motor_send_2();
+    motor_send_2_unlocked();
+    motor_send_2_unlocked();
+    motor_send_2_unlocked();
 }
 
 /**
@@ -302,6 +423,7 @@ void canport::set_reset(int id)
  */
 void canport::set_conf_write()
 {
+    std::lock_guard<std::mutex> command_lock(command_mutex_);
     // 设置命令类型
     if (cdc_tr_message.head.s.cmd != MODE_CONF_WRITE)
     {
@@ -316,13 +438,17 @@ void canport::set_conf_write()
     int t = 0;
     int num = 0;
     int max_delay = 10000;
-    motors_id.clear();
-    mode_flag = 0;
+    {
+        std::lock_guard<std::mutex> state_lock(state_mutex_);
+        motors_id.clear();
+        mode_flag = 0;
+    }
     while (t++ < max_delay)
     {
-        motor_send_2();
+        motor_send_2_unlocked();
         ros::Duration(0.02).sleep();
         num = 0;
+        std::lock_guard<std::mutex> state_lock(state_mutex_);
         if (mode_flag == MODE_CONF_WRITE)
         {
             for (int i = 1; i <= motor_num; i++)
@@ -349,7 +475,8 @@ void canport::set_conf_write()
     else 
     {
         ROS_INFO("\033[1;32mFailed to save settings.\033[0m");
-        exit(-1);
+        ROS_ERROR("CANboard(%d) CANport(%d) configuration write timed out",
+                  canboard_id, canport_id);
     }
 }
 
@@ -361,6 +488,7 @@ void canport::set_conf_write()
  */
 int canport::set_conf_write(int id)
 {
+    std::lock_guard<std::mutex> command_lock(command_mutex_);
     // 设置命令类型
     if (cdc_tr_message.head.s.cmd != MODE_CONF_WRITE)
     {
@@ -374,12 +502,16 @@ int canport::set_conf_write(int id)
 
     int t = 0;
     int max_delay = 10000;
-    motors_id.clear();
-    mode_flag = 0;
+    {
+        std::lock_guard<std::mutex> state_lock(state_mutex_);
+        motors_id.clear();
+        mode_flag = 0;
+    }
     while (t++ < max_delay)
     {
-        motor_send_2();
+        motor_send_2_unlocked();
         ros::Duration(0.02).sleep();
+        std::lock_guard<std::mutex> state_lock(state_mutex_);
         if (mode_flag == MODE_CONF_WRITE && motors_id.count(id) == 1)
         {
             return 0;
@@ -395,6 +527,7 @@ int canport::set_conf_write(int id)
  */
 void canport::send_get_motor_state_cmd()
 {
+    std::lock_guard<std::mutex> command_lock(command_mutex_);
     // 设置命令类型
     if (cdc_tr_message.head.s.cmd != MODE_MOTOR_STATE)
     {
@@ -405,7 +538,7 @@ void canport::send_get_motor_state_cmd()
     }
     // 设置为所有电机(0x7f)
     cdc_tr_message.data.data[0] = 0x7f;
-    motor_send_2();
+    motor_send_2_unlocked();
 }
 
 /**
@@ -414,6 +547,7 @@ void canport::send_get_motor_state_cmd()
  */
 void canport::send_get_motor_state_cmd2()
 {
+    std::lock_guard<std::mutex> command_lock(command_mutex_);
     // 设置命令类型
     if (cdc_tr_message.head.s.cmd != MODE_MOTOR_STATE2)
     {
@@ -424,7 +558,7 @@ void canport::send_get_motor_state_cmd2()
     }
     // 设置为所有电机(0x7f)
     cdc_tr_message.data.data[0] = 0x7f;
-    motor_send_2();
+    motor_send_2_unlocked();
 }
 
 /**
@@ -433,6 +567,7 @@ void canport::send_get_motor_state_cmd2()
  */
 void canport::send_get_motor_version_cmd()
 {
+    std::lock_guard<std::mutex> command_lock(command_mutex_);
     // 设置命令类型
     if (cdc_tr_message.head.s.cmd != MODE_MOTOR_VERSION)
     {
@@ -443,7 +578,7 @@ void canport::send_get_motor_version_cmd()
     }
     // 设置为所有电机(0x7f)
     cdc_tr_message.data.data[0] = 0x7f;
-    motor_send_2();
+    motor_send_2_unlocked();
 }
 
 /**
@@ -453,6 +588,7 @@ void canport::send_get_motor_version_cmd()
  */
 void canport::set_fun_v(fun_version v)
 {
+    std::lock_guard<std::mutex> command_lock(command_mutex_);
     // 设置命令类型
     if (cdc_tr_message.head.s.cmd != MODE_FUN_V)
     {
@@ -468,8 +604,12 @@ void canport::set_fun_v(fun_version v)
     #define MAX_DALAY 1000  // 单位ms
     while (t++ < MAX_DALAY)
     {
-        motor_send_2();
+        if (!motor_send_2_unlocked())
+        {
+            break;
+        }
         ros::Duration(0.02).sleep();
+        std::lock_guard<std::mutex> state_lock(state_mutex_);
         if (v == fun_v)
         {
             // ROS_INFO("\033[1;32m ttt %d\033[0m", t);
@@ -490,7 +630,8 @@ void canport::set_fun_v(fun_version v)
  */
 void canport::set_data_reset()
 {
-    memset(cdc_tr_message.data.data, 0xFFFFFFFF, CDC_TR_MESSAGE_DATA_LEN / sizeof(int));
+    std::lock_guard<std::mutex> command_lock(command_mutex_);
+    memset(cdc_tr_message.data.data, 0xFF, CDC_TR_MESSAGE_DATA_LEN);
 }
 
 /**
@@ -500,6 +641,7 @@ void canport::set_data_reset()
  */
 void canport::set_time_out(int16_t t_ms)
 {
+    std::lock_guard<std::mutex> command_lock(command_mutex_);
     // 设置命令类型
     if (cdc_tr_message.head.s.cmd != MODE_TIME_OUT)
     {
@@ -515,7 +657,7 @@ void canport::set_time_out(int16_t t_ms)
         cdc_tr_message.data.timeout[i] = t_ms;
     }
 
-    motor_send_2();
+    motor_send_2_unlocked();
 }
 
 /**
@@ -535,9 +677,22 @@ void canport::puch_motor(std::vector<motor *> *_Motors)
  * @brief 发送电机命令
  * @details 通过串口发送CDC传输消息
  */
-void canport::motor_send_2()
+bool canport::motor_send_2()
 {
-    ser->send_2(&cdc_tr_message);
+    std::lock_guard<std::mutex> lock(command_mutex_);
+    return motor_send_2_unlocked();
+}
+
+bool canport::motor_send_2_unlocked(
+    const std::chrono::milliseconds io_lock_timeout)
+{
+    if (ser == nullptr)
+    {
+        ROS_ERROR("CANboard(%d) CANport(%d) has no serial transport",
+                  canboard_id, canport_id);
+        return false;
+    }
+    return ser->send_2(&cdc_tr_message, io_lock_timeout);
 }
 
 /**
@@ -576,6 +731,7 @@ int canport::get_canport_id()
  */
 void canport::canboard_bootloader()
 {
+    std::lock_guard<std::mutex> command_lock(command_mutex_);
     // 设置命令类型
     if (cdc_tr_message.head.s.cmd != MODE_BOOTLOADER)
     {
@@ -586,9 +742,9 @@ void canport::canboard_bootloader()
     }
     
     // 发送三次命令确保执行
-    motor_send_2();
-    motor_send_2();
-    motor_send_2();
+    motor_send_2_unlocked();
+    motor_send_2_unlocked();
+    motor_send_2_unlocked();
 }
 
 /**
@@ -597,6 +753,7 @@ void canport::canboard_bootloader()
  */
 void canport::canboard_fdcan_reset()
 {
+    std::lock_guard<std::mutex> command_lock(command_mutex_);
     // 设置命令类型
     if (cdc_tr_message.head.s.cmd != MODE_FDCAN_RESET)
     {
@@ -607,7 +764,7 @@ void canport::canboard_fdcan_reset()
     }
     
     // 发送三次命令确保执行
-    motor_send_2();
-    motor_send_2();
-    motor_send_2();
+    motor_send_2_unlocked();
+    motor_send_2_unlocked();
+    motor_send_2_unlocked();
 }

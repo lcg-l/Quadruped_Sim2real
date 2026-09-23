@@ -1,0 +1,407 @@
+{
+  "contract": {
+    "action_scale": [
+      0.25,
+      0.5,
+      0.5,
+      0.25,
+      0.5,
+      0.5,
+      0.25,
+      0.5,
+      0.5,
+      0.25,
+      0.5,
+      0.5
+    ],
+    "default_joint_position": [
+      0.0,
+      0.9,
+      -1.8,
+      0.0,
+      0.9,
+      -1.8,
+      0.0,
+      0.9,
+      -1.8,
+      0.0,
+      0.9,
+      -1.8
+    ],
+    "input_name": "obs_history",
+    "input_shape": [
+      1,
+      282
+    ],
+    "joint_order": [
+      "FL_hip_joint",
+      "FL_thigh_joint",
+      "FL_calf_joint",
+      "FR_hip_joint",
+      "FR_thigh_joint",
+      "FR_calf_joint",
+      "RL_hip_joint",
+      "RL_thigh_joint",
+      "RL_calf_joint",
+      "RR_hip_joint",
+      "RR_thigh_joint",
+      "RR_calf_joint"
+    ],
+    "output_name": "actions",
+    "output_shape": [
+      1,
+      12
+    ]
+  },
+  "fixture": {
+    "array_sha256": {
+      "base_positions": "7c2df920d9b6b347cbd23ae8f73660596fbf3f69d15a42f259b80c3432650e5b",
+      "base_quaternions": "b501ee60ba9b699dd8f1a564ab6baca190a41bba85dcf2fcbf39bbf43e664fdb",
+      "joint_positions": "37a8519ee3fee3c98cade2d5d87a7dff162a5fb0eb1bb23bc7b336e3de378ece",
+      "joint_targets": "8cc7b8346d563453fcc57e2f0013b40d7eb94c04ac057a6f889d17ed3da0f283",
+      "observations": "7de8ea08617c7cd8314d9bbc5e5ad50d7f3cd1b597744c65f2fd4a850d4013b6",
+      "onnx_actions": "f901d8fc7a9f54552bbd7ab0206569fa38b278ac51bec9cc73a8870201adfc65",
+      "requested_commands": "5fe4a5cfaf7404cb5d9eb9d8b9b98887b7685b4d2ac2233d35428b9cebb57b97",
+      "rknn_actions": "a20ab9072d8b2b5f81139f2d0f6c5ed04952f190fd82ecf4f9140021ff97a5bc",
+      "sim_times": "78eb4dd6b8dcd625d2391de9cb00dc509c1284e483145d477028c811f45fe94a"
+    },
+    "path": "himloco_domain_rollout.npz",
+    "sha256": "97c1e29d04d9c4f8b907f29fb8d280482ff818f2720f903e5a146709134b0000"
+  },
+  "provenance": {
+    "capture_onnxruntime_version": "1.29.0",
+    "kind": "headless_mujoco_sim2sim_rollout",
+    "mujoco_version": "3.11.0",
+    "reference_file_sha256": {
+      "deploy/include/config.py": "171869fd6684e6ca58f5e56e8a631209d77c3b96963562b5563aa984bb04e3a6",
+      "deploy/include/fsm.py": "09fd12999a724d3f78b1657132609f911d584bb508524072932baf5c55ddecf3",
+      "deploy/include/inputs.py": "d0c3ca74ba831c791643968324c276e68f67c679b3615a079b7917b0e1ef1034",
+      "deploy/include/math_utils.py": "164b66f354c4c177b86b294b6eb79d28ef0568f71b6fc75453172e3db4868295",
+      "deploy/include/mujoco_bridge.py": "f5a37adc32cea8150e10e8e43a6d209efead2bce8860b28db8b4e3c5720eb89b",
+      "deploy/include/policy.py": "5627f338a948e6cd0a49c92aacb8da7a1ca291c71854d120d49235f23283e971",
+      "deploy/include/types.py": "0c18518e30fc5363c31f4e418363d9baf94eb778190d0a7da0ec11aa53f10cc0",
+      "deploy/scene/terrain/assets/height_field.png": "996b940ec9fcbe5551d436f76040f6b3690e90fb056ff8f2ba8c650c91f39e10",
+      "deploy/scene/terrain/scene_ri_4438_terrain.xml": "4d331cbb06bbc4deda09b100e67161b2bb0395a6487ab52e19fc6c1fcdac4e3a",
+      "deploy/task/ri_4438_him/config/sim2sim.yaml": "ca38a358752a5b17345421db9fc34346234b98bcab1b35dc774efb2de9a29624",
+      "src/assets/robots/ri_4438/xmls/ri_4438.xml": "5d9eb7093b69b5915e6860e3ec6c7aa9ce2a55862738bff91a08902c1d0b8231"
+    },
+    "reference_git_commit": "a41e5f57ad4f3bdbb9f38eed24e2680dd5885f68",
+    "reference_git_dirty": true,
+    "reference_mesh_file_count": 19,
+    "reference_mesh_tree_sha256": "5c5356bb48550df5ebd36ddf69628bebbc062fd4720e420eeb249b409db906bc",
+    "reference_root": "/home/sunteng/projects/legged_wbc_mjlab",
+    "source_onnx_sha256": "ae99fd34201646e3034901be9a682509c02f98160cd98451b7aa69024bfec795",
+    "synthetic": false
+  },
+  "replay": {
+    "acceptance": {
+      "max_abs_tolerance": 0.02,
+      "mean_abs_tolerance": 0.01,
+      "passed": true
+    },
+    "backend": "rknn_toolkit2_simulator",
+    "board_runtime_verified": false,
+    "captured_onnx_replay_abs_error": {
+      "max": 3.5762786865234375e-07,
+      "mean": 4.670759305251219e-08,
+      "p95": 1.1920928955078125e-07,
+      "p99": 1.9371509552001953e-07
+    },
+    "compiled_io": {
+      "rknn_input_dtype": "float16",
+      "rknn_output_dtype": "float16"
+    },
+    "conversion": {
+      "compatibility_onnx_sha256": "fcf24fae31d96c402c9214d27ad85976a8dbcffef58debdd71b6abf9c25b4437",
+      "compatibility_opset": 18,
+      "compatibility_transform": "reduce_l2_to_mul_reduce_sum_sqrt",
+      "source_opset": 18
+    },
+    "fresh_onnxruntime_version": "1.16.0",
+    "published_artifact_direct_simulator_supported": false,
+    "published_artifact_probe": {
+      "init_runtime_return_code": -1,
+      "limitation": "RKNN Toolkit2 1.6.0 simulator rejects execution after load_rknn; compiled artifact execution requires the RK3588 runtime",
+      "load_rknn_return_code": 0
+    },
+    "published_rknn_sha256": "559e9450dbc76301025fdb45e95233a177004622c76e0ddc5dad844da309a7e3",
+    "rebuilt_rknn_sha256": "26944e64e050f5fe8622a7967023ffcb166a4037a8655460ad7d635886b189fe",
+    "simulator_model_origin": "hash-pinned source ONNX rebuilt in memory with the publication target, non-quantized setting, and reviewed opset transform",
+    "statistics": {
+      "action_abs_error": {
+        "max": 0.0014612674713134766,
+        "mean": 0.00016891662884669736,
+        "p95": 0.0004553571343421935,
+        "p99": 0.0007020723819732662
+      },
+      "joint_target_abs_error_radians": {
+        "max": 0.0007306337356567383,
+        "mean": 7.195448628749546e-05,
+        "p95": 0.0002184942364692682,
+        "p99": 0.0003510361909866331
+      },
+      "near_zero": {
+        "absolute_error": {
+          "max": 0.0007739812135696411,
+          "mean": 0.00011693633276584595,
+          "p95": 0.00034976154565811166,
+          "p99": 0.00045318450778722766
+        },
+        "element_count": 1327,
+        "element_fraction": 0.21598307291666666,
+        "raw_relative_error": {
+          "denominator_epsilon": 1e-06,
+          "max": 86.24047040939331,
+          "mean": 0.09331519074583844,
+          "p95": 0.04649768237510761,
+          "p99": 0.21490415733657953
+        },
+        "reference_abs_threshold": 0.05,
+        "threshold_floored_relative_error": {
+          "denominator_floor": 0.05,
+          "max": 0.015479624271392822,
+          "mean": 0.002338726655316919,
+          "p95": 0.006995230913162233,
+          "p99": 0.009063690155744554
+        }
+      },
+      "per_joint": {
+        "FL_calf_joint": {
+          "action_abs_error": {
+            "max": 0.0010396242141723633,
+            "mean": 0.00015315959171857685,
+            "p95": 0.000419861078262329,
+            "p99": 0.0007107377052307127
+          },
+          "joint_target_abs_error_radians": {
+            "max": 0.0005198121070861816,
+            "mean": 7.657979585928842e-05,
+            "p95": 0.0002099305391311645,
+            "p99": 0.00035536885261535636
+          }
+        },
+        "FL_hip_joint": {
+          "action_abs_error": {
+            "max": 0.0005116164684295654,
+            "mean": 0.00015766359138069674,
+            "p95": 0.0003455616533756256,
+            "p99": 0.00045210875570774064
+          },
+          "joint_target_abs_error_radians": {
+            "max": 0.00012790411710739136,
+            "mean": 3.9415897845174186e-05,
+            "p95": 8.63904133439064e-05,
+            "p99": 0.00011302718892693516
+          }
+        },
+        "FL_thigh_joint": {
+          "action_abs_error": {
+            "max": 0.0006682872772216797,
+            "mean": 0.00015443032680195756,
+            "p95": 0.0004082381725311279,
+            "p99": 0.0005991792678833005
+          },
+          "joint_target_abs_error_radians": {
+            "max": 0.00033414363861083984,
+            "mean": 7.721516340097878e-05,
+            "p95": 0.00020411908626556395,
+            "p99": 0.00029958963394165027
+          }
+        },
+        "FR_calf_joint": {
+          "action_abs_error": {
+            "max": 0.0009266138076782227,
+            "mean": 0.0002140226206392981,
+            "p95": 0.0006258845329284665,
+            "p99": 0.0008127892017364501
+          },
+          "joint_target_abs_error_radians": {
+            "max": 0.00046330690383911133,
+            "mean": 0.00010701131031964906,
+            "p95": 0.00031294226646423325,
+            "p99": 0.00040639460086822505
+          }
+        },
+        "FR_hip_joint": {
+          "action_abs_error": {
+            "max": 0.0006166547536849976,
+            "mean": 0.00015454695676453412,
+            "p95": 0.0004321761429309845,
+            "p99": 0.0005501847714185715
+          },
+          "joint_target_abs_error_radians": {
+            "max": 0.0001541636884212494,
+            "mean": 3.863673919113353e-05,
+            "p95": 0.00010804403573274612,
+            "p99": 0.00013754619285464287
+          }
+        },
+        "FR_thigh_joint": {
+          "action_abs_error": {
+            "max": 0.0008736848831176758,
+            "mean": 0.00011783795343944803,
+            "p95": 0.000339813157916069,
+            "p99": 0.0005165579915046685
+          },
+          "joint_target_abs_error_radians": {
+            "max": 0.0004368424415588379,
+            "mean": 5.8918976719724014e-05,
+            "p95": 0.0001699065789580345,
+            "p99": 0.00025827899575233423
+          }
+        },
+        "RL_calf_joint": {
+          "action_abs_error": {
+            "max": 0.0014612674713134766,
+            "mean": 0.00024822334307827987,
+            "p95": 0.0005789294838905334,
+            "p99": 0.0008124736696481699
+          },
+          "joint_target_abs_error_radians": {
+            "max": 0.0007306337356567383,
+            "mean": 0.00012411167153913993,
+            "p95": 0.0002894647419452667,
+            "p99": 0.00040623683482408495
+          }
+        },
+        "RL_hip_joint": {
+          "action_abs_error": {
+            "max": 0.0005223453044891357,
+            "mean": 0.0001239880293724127,
+            "p95": 0.00032797083258628845,
+            "p99": 0.00041462138295173646
+          },
+          "joint_target_abs_error_radians": {
+            "max": 0.00013058632612228394,
+            "mean": 3.099700734310318e-05,
+            "p95": 8.199270814657211e-05,
+            "p99": 0.00010365534573793411
+          }
+        },
+        "RL_thigh_joint": {
+          "action_abs_error": {
+            "max": 0.0010293424129486084,
+            "mean": 0.00018790150716085918,
+            "p95": 0.0005261808633804322,
+            "p99": 0.0008173780143260954
+          },
+          "joint_target_abs_error_radians": {
+            "max": 0.0005146712064743042,
+            "mean": 9.395075358042959e-05,
+            "p95": 0.0002630904316902161,
+            "p99": 0.0004086890071630477
+          }
+        },
+        "RR_calf_joint": {
+          "action_abs_error": {
+            "max": 0.0010402202606201172,
+            "mean": 0.00022101058857515454,
+            "p95": 0.0006027244031429291,
+            "p99": 0.0008549427986145016
+          },
+          "joint_target_abs_error_radians": {
+            "max": 0.0005201101303100586,
+            "mean": 0.00011050529428757727,
+            "p95": 0.00030136220157146455,
+            "p99": 0.0004274713993072508
+          }
+        },
+        "RR_hip_joint": {
+          "action_abs_error": {
+            "max": 0.0006175339221954346,
+            "mean": 0.0001639851730033115,
+            "p95": 0.0004122465848922729,
+            "p99": 0.0004902837425470351
+          },
+          "joint_target_abs_error_radians": {
+            "max": 0.00015438348054885864,
+            "mean": 4.0996293250827875e-05,
+            "p95": 0.00010306164622306823,
+            "p99": 0.00012257093563675878
+          }
+        },
+        "RR_thigh_joint": {
+          "action_abs_error": {
+            "max": 0.000579833984375,
+            "mean": 0.00013022986422583926,
+            "p95": 0.00035785585641860955,
+            "p99": 0.00045521557331085205
+          },
+          "joint_target_abs_error_radians": {
+            "max": 0.0002899169921875,
+            "mean": 6.511493211291963e-05,
+            "p95": 0.00017892792820930478,
+            "p99": 0.00022760778665542603
+          }
+        }
+      }
+    },
+    "toolkit_version": "1.6.0+81f21f4d"
+  },
+  "schema_version": 1,
+  "simulation": {
+    "base_displacement_meters": 1.0889599323272705,
+    "command_schedule": [
+      {
+        "command": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "end": 64,
+        "name": "zero",
+        "start": 0
+      },
+      {
+        "command": [
+          0.3,
+          0.0,
+          0.0
+        ],
+        "end": 192,
+        "name": "forward",
+        "start": 64
+      },
+      {
+        "command": [
+          0.0,
+          0.2,
+          0.0
+        ],
+        "end": 288,
+        "name": "lateral",
+        "start": 192
+      },
+      {
+        "command": [
+          0.0,
+          0.0,
+          0.25
+        ],
+        "end": 384,
+        "name": "yaw",
+        "start": 288
+      },
+      {
+        "command": [
+          0.2,
+          -0.1,
+          0.15
+        ],
+        "end": 512,
+        "name": "combined",
+        "start": 384
+      }
+    ],
+    "decimation": 4,
+    "duration_seconds": 10.240000000000835,
+    "history_order": "frame_major_current_first",
+    "noise": false,
+    "physics_steps_including_startup": 2788,
+    "policy_dt_seconds": 0.02,
+    "sample_count": 512,
+    "terrain": "combined",
+    "timestep_seconds": 0.005
+  },
+  "status": "replayed"
+}

@@ -2,15 +2,17 @@
 <!-- 启动 Logitech 手柄 + joy_teleop 映射, 发布 /cmd_vel 和 /joy_msg.
      不依赖任何人形机器人专用的 humanoid_driver. -->
 <launch>
-  <arg name="joy_dev" default="/dev/input/js0"/>
+  <arg name="policy_root" default="$(find quadruped_deploy)/policy"/>
+  <arg name="policy_name" default="himloco"/>
+  <arg name="devices_config_path" default="$(arg policy_root)/devices.yaml"/>
+  <arg name="joy_config_path" default="$(arg policy_root)/joy.yaml"/>
 
   <node pkg="joy" type="joy_node" name="joy_node">
-    <param name="dev" value="$(arg joy_dev)"/>
-    <param name="deadzone" value="1e-3"/>
-    <param name="autorepeat_rate" value="0"/>
-    <param name="coalesce_interval" value="0.05"/>
+    <rosparam file="$(arg devices_config_path)" command="load"/>
   </node>
 
-  <rosparam file="$(find quadruped_deploy)/config/joy.yaml" command="load"/>
-  <node pkg="joy_teleop" type="joy_teleop.py" name="joy_teleop"/>
+  <rosparam file="$(arg joy_config_path)" command="load"/>
+  <node pkg="joy_teleop" type="joy_teleop.py" name="joy_teleop">
+    <param name="policy_name" value="$(arg policy_name)"/>
+  </node>
 </launch>

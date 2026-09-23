@@ -10,6 +10,8 @@
 #include <vector>
 #include "canport.h"
 #include "ros/ros.h"
+#include <cstddef>
+#include <string>
 
 
 class canboard
@@ -18,16 +20,25 @@ private:
     int CANport_num;  // CAN 端口数量
     ros::NodeHandle n;  // ROS 节点句柄
     std::vector<canport*> CANport;  // CAN 端口指针向量
+    bool valid_ = false;
+    std::string error_message_;
 
 public:
-    canboard(int _CANboard_ID, std::vector<lively_serial *> *ser);  // 构造函数
-    ~canboard() {}  // 析构函数
+    canboard(int _CANboard_ID, std::vector<lively_serial *> *ser,
+             std::size_t serial_offset = 0U);  // 构造函数
+    ~canboard();  // 析构函数
+    canboard(const canboard&) = delete;
+    canboard& operator=(const canboard&) = delete;
+    canboard(canboard&& other) noexcept;
+    canboard& operator=(canboard&& other) noexcept;
+    bool is_valid() const;
+    std::string error_message() const;
 
     std::vector<canport*>& get_CANport();  // 获取 CAN 端口
     int get_CANport_num();  // 获取 CAN 端口数量
     void push_CANport(std::vector<canport*> *_CANport);  // 添加 CAN 端口
-    void motor_send_2();  // 发送电机命令
-    void set_stop();  // 设置停止
+    bool motor_send_2();  // 发送电机命令
+    bool set_stop();  // 设置停止
     void set_reset();  // 设置重置
     float set_port_motor_num();  // 设置端口电机数量
     void send_get_motor_state_cmd();  // 发送获取电机状态命令

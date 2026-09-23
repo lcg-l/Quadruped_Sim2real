@@ -12,6 +12,7 @@
 #else
 #include "livelybot_serial/hardware/robot.h"  // 发布模式下使用安装包中的头文件
 #endif
+#include <cmath>
 #include <condition_variable>  // 条件变量
 #include <cstdlib>
 #include <iostream>  // 标准输入输出
@@ -70,21 +71,30 @@ int main(int argc, char **argv)
 
     livelybot_serial::robot rb;  // 创建机器人对象
 
-    if (motor_index >= static_cast<int>(rb.Motors.size())) {
+    const std::size_t motor_count = rb.motor_count();
+    std::vector<livelybot_serial::motor_feedback_snapshot> snapshots;
+    if (motor_count == 0U || !rb.get_motor_feedback_snapshots(snapshots) ||
+        snapshots.size() != motor_count) {
+        ROS_ERROR("Motor topology is not ready; refusing to reset zero: %s",
+                  rb.last_error().c_str());
+        return 1;
+    }
+
+    if (motor_index >= static_cast<int>(motor_count)) {
         ROS_ERROR("motor_index %d out of range, valid range is -1 or 0..%zu",
-                  motor_index, rb.Motors.empty() ? 0 : rb.Motors.size() - 1);
+                  motor_index, motor_count - 1U);
         return 1;
     }
     if (motor_index < -1) {
         ROS_ERROR("motor_index %d out of range, valid range is -1 or 0..%zu",
-                  motor_index, rb.Motors.empty() ? 0 : rb.Motors.size() - 1);
+                  motor_index, motor_count - 1U);
         return 1;
     }
 
     ROS_INFO("\033[1;32mSTART\033[0m");  // 输出启动信息，带绿色前缀
     // ========================== singlethread send =====================
     if (motor_index == -1) {
-        ROS_INFO("Resetting zero position for all %zu motors", rb.Motors.size());
+        ROS_INFO("Resetting zero position for all %zu motors", motor_count);
         rb.set_reset_zero();  // 重置所有电机的零位
     } else {
         ROS_INFO("Resetting zero position for motor_index=%d only", motor_index);
@@ -94,10 +104,28 @@ int main(int argc, char **argv)
     ros::Duration(1.5).sleep();  // 延时1.5秒，方便查看执行结果，可根据需要去掉
     while (ros::ok())  // ROS主循环，节点持续运行直到退出
     {
-        int num = 0;  // 当前电机索引
-        for (motor *m : rb.Motors)  // 遍历所有电机对象
+        if (!rb.get_motor_feedback_snapshots(snapshots))
         {
-            printf("Motrs[%02d]: pos %f, vel %f, tqe %f\n", num++, m->get_current_motor_state()->position, m->get_current_motor_state()->velocity, m->get_current_motor_state()->torque);
+            ROS_WARN_THROTTLE(1.0, "Motor feedback snapshot is temporarily unavailable");
+            r.sleep();
+            continue;
+        }
+
+        for (const livelybot_serial::motor_feedback_snapshot& snapshot : snapshots)
+        {
+            const motor_back_t& state = snapshot.state;
+            const bool has_state = state.time > 0.0 &&
+                std::isfinite(state.position) &&
+                std::isfinite(state.velocity) &&
+                std::isfinite(state.torque) &&
+                std::fabs(state.position - 999.0f) > 1e-3f &&
+                state.position > -900.0f;
+            if (has_state) {
+                printf("Motrs[%02zu]: pos %f, vel %f, tqe %f\n",
+                       snapshot.index, state.position, state.velocity, state.torque);
+            } else {
+                printf("Motrs[%02zu]: feedback unavailable/stale\n", snapshot.index);
+            }
             rb.send_get_motor_state_cmd();  // 发送请求获取电机状态的命令
         }
         rb.motor_send_2();  // 将所有命令一起发送给电机

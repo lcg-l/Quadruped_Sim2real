@@ -27,12 +27,52 @@
  */
 #include "motor.h"
 
+#include <limits>
 
-
-
-motor::motor(int _motor_num, int _CANport_num, int _CANboard_num, cdc_tr_message_s *_p_cdc_tx_message, int _id_max)
-: CANport_num(_CANport_num), CANboard_num(_CANboard_num), p_cdc_tx_message(_p_cdc_tx_message), id_max(_id_max)
+namespace
 {
+
+// A few legacy users construct motor directly, so the command lock remains
+// optional for source compatibility.  Motors created by canport always share
+// the port's non-null mutex.
+class OptionalMutexLock
+{
+public:
+    explicit OptionalMutexLock(std::mutex *mutex) : mutex_(mutex)
+    {
+        if (mutex_ != nullptr)
+        {
+            mutex_->lock();
+        }
+    }
+
+    ~OptionalMutexLock()
+    {
+        if (mutex_ != nullptr)
+        {
+            mutex_->unlock();
+        }
+    }
+
+    OptionalMutexLock(const OptionalMutexLock&) = delete;
+    OptionalMutexLock& operator=(const OptionalMutexLock&) = delete;
+
+private:
+    std::mutex *mutex_;
+};
+
+}  // namespace
+
+
+
+motor::motor(int _motor_num, int _CANport_num, int _CANboard_num,
+             cdc_tr_message_s *_p_cdc_tx_message, int _id_max,
+             std::mutex *_p_command_mutex)
+: CANport_num(_CANport_num), CANboard_num(_CANboard_num),
+  p_cdc_tx_message(_p_cdc_tx_message), p_command_mutex(_p_command_mutex),
+  id_max(_id_max)
+{
+    bool config_ok = true;
     if (n.getParam("robot/CANboard/No_" + std::to_string(_CANboard_num) + "_CANboard/CANport/CANport_" + std::to_string(_CANport_num) + "/motor/motor" + std::to_string(_motor_num) + "/name", motor_name))
     {
         // ROS_INFO("Got params name: %s",motor_name);
@@ -40,6 +80,7 @@ motor::motor(int _motor_num, int _CANport_num, int _CANboard_num, cdc_tr_message
     else
     {
         ROS_ERROR("Faile to get params name");
+        config_ok = false;
     }
     _motor_pub = n.advertise<livelybot_msg::MotorState>("/livelybot_real_real/" + motor_name + "_controller/state", 1);
 
@@ -50,6 +91,7 @@ motor::motor(int _motor_num, int _CANport_num, int _CANboard_num, cdc_tr_message
     else
     {
         ROS_ERROR("Faile to get params id");
+        config_ok = false;
     }
 
     std::string type_str;
@@ -60,15 +102,20 @@ motor::motor(int _motor_num, int _CANport_num, int _CANboard_num, cdc_tr_message
             ROS_INFO("Got params type: %s", type_str.c_str());
             type = motor_type2.at(type_str);
         } 
-        catch (const std::out_of_range& e) 
-        {
-            ROS_ERROR("Motor model error: %s", type_str.c_str());
-            exit(-2); 
+    catch (const std::out_of_range& e)
+    {
+        ROS_ERROR("Motor model error: %s", type_str.c_str());
+            // Leave the motor in the invalid/null type.  The owning robot
+            // rejects an invalid topology instead of terminating the whole
+            // process from a library constructor.
+            type = motor_type::null;
+            config_ok = false;
         }
     }
     else
     {
         ROS_ERROR("Faile to get params type");
+        config_ok = false;
     }
     if (n.getParam("robot/CANboard/No_" + std::to_string(_CANboard_num) + "_CANboard/CANport/CANport_" + std::to_string(_CANport_num) + "/motor/motor" + std::to_string(_motor_num) + "/num", num))
     {
@@ -77,6 +124,7 @@ motor::motor(int _motor_num, int _CANport_num, int _CANboard_num, cdc_tr_message
     else
     {
         ROS_ERROR("Faile to get params num");
+        config_ok = false;
     }
     // position limit
     if (n.getParam("robot/CANboard/No_" + std::to_string(_CANboard_num) + "_CANboard/CANport/CANport_" + std::to_string(_CANport_num) + "/motor/motor" + std::to_string(_motor_num) + "/pos_limit_enable", pos_limit_enable))
@@ -86,6 +134,10 @@ motor::motor(int _motor_num, int _CANport_num, int _CANboard_num, cdc_tr_message
     else
     {
         ROS_ERROR("Faile to get params pos_upper");
+        if (pos_limit_enable)
+        {
+            config_ok = false;
+        }
     }
     if (n.getParam("robot/CANboard/No_" + std::to_string(_CANboard_num) + "_CANboard/CANport/CANport_" + std::to_string(_CANport_num) + "/motor/motor" + std::to_string(_motor_num) + "/pos_upper", pos_upper))
     {
@@ -102,6 +154,10 @@ motor::motor(int _motor_num, int _CANport_num, int _CANboard_num, cdc_tr_message
     else
     {
         ROS_ERROR("Faile to get params pos_lower");
+        if (pos_limit_enable)
+        {
+            config_ok = false;
+        }
     }
     // torque limit
     if (n.getParam("robot/CANboard/No_" + std::to_string(_CANboard_num) + "_CANboard/CANport/CANport_" + std::to_string(_CANport_num) + "/motor/motor" + std::to_string(_motor_num) + "/tor_limit_enable", tor_limit_enable))
@@ -111,6 +167,10 @@ motor::motor(int _motor_num, int _CANport_num, int _CANboard_num, cdc_tr_message
     else
     {
         ROS_ERROR("Faile to get params tor_upper");
+        if (tor_limit_enable)
+        {
+            config_ok = false;
+        }
     }
     if (n.getParam("robot/CANboard/No_" + std::to_string(_CANboard_num) + "_CANboard/CANport/CANport_" + std::to_string(_CANport_num) + "/motor/motor" + std::to_string(_motor_num) + "/tor_upper", tor_upper))
     {
@@ -127,6 +187,10 @@ motor::motor(int _motor_num, int _CANport_num, int _CANboard_num, cdc_tr_message
     else
     {
         ROS_ERROR("Faile to get params tor_lower");
+        if (tor_limit_enable)
+        {
+            config_ok = false;
+        }
     }
     if (n.getParam("robot/control_type", control_type))
     {
@@ -135,6 +199,7 @@ motor::motor(int _motor_num, int _CANport_num, int _CANboard_num, cdc_tr_message
     else
     {
         ROS_ERROR("Faile to get params control_type");
+        config_ok = false;
     }
     set_motor_type(type);
     data.time = 0;
@@ -144,6 +209,11 @@ motor::motor(int _motor_num, int _CANport_num, int _CANboard_num, cdc_tr_message
     data.position = 999.0f;
     data.velocity = 0;
     data.torque = 0;
+    valid_.store(config_ok);
+    if (!config_ok)
+    {
+        error_message_ = "one or more motor parameters are missing or invalid";
+    }
 }
 
 
@@ -200,8 +270,7 @@ inline int16_t motor::tqe_float2int(float in_data, motor_type motor_type)
     if (it == motor_tqe_adj.end())
     {
         ROS_ERROR("Motor Type SettingMotor type setting error");
-        exit(-1);
-        return int16_t();
+        return 0;
     }
 
     return int16_limit(in_data / (it->second * 0.01f));
@@ -214,8 +283,7 @@ inline float motor::tqe_int2float(int16_t in_data, motor_type motor_type)
     if (it == motor_tqe_adj.end())
     {
         ROS_ERROR("Motor Type SettingMotor type setting error");
-        exit(-1);
-        return int16_t();
+        return 0.0f;
     }
 
     return (in_data * (it->second * 0.01f));
@@ -228,8 +296,7 @@ inline float motor::pid_scale(float in_data, motor_type motor_type)
     if (it == motor_tqe_adj.end())
     {
         ROS_ERROR("Motor Type SettingMotor type setting error");
-        exit(-1);
-        return int16_t();
+        return 0.0f;
     }
 
     return (in_data / it->second);
@@ -339,7 +406,7 @@ inline float motor::vel_int2float(int16_t in_data, uint8_t type)
 }
 
 
-void motor::fresh_cmd_int16(float position, float velocity, float torque, float kp, float ki, float kd, float acc, float voltage, float current)
+void motor::fresh_cmd_int16(float position, float velocity, float torque, float kp, float /*ki*/, float kd, float acc, float voltage, float current)
 {
     switch (control_type)
     {
@@ -363,10 +430,10 @@ void motor::fresh_cmd_int16(float position, float velocity, float torque, float 
         break;
     case (7):
         ROS_ERROR("This mode has beenThis mode is deprecated.");
-        exit(-1);
+        return;
     case (8):
         ROS_ERROR("This mode has beenThis mode is deprecated.");
-        exit(-1);
+        return;
     case (9):
         motor::pos_vel_tqe_kp_kd(position, velocity, torque, kp, kd);
         break;
@@ -381,13 +448,13 @@ void motor::fresh_cmd_int16(float position, float velocity, float torque, float 
         break;
     default:
         ROS_ERROR("Incorrect setting of operation mode.");
-        exit(-3);
-        break;
+        return;
     }
 }
 
 void motor::position(float position)
 {
+    OptionalMutexLock command_lock(p_command_mutex);
     if (p_cdc_tx_message->head.s.cmd != MODE_POSITION)
     {
         p_cdc_tx_message->head.s.head = 0xF7;
@@ -395,7 +462,7 @@ void motor::position(float position)
         p_cdc_tx_message->head.s.len = id_max * sizeof(int16_t);
         for (uint8_t i = 0; i < id_max; i++)
         {
-            p_cdc_tx_message->data.position[i] = 0x8000;
+            p_cdc_tx_message->data.position[i] = std::numeric_limits<int16_t>::min();
         }
     }
 
@@ -404,6 +471,7 @@ void motor::position(float position)
 
 void motor::velocity(float velocity)
 {
+    OptionalMutexLock command_lock(p_command_mutex);
     if (p_cdc_tx_message->head.s.cmd != MODE_VELOCITY)
     {
         p_cdc_tx_message->head.s.head = 0xF7;
@@ -420,6 +488,7 @@ void motor::velocity(float velocity)
 
 void motor::torque(float torque)
 {
+    OptionalMutexLock command_lock(p_command_mutex);
     if (p_cdc_tx_message->head.s.cmd != MODE_TORQUE)
     {
         p_cdc_tx_message->head.s.head = 0xF7;
@@ -431,11 +500,13 @@ void motor::torque(float torque)
         }
     }
 
-    p_cdc_tx_message->data.torque[MEM_INDEX_ID(id)] = tqe_float2int(torque, type_);
+    p_cdc_tx_message->data.torque[MEM_INDEX_ID(id)] =
+        tqe_float2int(torque, type_.load());
 }
 
 void motor::voltage(float voltage)
 {
+    OptionalMutexLock command_lock(p_command_mutex);
     if (p_cdc_tx_message->head.s.cmd != MODE_VOLTAGE)
     {
         p_cdc_tx_message->head.s.head = 0xF7;
@@ -452,6 +523,7 @@ void motor::voltage(float voltage)
 
 void motor::current(float current)
 {
+    OptionalMutexLock command_lock(p_command_mutex);
     if (p_cdc_tx_message->head.s.cmd != MODE_CURRENT)
     {
         p_cdc_tx_message->head.s.head = 0xF7;
@@ -468,6 +540,7 @@ void motor::current(float current)
 
 void motor::set_motorout(int16_t t_ms)
 {
+    OptionalMutexLock command_lock(p_command_mutex);
     if (p_cdc_tx_message->head.s.cmd != MODE_TIME_OUT)
     {
         p_cdc_tx_message->head.s.head = 0xF7;
@@ -484,6 +557,7 @@ void motor::set_motorout(int16_t t_ms)
 
 void motor::pos_vel_MAXtqe(float position, float velocity, float torque_max)
 {
+    OptionalMutexLock command_lock(p_command_mutex);
     if (p_cdc_tx_message->head.s.cmd != MODE_POS_VEL_TQE)
     {
         p_cdc_tx_message->head.s.head = 0xF7;
@@ -491,18 +565,20 @@ void motor::pos_vel_MAXtqe(float position, float velocity, float torque_max)
         p_cdc_tx_message->head.s.len = id_max * sizeof(motor_pos_val_tqe_s);
         for (uint8_t i = 0; i < id_max; i++)
         {
-            p_cdc_tx_message->data.pos_val_tqe[i].pos = 0x8000;
+            p_cdc_tx_message->data.pos_val_tqe[i].pos = std::numeric_limits<int16_t>::min();
             p_cdc_tx_message->data.pos_val_tqe[i].val = 0x0000;
             p_cdc_tx_message->data.pos_val_tqe[i].tqe = 0x0000;
         }
     }
     p_cdc_tx_message->data.pos_val_tqe[MEM_INDEX_ID(id)].pos = pos_float2int(position, pos_vel_type);
     p_cdc_tx_message->data.pos_val_tqe[MEM_INDEX_ID(id)].val = vel_float2int(velocity, pos_vel_type);
-    p_cdc_tx_message->data.pos_val_tqe[MEM_INDEX_ID(id)].tqe = tqe_float2int(torque_max, type_);
+    p_cdc_tx_message->data.pos_val_tqe[MEM_INDEX_ID(id)].tqe =
+        tqe_float2int(torque_max, type_.load());
 }
 
 void motor::pos_vel_acc(float position, float velocity, float acc)
 {
+    OptionalMutexLock command_lock(p_command_mutex);
     if (p_cdc_tx_message->head.s.cmd != MODE_POS_VEL_ACC)
     {
         p_cdc_tx_message->head.s.head = 0xF7;
@@ -510,7 +586,7 @@ void motor::pos_vel_acc(float position, float velocity, float acc)
         p_cdc_tx_message->head.s.len = id_max * sizeof(motor_pos_val_tqe_rpd_s);
         for (uint8_t i = 0; i < id_max; i++)
         {
-            p_cdc_tx_message->data.pos_val_acc[i].pos = 0x8000;
+            p_cdc_tx_message->data.pos_val_acc[i].pos = std::numeric_limits<int16_t>::min();
             p_cdc_tx_message->data.pos_val_acc[i].val = 0x0000;
             p_cdc_tx_message->data.pos_val_acc[i].acc = 0x0000;
         }
@@ -522,6 +598,7 @@ void motor::pos_vel_acc(float position, float velocity, float acc)
 
 void motor::pos_vel_tqe_kp_kd(float position, float velocity, float torque, float kp, float kd)
 {
+    OptionalMutexLock command_lock(p_command_mutex);
     if (p_cdc_tx_message->head.s.cmd != MODE_POS_VEL_TQE_KP_KD)
     {
         p_cdc_tx_message->head.s.head = 0xF7;
@@ -529,7 +606,7 @@ void motor::pos_vel_tqe_kp_kd(float position, float velocity, float torque, floa
         p_cdc_tx_message->head.s.len = id_max * sizeof(motor_pos_val_tqe_rpd_s);
         for (uint8_t i = 0; i < id_max; i++)
         {
-            p_cdc_tx_message->data.pos_val_tqe_rpd[i].pos = 0x8000;
+            p_cdc_tx_message->data.pos_val_tqe_rpd[i].pos = std::numeric_limits<int16_t>::min();
             p_cdc_tx_message->data.pos_val_tqe_rpd[i].val = 0x0000;
             p_cdc_tx_message->data.pos_val_tqe_rpd[i].tqe = 0x0000;
             p_cdc_tx_message->data.pos_val_tqe_rpd[i].rkp = 0x0000;
@@ -538,13 +615,17 @@ void motor::pos_vel_tqe_kp_kd(float position, float velocity, float torque, floa
     }
     p_cdc_tx_message->data.pos_val_tqe_rpd[MEM_INDEX_ID(id)].pos = pos_float2int(position, pos_vel_type);
     p_cdc_tx_message->data.pos_val_tqe_rpd[MEM_INDEX_ID(id)].val = vel_float2int(velocity, pos_vel_type);
-    p_cdc_tx_message->data.pos_val_tqe_rpd[MEM_INDEX_ID(id)].tqe = tqe_float2int(torque, type_);
-    p_cdc_tx_message->data.pos_val_tqe_rpd[MEM_INDEX_ID(id)].rkp = kp_float2int(kp, pos_vel_type, type_); 
-    p_cdc_tx_message->data.pos_val_tqe_rpd[MEM_INDEX_ID(id)].rkd = kd_float2int(kd, pos_vel_type, type_);
+    p_cdc_tx_message->data.pos_val_tqe_rpd[MEM_INDEX_ID(id)].tqe =
+        tqe_float2int(torque, type_.load());
+    p_cdc_tx_message->data.pos_val_tqe_rpd[MEM_INDEX_ID(id)].rkp =
+        kp_float2int(kp, pos_vel_type, type_.load());
+    p_cdc_tx_message->data.pos_val_tqe_rpd[MEM_INDEX_ID(id)].rkd =
+        kd_float2int(kd, pos_vel_type, type_.load());
 }
 
 void motor::pos_vel_tqe_kp_kd2(float position, float velocity, float torque, float kp, float kd)
 {
+    OptionalMutexLock command_lock(p_command_mutex);
     if (p_cdc_tx_message->head.s.cmd != MODE_POS_VEL_TQE_KP_KD2)
     {
         p_cdc_tx_message->head.s.head = 0xF7;
@@ -552,7 +633,7 @@ void motor::pos_vel_tqe_kp_kd2(float position, float velocity, float torque, flo
         p_cdc_tx_message->head.s.len = id_max * sizeof(motor_pos_val_tqe_rpd_s);
         for (uint8_t i = 0; i < id_max; i++)
         {
-            p_cdc_tx_message->data.pos_val_tqe_rpd[i].pos = 0x8000;
+            p_cdc_tx_message->data.pos_val_tqe_rpd[i].pos = std::numeric_limits<int16_t>::min();
             p_cdc_tx_message->data.pos_val_tqe_rpd[i].val = 0x0000;
             p_cdc_tx_message->data.pos_val_tqe_rpd[i].tqe = 0x0000;
             p_cdc_tx_message->data.pos_val_tqe_rpd[i].rkp = 0x0000;
@@ -561,13 +642,17 @@ void motor::pos_vel_tqe_kp_kd2(float position, float velocity, float torque, flo
     }
     p_cdc_tx_message->data.pos_val_tqe_rpd[MEM_INDEX_ID(id)].pos = pos_float2int(position, pos_vel_type);
     p_cdc_tx_message->data.pos_val_tqe_rpd[MEM_INDEX_ID(id)].val = vel_float2int(velocity, pos_vel_type);
-    p_cdc_tx_message->data.pos_val_tqe_rpd[MEM_INDEX_ID(id)].tqe = tqe_float2int(torque, type_);
-    p_cdc_tx_message->data.pos_val_tqe_rpd[MEM_INDEX_ID(id)].rkp = kp_float2int(kp, pos_vel_type, type_); 
-    p_cdc_tx_message->data.pos_val_tqe_rpd[MEM_INDEX_ID(id)].rkd = kd_float2int(kd, pos_vel_type, type_);
+    p_cdc_tx_message->data.pos_val_tqe_rpd[MEM_INDEX_ID(id)].tqe =
+        tqe_float2int(torque, type_.load());
+    p_cdc_tx_message->data.pos_val_tqe_rpd[MEM_INDEX_ID(id)].rkp =
+        kp_float2int(kp, pos_vel_type, type_.load());
+    p_cdc_tx_message->data.pos_val_tqe_rpd[MEM_INDEX_ID(id)].rkd =
+        kd_float2int(kd, pos_vel_type, type_.load());
 }
 
 void motor::pos_vel_kp_kd(float position, float velocity, float kp, float kd)
 {
+    OptionalMutexLock command_lock(p_command_mutex);
     if (p_cdc_tx_message->head.s.cmd != MODE_POS_VEL_KP_KD)
     {
         p_cdc_tx_message->head.s.head = 0xF7;
@@ -575,7 +660,7 @@ void motor::pos_vel_kp_kd(float position, float velocity, float kp, float kd)
         p_cdc_tx_message->head.s.len = id_max * sizeof(motor_pos_val_rpd_s);
         for (uint8_t i = 0; i < id_max; i++)
         {
-            p_cdc_tx_message->data.pos_val_rpd[i].pos = 0x8000;
+            p_cdc_tx_message->data.pos_val_rpd[i].pos = std::numeric_limits<int16_t>::min();
             p_cdc_tx_message->data.pos_val_rpd[i].val = 0x0000;
             p_cdc_tx_message->data.pos_val_rpd[i].rkp = 0x0000;
             p_cdc_tx_message->data.pos_val_rpd[i].rkd = 0x0000;
@@ -583,13 +668,16 @@ void motor::pos_vel_kp_kd(float position, float velocity, float kp, float kd)
     }
     p_cdc_tx_message->data.pos_val_rpd[MEM_INDEX_ID(id)].pos = pos_float2int(position, pos_vel_type);
     p_cdc_tx_message->data.pos_val_rpd[MEM_INDEX_ID(id)].val = vel_float2int(velocity, pos_vel_type);
-    p_cdc_tx_message->data.pos_val_rpd[MEM_INDEX_ID(id)].rkp = kp_float2int(kp, pos_vel_type, type_);  
-    p_cdc_tx_message->data.pos_val_rpd[MEM_INDEX_ID(id)].rkd = kd_float2int(kd, pos_vel_type, type_); 
+    p_cdc_tx_message->data.pos_val_rpd[MEM_INDEX_ID(id)].rkp =
+        kp_float2int(kp, pos_vel_type, type_.load());
+    p_cdc_tx_message->data.pos_val_rpd[MEM_INDEX_ID(id)].rkd =
+        kd_float2int(kd, pos_vel_type, type_.load());
 }
 
 
 void motor::stop()
 {
+    OptionalMutexLock command_lock(p_command_mutex);
     if (p_cdc_tx_message->head.s.cmd != MODE_STOP)
     {
         p_cdc_tx_message->head.s.head = 0xF7;
@@ -607,6 +695,7 @@ void motor::stop()
 
 void motor::brake()
 {
+    OptionalMutexLock command_lock(p_command_mutex);
     if (p_cdc_tx_message->head.s.cmd != MODE_BRAKE)
     {
         p_cdc_tx_message->head.s.head = 0xF7;
@@ -624,6 +713,7 @@ void motor::brake()
 
 void motor::reset()
 {
+    OptionalMutexLock command_lock(p_command_mutex);
     if (p_cdc_tx_message->head.s.cmd != MODE_RESET)
     {
         p_cdc_tx_message->head.s.head = 0xF7;
@@ -644,6 +734,7 @@ void motor::reset()
  */
 void motor::send_state_cmd()
 {
+    OptionalMutexLock command_lock(p_command_mutex);
     if (p_cdc_tx_message->head.s.cmd != MODE_MOTOR_STATE2)
     {
         p_cdc_tx_message->head.s.head = 0xF7;
@@ -661,46 +752,64 @@ void motor::send_state_cmd()
 
 void motor::fresh_data(uint8_t mode, uint8_t fault, int16_t position, int16_t velocity, int16_t torque)
 {
-    data.mode = mode;
-    data.fault = fault;
-    p_msg.pos = data.position = pos_int2float(position, pos_vel_type);
-    p_msg.vel = data.velocity = vel_int2float(velocity, pos_vel_type);
-    p_msg.tau = data.torque = tqe_int2float(torque, type_);
-    ros::Time now = ros::Time::now();
-    // 将时间转换为double类型
-    data.time = now.toSec();
-    if(pos_limit_enable)
+    motor_type type_snapshot = motor_type::null;
+    pos_vel_convert_type pos_vel_snapshot = radian_2pi;
     {
-        // 判断是否超过电机限制角度
-        if(data.position > pos_upper)
-        {
-            ROS_ERROR("Motor %d exceed position upper limit.", id);
-            pos_limit_flag = 1;
-        }
-        else if(data.position < pos_lower)
-        {
-            ROS_ERROR("Motor %d exceed position lower limit.", id);
-            pos_limit_flag = -1;
-        }
+        std::lock_guard<std::mutex> state_lock(state_mutex_);
+        type_snapshot = type_.load();
+        pos_vel_snapshot = pos_vel_type;
     }
-    
-    if(tor_limit_enable)
+    const float position_value = pos_int2float(position, pos_vel_snapshot);
+    const float velocity_value = vel_int2float(velocity, pos_vel_snapshot);
+    const float torque_value = tqe_int2float(torque, type_snapshot);
+    const double timestamp = ros::Time::now().toSec();
+    livelybot_msg::MotorState publish_message;
+
     {
-        // 判断是否超过电机扭矩限制
-        if(data.torque > tor_upper)
+        std::lock_guard<std::mutex> state_lock(state_mutex_);
+        data.mode = mode;
+        data.fault = fault;
+        data.position = position_value;
+        data.velocity = velocity_value;
+        data.torque = torque_value;
+        data.time = timestamp;
+        p_msg.pos = position_value;
+        p_msg.vel = velocity_value;
+        p_msg.tau = torque_value;
+
+        if(pos_limit_enable)
         {
-            ROS_ERROR("Motor %d exceed torque upper limit.", id);
-            tor_limit_flag = 1;
+            if(data.position > pos_upper)
+            {
+                ROS_ERROR("Motor %d exceed position upper limit.", id);
+                pos_limit_flag.store(1);
+            }
+            else if(data.position < pos_lower)
+            {
+                ROS_ERROR("Motor %d exceed position lower limit.", id);
+                pos_limit_flag.store(-1);
+            }
         }
-        else if(data.torque < tor_lower)
+
+        if(tor_limit_enable)
         {
-            ROS_ERROR("Motor %d exceed torque lower limit.", id);
-            tor_limit_flag = -1;
+            if(data.torque > tor_upper)
+            {
+                ROS_ERROR("Motor %d exceed torque upper limit.", id);
+                tor_limit_flag.store(1);
+            }
+            else if(data.torque < tor_lower)
+            {
+                ROS_ERROR("Motor %d exceed torque lower limit.", id);
+                tor_limit_flag.store(-1);
+            }
         }
+        publish_message = p_msg;
     }
-    
-    // std::cout << "test " << id << ": " << data.position << "  " << data.velocity << "  " << data.torque << std::endl;
-    _motor_pub.publish(p_msg);
+
+    // Never call into ROS while holding the state mutex.  Subscribers and
+    // diagnostics can synchronously query a snapshot from another thread.
+    _motor_pub.publish(publish_message);
 }
 
 
@@ -710,6 +819,7 @@ void motor::fresh_data(uint8_t mode, uint8_t fault, int16_t position, int16_t ve
  */
 void motor::set_motor_type(size_t type)
 {
+    std::lock_guard<std::mutex> state_lock(state_mutex_);
     type_ = static_cast<motor_type>(type);
     // std::cout << "type_:" << type_ << std::endl;
 }
@@ -717,6 +827,7 @@ void motor::set_motor_type(size_t type)
 
 void motor::set_motor_type(motor_type type)
 {
+    std::lock_guard<std::mutex> state_lock(state_mutex_);
     type_ = type;
 }
 
@@ -735,7 +846,7 @@ int motor::get_motor_type()
 
 motor_type motor::get_motor_enum_type()
 { 
-    return type_; 
+    return type_.load();
 }
 
 
@@ -766,9 +877,29 @@ size_t motor::return_size_motor_pos_val_tqe_rpd_s()
     return sizeof(motor_pos_val_tqe_rpd_s);
 }
 
+bool motor::is_valid() const
+{
+    return valid_.load();
+}
+
+std::string motor::error_message() const
+{
+    return error_message_;
+}
+
+motor_back_t motor::get_feedback_snapshot() const
+{
+    std::lock_guard<std::mutex> state_lock(state_mutex_);
+    return data;
+}
+
 motor_back_t* motor::get_current_motor_state()
 {
-    return &data;
+    // Preserve source compatibility for older tools without exposing the
+    // internal mutable object.  A caller receives a per-thread value copy.
+    static thread_local motor_back_t snapshot;
+    snapshot = get_feedback_snapshot();
+    return &snapshot;
 }
 
 std::string motor::get_motor_name()
@@ -777,8 +908,15 @@ std::string motor::get_motor_name()
 }
 
 
+cdc_rx_motor_version_s motor::get_version_snapshot() const
+{
+    std::lock_guard<std::mutex> state_lock(state_mutex_);
+    return version;
+}
+
 void motor::set_version(cdc_rx_motor_version_s &v)
 {
+    std::lock_guard<std::mutex> state_lock(state_mutex_);
     version.id = v.id;
     version.major = v.major;
     version.minor = v.minor;
@@ -790,17 +928,23 @@ void motor::set_version(cdc_rx_motor_version_s &v)
 
 cdc_rx_motor_version_s& motor::get_version()
 {
-    return version;
+    static thread_local cdc_rx_motor_version_s snapshot;
+    snapshot = get_version_snapshot();
+    return snapshot;
 }
 
 
 void motor::print_version()
 {
-    ROS_INFO("ID: %d, version = %d.%d.%d", version.id, version.major, version.minor, version.patch);
+    const cdc_rx_motor_version_s version_snapshot = get_version_snapshot();
+    ROS_INFO("ID: %d, version = %d.%d.%d", version_snapshot.id,
+             version_snapshot.major, version_snapshot.minor,
+             version_snapshot.patch);
 }
 
 
 void motor::set_type(motor_type t)
 {
+    std::lock_guard<std::mutex> state_lock(state_mutex_);
     type_ = t;
 }

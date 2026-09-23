@@ -1,7 +1,0 @@
-<?xml version="1.0"?>
-<!-- 只读电机当前位置, 用于调零后验证. -->
-<launch>
-  <rosparam file="$(find quadruped_deploy)/config/htdw_4438_hardware.yaml" command="load"/>
-  <node pkg="livelybot_bringup" name="motor_feedback" type="motor_feedback"
-        output="screen" required="true"/>
-</launch>

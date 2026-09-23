@@ -2,7 +2,7 @@
 <package format="2">
   <name>quadruped_deploy</name>
   <version>0.1.0</version>
-  <description>四足机器人独立部署节点（仅依赖 livelybot_serial 与 RKNN）</description>
+  <description>ROS1 RI-4438 deployment coordinator for the HIM policy and lifecycle FSM.</description>
   <maintainer email="dev@example.com">dev</maintainer>
   <license>MIT</license>
 
@@ -15,4 +15,8 @@
   <depend>sim2real_msg</depend>
   <depend>livelybot_serial</depend>
   <depend>livelybot_msg</depend>
+  <depend>quadruped_policy</depend>
+  <depend>quadruped_fsm</depend>
+
+  <test_depend>gtest</test_depend>
 </package>

@@ -9,6 +9,8 @@
 
 #include "../serial_struct.h"
 #include <stdint.h>
+#include <atomic>
+#include <mutex>
 #include <unordered_map>
 #include "ros/ros.h"
 #include "livelybot_msg/MotorState.h"
@@ -117,14 +119,18 @@ extern const std::unordered_map<std::string, motor_type> motor_type2;
 class motor
 {
 private:
-    int type, id, num, CANport_num, CANboard_num;
+    int type = 0, id = 0, num = 0, CANport_num = 0, CANboard_num = 0;
     ros::NodeHandle n;
     motor_back_t data;
     ros::Publisher _motor_pub;
     livelybot_msg::MotorState p_msg;
+    mutable std::mutex state_mutex_;
     std::string motor_name;
-    motor_type type_ = motor_type::null;
+    std::atomic<motor_type> type_{motor_type::null};
     cdc_tr_message_s *p_cdc_tx_message = NULL;
+    // Shared by all motors on one CAN port.  It protects the port command
+    // buffer while a motor fills its slot or the port serializes the frame.
+    std::mutex *p_command_mutex = nullptr;
     int id_max = 0;
     int control_type = 0;
     pos_vel_convert_type pos_vel_type = radian_2pi; 
@@ -134,14 +140,22 @@ private:
     bool tor_limit_enable = false;
     float tor_upper = 0.0f;
     float tor_lower = 0.0f;
-    cdc_rx_motor_version_s version = {0};
+    cdc_rx_motor_version_s version{};
+    std::atomic<bool> valid_{true};
+    std::string error_message_;
 
 public:
     motor_pos_val_tqe_rpd_s cmd_int16_5param;
-    int pos_limit_flag = 0;     // 0 表示正常，1 表示超出上限， -1 表示超出下限
-    int tor_limit_flag = 0;     // 0 表示正常，1 表示超出上限
-    motor(int _motor_num, int _CANport_num, int _CANboard_num, cdc_tr_message_s *_p_cdc_tx_message, int _id_max);
+    // Atomic for compatibility with legacy limit checks.  New code should
+    // use the value-copy snapshot returned by get_feedback_snapshot().
+    std::atomic<int> pos_limit_flag{0}; // 0 正常，1 上限，-1 下限
+    std::atomic<int> tor_limit_flag{0}; // 0 正常，1 上限，-1 下限
+    motor(int _motor_num, int _CANport_num, int _CANboard_num,
+          cdc_tr_message_s *_p_cdc_tx_message, int _id_max,
+          std::mutex *_p_command_mutex = nullptr);
     ~motor() {}
+    bool is_valid() const;
+    std::string error_message() const;
 
     inline int16_t pos_float2int(float in_data, uint8_t type);
     inline int16_t vel_float2int(float in_data, uint8_t type);
@@ -177,6 +191,10 @@ public:
     void send_state_cmd();
 
     void fresh_data(uint8_t mode, uint8_t fault, int16_t position, int16_t velocity, int16_t torque);
+    // Thread-safe value-copy API.  The returned object is independent of the
+    // motor lifetime and can be retained by callers across reconnects.
+    motor_back_t get_feedback_snapshot() const;
+    cdc_rx_motor_version_s get_version_snapshot() const;
 
     int get_motor_id();
     int get_motor_type();
@@ -188,8 +206,12 @@ public:
     int get_motor_belong_canboard();
     motor_pos_val_tqe_rpd_s *return_pos_val_tqe_rpd_p();
     size_t return_size_motor_pos_val_tqe_rpd_s();
+    // Legacy API: returns a thread-local copy, never the internal state
+    // address.  Prefer get_feedback_snapshot() in new code.
     motor_back_t *get_current_motor_state();
     std::string get_motor_name();
+    // Legacy API: returns a thread-local copy, never a reference to internal
+    // mutable version state.  Prefer get_version_snapshot().
     cdc_rx_motor_version_s& get_version();
     void set_version(cdc_rx_motor_version_s &v);
     void print_version();

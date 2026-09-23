@@ -8,14 +8,26 @@
  */
 #include "canboard.h" // 包含头文件
 
+#include <memory>
+#include <utility>
+
 /**
  * @brief 构造函数
  * @param _CANboard_ID CAN板ID
  * @param ser 串口指针向量
  * @details 初始化CAN板，获取CAN端口数量并创建对应数量的canport对象
  */
-canboard::canboard(int _CANboard_ID, std::vector<lively_serial *> *ser)
+canboard::canboard(int _CANboard_ID, std::vector<lively_serial *> *ser,
+                   const std::size_t serial_offset)
 {
+    CANport_num = 0;
+    if (ser == nullptr)
+    {
+        error_message_ = "serial transport vector is null";
+        ROS_ERROR("CANboard(%d): %s", _CANboard_ID, error_message_.c_str());
+        return;
+    }
+
     // 从参数服务器获取CAN端口数量
     if (n.getParam("robot/CANboard/No_" + std::to_string(_CANboard_ID) + "_CANboard/CANport_num", CANport_num))
     {
@@ -24,13 +36,96 @@ canboard::canboard(int _CANboard_ID, std::vector<lively_serial *> *ser)
     else
     {
         ROS_ERROR("Faile to get params CANport_num");
+        error_message_ = "missing CANport_num parameter";
+        return;
+    }
+    if (CANport_num <= 0)
+    {
+        error_message_ = "CANport_num must be positive";
+        ROS_ERROR("CANboard(%d): %s", _CANboard_ID, error_message_.c_str());
+        return;
     }
     
-    // 为每个CAN端口创建canport对象
-    for (size_t j = 1; j <= CANport_num; j++) // 一个串口对应一个CANport
+    // Keep ownership local until every port validates. This makes an
+    // invalid/partially constructed board exception-safe and avoids leaking
+    // earlier ports if a later allocation fails.
+    std::vector<std::unique_ptr<canport>> owned_ports;
+    owned_ports.reserve(static_cast<std::size_t>(CANport_num));
+    for (size_t j = 1; j <= static_cast<size_t>(CANport_num); j++) // 一个串口对应一个CANport
     {
-        CANport.push_back(new canport(j, _CANboard_ID, (*ser)[(_CANboard_ID - 1) * CANport_num + j - 1]));
+        const std::size_t serial_index = serial_offset + j - 1U;
+        if (serial_index >= ser->size() || (*ser)[serial_index] == nullptr ||
+            !(*ser)[serial_index]->is_ready())
+        {
+            error_message_ = "serial transport vector is too short or contains an unavailable port";
+            ROS_ERROR("CANboard(%d) CANport(%zu): %s", _CANboard_ID, j,
+                      error_message_.c_str());
+            return;
+        }
+        std::unique_ptr<canport> port(new canport(j, _CANboard_ID,
+                                                   (*ser)[serial_index]));
+        if (!port->is_valid())
+        {
+            error_message_ = port->error_message();
+            ROS_ERROR("CANboard(%d) CANport(%zu): %s", _CANboard_ID, j,
+                      error_message_.c_str());
+            return;
+        }
+        owned_ports.push_back(std::move(port));
     }
+
+    CANport.reserve(owned_ports.size());
+    for (std::unique_ptr<canport>& owned_port : owned_ports)
+    {
+        CANport.push_back(owned_port.release());
+    }
+    valid_ = true;
+}
+
+canboard::~canboard()
+{
+    for (canport *port : CANport)
+    {
+        delete port;
+    }
+    CANport.clear();
+}
+
+canboard::canboard(canboard&& other) noexcept
+    : CANport_num(other.CANport_num), n(other.n),
+      CANport(std::move(other.CANport)), valid_(other.valid_),
+      error_message_(std::move(other.error_message_))
+{
+    other.CANport.clear();
+    other.valid_ = false;
+}
+
+canboard& canboard::operator=(canboard&& other) noexcept
+{
+    if (this != &other)
+    {
+        for (canport *port : CANport)
+        {
+            delete port;
+        }
+        CANport = std::move(other.CANport);
+        CANport_num = other.CANport_num;
+        valid_ = other.valid_;
+        error_message_ = std::move(other.error_message_);
+        other.CANport.clear();
+        other.valid_ = false;
+    }
+    return *this;
+}
+
+bool canboard::is_valid() const
+{
+    return valid_;
+}
+
+std::string canboard::error_message() const
+{
+    return error_message_;
 }
 
 /**
@@ -70,24 +165,34 @@ void canboard::push_CANport(std::vector<canport*> *_CANport)
  * @brief 发送电机控制命令
  * @details 向所有CAN端口发送电机控制命令
  */
-void canboard::motor_send_2()
+bool canboard::motor_send_2()
 {
+    bool all_ok = true;
     for (canport *c : CANport)
     {
-        c->motor_send_2();
+        if (c == nullptr || !c->motor_send_2())
+        {
+            all_ok = false;
+        }
     }
+    return all_ok;
 }
 
 /**
  * @brief 设置停止
  * @details 向所有CAN端口发送停止命令
  */
-void canboard::set_stop()
+bool canboard::set_stop()
 {
+    bool all_ok = true;
     for (canport *c : CANport)
     {
-        c->set_stop();
+        if (c == nullptr || !c->set_stop())
+        {
+            all_ok = false;
+        }
     }
+    return all_ok;
 }
 
 /**

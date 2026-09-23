@@ -2,7 +2,10 @@
 #define _CANPORT_H_
 #include "ros/ros.h"
 #include "motor.h"
+#include "stop_command.h"
 #include <condition_variable>
+#include <chrono>
+#include <mutex>
 #include <thread>
 #include "../lively_serial.h"
 #include <unordered_set>
@@ -14,29 +17,41 @@
 class canport
 {
 private:
-    int motor_num;
+    int motor_num = 0;
     ros::NodeHandle n;
     std::vector<motor *> Motors;
     std::map<int, motor *> Map_Motors_p;
-    int canboard_id, canport_id;
-    lively_serial *ser;
-    cdc_tr_message_s cdc_tr_message;
+    int canboard_id = 0, canport_id = 0;
+    lively_serial *ser = nullptr;
+    cdc_tr_message_s cdc_tr_message{};
+    std::mutex command_mutex_;
     int id_max = 0;
     float port_version = 0.0f;
     fun_version fun_v = fun_v1;
     std::unordered_set<int> motors_id;
     int mode_flag = 0;
     std::vector<int> port_motor_id;
-    std::vector<cdc_rx_motor_version_s *> motor_version;
+    mutable std::mutex state_mutex_;
+    bool valid_ = false;
+    std::string error_message_;
+
+    bool motor_send_2_unlocked(
+        std::chrono::milliseconds io_lock_timeout =
+            std::chrono::milliseconds::max());
 
 public:
     canport(int _CANport_num, int _CANboard_num, lively_serial *_ser);
-    // ~canport();
+    ~canport();
+    canport(const canport&) = delete;
+    canport& operator=(const canport&) = delete;
+    bool is_valid() const;
+    std::string error_message() const;
 
     float set_motor_num();
     int set_reset_zero();
     int set_reset_zero(int id);
-    void set_stop();
+    bool set_stop(std::chrono::milliseconds io_lock_timeout =
+                      std::chrono::milliseconds::max());
     void set_motor_runzero();
     void set_reset();
     void set_reset(int id);
@@ -49,7 +64,7 @@ public:
     void set_data_reset();
     void set_time_out(int16_t t_ms);
     void puch_motor(std::vector<motor *> *_Motors);
-    void motor_send_2();
+    bool motor_send_2();
     int get_motor_num();
     int get_canboard_id();
     int get_canport_id();

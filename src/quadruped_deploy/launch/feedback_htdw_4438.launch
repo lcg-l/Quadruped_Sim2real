@@ -1,14 +1,20 @@
 <?xml version="1.0"?>
 <!-- Read-only motor version and state feedback for zero-position verification. -->
 <launch>
+  <arg name="policy_root" default="$(find quadruped_deploy)/policy"/>
+  <arg name="policy_name" default="himloco"/>
+  <arg name="devices_config_path" default="$(arg policy_root)/devices.yaml"/>
+  <arg name="hardware_config_path" default="$(arg policy_root)/htdw_4438_hardware.yaml"/>
   <arg name="print_rate_hz" default="2.0"/>
   <arg name="query_rate_hz" default="50.0"/>
   <arg name="startup_timeout_s" default="3.0"/>
   <arg name="once" default="false"/>
 
-  <rosparam file="$(find quadruped_deploy)/config/htdw_4438_hardware.yaml" command="load"/>
+  <rosparam file="$(arg devices_config_path)" command="load"/>
+  <rosparam file="$(arg hardware_config_path)" command="load"/>
   <node pkg="livelybot_bringup" name="motor_feedback" type="motor_feedback"
         output="screen" required="true">
+    <param name="policy_name" value="$(arg policy_name)"/>
     <param name="print_rate_hz" value="$(arg print_rate_hz)"/>
     <param name="query_rate_hz" value="$(arg query_rate_hz)"/>
     <param name="startup_timeout_s" value="$(arg startup_timeout_s)"/>

@@ -1,7 +1,15 @@
 #!/usr/bin/env bash
 # 启动 HTDW-4438 四足部署 (IMU + 手柄 + RKNN 策略)
-set -e
-cd "$(dirname "$0")/.."
+#
+# 设备权限处理沿用 DreamWaQ ri_4438 部署工作区的做法：直接按内核枚举的
+# /dev/ttyACM* 授权，不做设备身份校验。串口到 CANport 的映射由
+# livelybot_serial 依据 robot/Serial_Type 的扫描顺序 + CANport serial_id 决定。
+set -Eeuo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+POLICY_ROOT="${SIM2REAL_POLICY_ROOT:-$REPO_ROOT/policy}"
+POLICY_NAME="${SIM2REAL_POLICY_NAME:-himloco}"
 
 prepare_device_permissions() {
 	local devices=()
@@ -42,5 +50,30 @@ prepare_device_permissions() {
 
 prepare_device_permissions
 
-source devel/setup.bash
-roslaunch quadruped_deploy deploy_htdw_4438.launch
+if [[ ! -f "$REPO_ROOT/devel/setup.bash" ]]; then
+	echo "错误: 尚未生成 $REPO_ROOT/devel/setup.bash，请先编译工作区" >&2
+	exit 1
+fi
+
+cd "$REPO_ROOT"
+set +u
+source "$REPO_ROOT/devel/setup.bash"
+set -u
+
+# A second deployment instance can open the same CDC-ACM interfaces and IMU
+# port without an immediate open() error.  The two protocol streams then
+# corrupt each other and commonly end in SIGABRT/SIGSEGV.  Refuse a duplicate
+# launch before touching any hardware.
+if command -v rosnode >/dev/null 2>&1 &&
+   rosnode list 2>/dev/null | grep -qx '/quadruped_deploy_node'; then
+	echo "错误: /quadruped_deploy_node 已在运行；请先执行 ./scripts/stop.sh" >&2
+	exit 1
+fi
+if pgrep -f '[r]oslaunch quadruped_deploy deploy_htdw_4438.launch' >/dev/null 2>&1 ||
+   pgrep -f '[q]uadruped_deploy_node' >/dev/null 2>&1; then
+	echo "错误: 已检测到 quadruped_deploy 部署进程；请先执行 ./scripts/stop.sh" >&2
+	exit 1
+fi
+
+roslaunch quadruped_deploy deploy_htdw_4438.launch \
+	policy_root:="$POLICY_ROOT" policy_name:="$POLICY_NAME" "$@"
