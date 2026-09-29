@@ -44,10 +44,10 @@ constexpr JointArray kDefaultJointPosition = {
 // in the policy package so the deployment adapter cannot accidentally fall
 // back to one scalar scale for all twelve joints.
 constexpr Action kActionScale = {
-    0.25F, 0.5F, 0.5F,
-    0.25F, 0.5F, 0.5F,
-    0.25F, 0.5F, 0.5F,
-    0.25F, 0.5F, 0.5F,
+    0.125F, 0.5F, 0.5F,
+    0.125F, 0.5F, 0.5F,
+    0.125F, 0.5F, 0.5F,
+    0.125F, 0.5F, 0.5F,
 };
 
 constexpr char kExpectedInputName[] = "obs_history";

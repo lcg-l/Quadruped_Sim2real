@@ -5,8 +5,6 @@
 #include <array>
 #include <cmath>
 #include <exception>
-#include <chrono>
-#include <thread>
 #include <vector>
 
 namespace quadruped_deploy
@@ -144,7 +142,8 @@ bool RobotBackend::readMotorConnectionStatus(
         current.mode = snapshot.state.mode;
         current.fault = snapshot.state.fault;
 
-        current.feedback_received = std::isfinite(snapshot.state.time) &&
+        current.feedback_received = snapshot.receive_sequence != 0U &&
+                                     std::isfinite(snapshot.state.time) &&
                                      snapshot.state.time > 0.0;
         if (current.feedback_received) {
             current.feedback_age_seconds = now_seconds - snapshot.state.time;
@@ -163,7 +162,7 @@ bool RobotBackend::readMotorConnectionStatus(
     return true;
 }
 
-bool RobotBackend::requestMotorFeedback(std::string* error)
+MotorFeedbackQueryResult RobotBackend::requestMotorFeedback(std::string* error)
 {
     if (error != nullptr) {
         error->clear();
@@ -172,15 +171,33 @@ bool RobotBackend::requestMotorFeedback(std::string* error)
         if (error != nullptr) {
             *error = "robot backend is not initialized";
         }
-        return false;
+        return MotorFeedbackQueryResult::unavailable;
     }
 
     // get_motor_feedback_snapshots() is deliberately a value-only cache read.
     // Deployment must keep polling the controllers after startup as well;
     // otherwise the cached timestamp expires while the control loop continues
     // to consume the last frame.
-    robot_->send_get_motor_state_cmd();
-    return true;
+    const MotorFeedbackQueryResult result = robot_->send_get_motor_state_cmd();
+    if (error != nullptr) {
+        switch (result) {
+            case MotorFeedbackQueryResult::sent:
+                break;
+            case MotorFeedbackQueryResult::busy:
+                *error = "motor feedback query skipped: transport/topology busy";
+                break;
+            case MotorFeedbackQueryResult::unavailable:
+                *error = "motor feedback query unavailable: topology/fault state";
+                break;
+            case MotorFeedbackQueryResult::unsupported:
+                *error = "read-only motor feedback query unsupported by this protocol";
+                break;
+            case MotorFeedbackQueryResult::transport_error:
+                *error = "motor feedback query transport write failed";
+                break;
+        }
+    }
+    return result;
 }
 
 bool RobotBackend::finiteArray(const JointArray& values) noexcept
@@ -195,7 +212,8 @@ bool RobotBackend::finiteArray(const JointArray& values) noexcept
 
 bool RobotBackend::readJointState(JointArray& position,
                                   JointArray& velocity,
-                                  std::string* error)
+                                  std::string* error,
+                                  JointFeedbackInfo* feedback_info)
 {
     if (error != nullptr) {
         error->clear();
@@ -207,13 +225,22 @@ bool RobotBackend::readJointState(JointArray& position,
         return false;
     }
 
+    const std::uint64_t generation = robot_->topology_generation();
     MotorSnapshotArray snapshots{};
     if (!readMotorSnapshots(*robot_, snapshots, error)) {
+        return false;
+    }
+    if (generation != robot_->topology_generation()) {
+        if (error != nullptr) {
+            *error = "motor topology changed while reading joint state";
+        }
         return false;
     }
 
     JointArray candidate_position{};
     JointArray candidate_velocity{};
+    JointFeedbackInfo candidate_info{};
+    candidate_info.topology_generation = generation;
     const double joint_limit_margin =
         config_.feedback_joint_limit_margin;
     for (std::size_t i = 0U; i < kMotorCount; ++i) {
@@ -230,6 +257,10 @@ bool RobotBackend::readJointState(JointArray& position,
             return false;
         }
         const motor_back_t& feedback = snapshots[i].state;
+        candidate_info.received_ros_seconds[i] = feedback.time;
+        candidate_info.received_monotonic_seconds[i] =
+            snapshots[i].received_monotonic_seconds;
+        candidate_info.receive_sequence[i] = snapshots[i].receive_sequence;
         if (!std::isfinite(static_cast<double>(feedback.position)) ||
             !std::isfinite(static_cast<double>(feedback.velocity)) ||
             !std::isfinite(static_cast<double>(feedback.torque))) {
@@ -258,6 +289,9 @@ bool RobotBackend::readJointState(JointArray& position,
 
     position = candidate_position;
     velocity = candidate_velocity;
+    if (feedback_info != nullptr) {
+        *feedback_info = candidate_info;
+    }
     return true;
 }
 
@@ -292,6 +326,7 @@ bool RobotBackend::sendTargets(const JointArray& target,
         return false;
     }
 
+    std::array<livelybot_serial::motor_pd_command, kMotorCount> commands{};
     for (std::size_t i = 0U; i < kMotorCount; ++i) {
         if (kp[i] < 0.0 || kd[i] < 0.0 || kp[i] > config_.max_kp ||
             kd[i] > config_.max_kd) {
@@ -330,14 +365,11 @@ bool RobotBackend::sendTargets(const JointArray& target,
         }
         // Match the reference project's sendUrdfTargets(): a target that is
         // within the compatibility margin is clamped to the real URDF limit
-        // before converting to the motor frame. This prevents a first
+        // before computing joint torque. This prevents a first
         // interpolation sample just outside the limit from faulting the
         // whole stand transition.
         const double limited_target = std::clamp(
             target[i], config_.joint_lower[i], config_.joint_upper[i]);
-        const double motor_target =
-            (limited_target - config_.motor_zero_angles[i]) *
-            static_cast<double>(config_.direction[i]);
         const motor_back_t& feedback = snapshots[i].state;
         const double urdf_position =
             static_cast<double>(feedback.position) * config_.direction[i] +
@@ -352,51 +384,39 @@ bool RobotBackend::sendTargets(const JointArray& target,
             }
             return false;
         }
-        double motor_velocity = 0.0;
+        double joint_velocity = 0.0;
         if (std::isfinite(static_cast<double>(feedback.velocity))) {
-            motor_velocity = static_cast<double>(feedback.velocity) *
+            joint_velocity = static_cast<double>(feedback.velocity) *
                              static_cast<double>(config_.direction[i]);
         }
 
-        double torque_feedforward = -config_.joint_damping[i] * motor_velocity;
+        double torque_feedforward = -config_.joint_damping[i] * joint_velocity;
         constexpr double kFrictionDeadband = 0.1;
-        if (std::abs(motor_velocity) > kFrictionDeadband) {
+        if (std::abs(joint_velocity) > kFrictionDeadband) {
             torque_feedforward -= config_.joint_frictionloss[i] *
-                                  std::copysign(1.0, motor_velocity);
+                                  std::copysign(1.0, joint_velocity);
         }
         if (kp[i] == 0.0 && kd[i] == 0.0) {
             torque_feedforward = 0.0;
         }
 
-        if (!robot_->set_motor_pd_command(
-                i, static_cast<float>(motor_target), 0.0F,
-                static_cast<float>(torque_feedforward), static_cast<float>(kp[i]),
-                static_cast<float>(kd[i]))) {
-            if (error != nullptr) {
-                *error = "failed to stage motor command at index " +
-                         std::to_string(i);
-            }
-            return false;
-        }
+        // Compute PD on the host and clip the complete joint torque before
+        // converting its sign to the motor frame. Board-side gains are zero,
+        // so the 0xB0 frame executes only this torque, without adding another PD.
+        constexpr double kTorqueLimitNm = 10.0;
+        const double commanded_torque = std::clamp(
+            kp[i] * (limited_target - urdf_position) - kd[i] * joint_velocity +
+                torque_feedforward,
+            -kTorqueLimitNm, kTorqueLimitNm);
+        commands[i] = {0.0F, 0.0F,
+                       static_cast<float>(commanded_torque * config_.direction[i]),
+                       0.0F, 0.0F};
     }
 
-    // set_motor_pd_command() only stages each per-motor command in the SDK.
-    // motor_send_2() is the existing transport boundary that serializes and
-    // transmits the staged commands to every CAN port.
-    if (topology_generation != robot_->topology_generation()) {
-        if (error != nullptr) {
-            *error = "motor topology changed before command send";
-        }
-        return false;
-    }
-    bool sent = false;
-    for (int attempt = 0; attempt < 10 && !sent; ++attempt) {
-        sent = robot_->motor_send_2();
-        if (!sent) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        }
-    }
-    if (!sent) {
+    // The SDK validates the generation and holds one transaction lock across
+    // staging AND sending. Never retry a potentially partial transport write.
+    if (!robot_->send_motor_pd_commands(commands.data(), commands.size(),
+                                        topology_generation)) {
         if (error != nullptr) {
             *error = "motor command transport send failed";
         }

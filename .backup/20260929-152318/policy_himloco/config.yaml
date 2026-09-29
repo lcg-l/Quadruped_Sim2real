@@ -1,0 +1,64 @@
+policy_name: himloco
+contract_version: 1
+
+input_name: obs_history
+output_name: actions
+input_shape: [1, 282]
+output_shape: [1, 12]
+
+single_observation_size: 47
+history_length: 6
+action_size: 12
+history_order: frame_major_current_first
+observation_terms:
+  - base_ang_vel
+  - projected_gravity
+  - command
+  - phase
+  - joint_pos_rel
+  - joint_vel
+  - last_action
+
+joint_order:
+  - FL_hip_joint
+  - FL_thigh_joint
+  - FL_calf_joint
+  - FR_hip_joint
+  - FR_thigh_joint
+  - FR_calf_joint
+  - RL_hip_joint
+  - RL_thigh_joint
+  - RL_calf_joint
+  - RR_hip_joint
+  - RR_thigh_joint
+  - RR_calf_joint
+
+default_joint_position:
+  - 0.0
+  - 0.9
+  - -1.8
+  - 0.0
+  - 0.9
+  - -1.8
+  - 0.0
+  - 0.9
+  - -1.8
+  - 0.0
+  - 0.9
+  - -1.8
+action_scale:
+  - 0.125
+  - 0.5
+  - 0.5
+  - 0.125
+  - 0.5
+  - 0.5
+  - 0.125
+  - 0.5
+  - 0.5
+  - 0.125
+  - 0.5
+  - 0.5
+
+phase_period_seconds: 0.6
+moving_command_threshold: 0.1

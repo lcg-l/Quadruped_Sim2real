@@ -16,6 +16,11 @@
   <arg name="policy_model_path" default="$(arg policy_root)/$(arg policy_name)/policy.rknn"/>
   <arg name="policy_metadata_path" default="$(arg policy_root)/$(arg policy_name)/metadata.yaml"/>
 
+  <!-- Observation logging. On by default so every run leaves a record. -->
+  <arg name="obs_logging_enabled" default="true"/>
+  <arg name="obs_logging_save_path" default="$(env HOME)/sim2real_logs"/>
+  <arg name="obs_logging_max_storage_gb" default="0.5"/>
+
   <!-- Global robot parameters consumed by livelybot_serial. -->
   <rosparam file="$(arg devices_config_path)" command="load"/>
   <rosparam file="$(arg hardware_config_path)" command="load"/>
@@ -45,5 +50,9 @@
     <param name="policy_config_path" value="$(arg policy_config_path)"/>
     <param name="policy_model_path" value="$(arg policy_model_path)"/>
     <param name="policy_metadata_path" value="$(arg policy_metadata_path)"/>
+
+    <param name="obs_logging/enabled" value="$(arg obs_logging_enabled)"/>
+    <param name="obs_logging/save_path" value="$(arg obs_logging_save_path)"/>
+    <param name="obs_logging/max_storage_gb" value="$(arg obs_logging_max_storage_gb)"/>
   </node>
 </launch>

@@ -17,7 +17,7 @@ Sim2real_master/
 │       ├── config.yaml              # HIM 张量、历史、关节与动作契约
 │       ├── metadata.yaml            # 转换产物信息和哈希
 │       ├── policy.onnx              # 当前训练导出的模型
-│       ├── policy_compatible.onnx   # ReduceL2 兼容图（不改权重）
+│       ├── policy_compatible.onnx   # 兼容图：展开 ReduceL2、化简观测裁剪（不改权重）
 │       └── policy.rknn              # RK3588 运行模型
 ├── scripts/
 │   ├── build_noetic.sh              # Noetic 原生或容器构建

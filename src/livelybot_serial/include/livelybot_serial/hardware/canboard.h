@@ -41,8 +41,8 @@ public:
     bool set_stop();  // 设置停止
     void set_reset();  // 设置重置
     float set_port_motor_num();  // 设置端口电机数量
-    void send_get_motor_state_cmd();  // 发送获取电机状态命令
-    void send_get_motor_state_cmd2();  // 发送获取电机状态命令2
+    bool send_get_motor_state_cmd();  // 发送获取电机状态命令
+    bool send_get_motor_state_cmd2();  // 发送获取电机状态命令2
     void send_get_motor_version_cmd();  // 发送获取电机版本命令
     void set_fun_v(fun_version v);  // 设置功能版本
     void set_data_reset();  // 设置数据重置

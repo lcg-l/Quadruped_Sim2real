@@ -327,6 +327,11 @@ namespace livelybot_serial
         {
             return false;
         }
+        return motor_send_2_unlocked();
+    }
+
+    bool robot::motor_send_2_unlocked()
+    {
         if (!topology_ready_.load() || fault_latched_.load())
         {
             return false;
@@ -348,6 +353,10 @@ namespace livelybot_serial
         {
             for (canboard &cb : CANboards)
             {
+                if (!topology_ready_.load() || fault_latched_.load())
+                {
+                    return false;
+                }
                 if (!cb.motor_send_2())
                 {
                     all_ok = false;
@@ -414,7 +423,8 @@ namespace livelybot_serial
         snapshot.canboard = target->get_motor_belong_canboard();
         snapshot.canport = target->get_motor_belong_canport();
         snapshot.name = target->get_motor_name();
-        snapshot.state = target->get_feedback_snapshot();
+        snapshot.state = target->get_feedback_snapshot(
+            &snapshot.receive_sequence, &snapshot.received_monotonic_seconds);
         snapshot.version = target->get_version_snapshot();
         snapshot.position_limit = target->pos_limit_flag.load();
         snapshot.torque_limit = target->tor_limit_flag.load();
@@ -451,7 +461,8 @@ namespace livelybot_serial
             snapshot.canboard = target->get_motor_belong_canboard();
             snapshot.canport = target->get_motor_belong_canport();
             snapshot.name = target->get_motor_name();
-            snapshot.state = target->get_feedback_snapshot();
+            snapshot.state = target->get_feedback_snapshot(
+                &snapshot.receive_sequence, &snapshot.received_monotonic_seconds);
             snapshot.version = target->get_version_snapshot();
             snapshot.position_limit = target->pos_limit_flag.load();
             snapshot.torque_limit = target->tor_limit_flag.load();
@@ -467,11 +478,8 @@ namespace livelybot_serial
                                      const float kp,
                                      const float kd)
     {
-        // Staging is part of one PVT transaction.  A single failed try_lock
-        // here used to abort a stand transition whenever the 50 Hz feedback
-        // poll briefly held the transport mutex.  Wait for the bounded
-        // critical section instead; the actual send remains a separate
-        // transport boundary below.
+        // Legacy staging API. Multi-motor control should use the batch API
+        // so no SDK command can interleave between staging and transmission.
         std::unique_lock<std::mutex> tx_lock(tx_mutex_);
         std::shared_lock<std::shared_mutex> topology_lock(topology_mutex_);
         if (!topology_ready_.load() || fault_latched_.load() || control_type != 12 ||
@@ -494,6 +502,50 @@ namespace livelybot_serial
         return true;
     }
 
+
+    bool robot::send_motor_pd_commands(
+        const motor_pd_command* commands, const std::size_t count,
+        const std::uint64_t expected_topology_generation)
+    {
+        // Use the same lock order as stop/query/reconnect. Do not call the
+        // public setters or motor_send_2(): they acquire tx_mutex_ again.
+        std::unique_lock<std::mutex> tx_lock(tx_mutex_);
+        std::shared_lock<std::shared_mutex> topology_lock(topology_mutex_);
+        if (commands == nullptr || count == 0U || count != Motors.size() ||
+            control_type != 12 || !topology_ready_.load() || fault_latched_.load() ||
+            expected_topology_generation != topology_generation_.load() ||
+            motor_position_limit_flag.load() || motor_torque_limit_flag.load())
+        {
+            return false;
+        }
+
+        // Reject the complete batch before touching any port's command slots.
+        for (std::size_t i = 0U; i < count; ++i)
+        {
+            const motor_pd_command& command = commands[i];
+            if (Motors[i] == nullptr || !std::isfinite(command.position) ||
+                !std::isfinite(command.velocity) || !std::isfinite(command.torque) ||
+                !std::isfinite(command.kp) || !std::isfinite(command.kd) ||
+                command.kp < 0.0F || command.kd < 0.0F)
+            {
+                return false;
+            }
+        }
+        for (std::size_t i = 0U; i < count; ++i)
+        {
+            const motor_pd_command& command = commands[i];
+            Motors[i]->fresh_cmd_int16(command.position, command.velocity,
+                                      command.torque, command.kp, 0.0F,
+                                      command.kd, 0.0F, 0.0F, 0.0F);
+        }
+        if (expected_topology_generation != topology_generation_.load())
+        {
+            return false;
+        }
+        // Actual port writes are sequential; false may mean a partial send.
+        // The caller must follow its existing fault/stop path on failure.
+        return motor_send_2_unlocked();
+    }
 
     int robot::serial_pid_vid(const char *name, int *pid, int *vid)
     {
@@ -1127,51 +1179,51 @@ namespace livelybot_serial
     }
     
     
-    void robot::send_get_motor_state_cmd()
+    motor_query_result robot::send_get_motor_state_cmd()
     {
         std::unique_lock<std::mutex> tx_lock(tx_mutex_, std::try_to_lock);
         if (!tx_lock.owns_lock())
         {
-            return;
+            return motor_query_result::busy;
         }
         std::shared_lock<std::shared_mutex> topology_lock(topology_mutex_,
                                                             std::try_to_lock);
         if (!topology_lock.owns_lock())
         {
-            return;
+            return motor_query_result::busy;
         }
         if (!topology_ready_.load() || fault_latched_.load())
         {
-            return;
+            return motor_query_result::unavailable;
         }
+        bool all_ok = !CANboards.empty();
         if (fun_v >= fun_v4)
         {
             for (canboard &cb : CANboards)
             {
-                cb.send_get_motor_state_cmd2();
+                if (!cb.send_get_motor_state_cmd2())
+                {
+                    all_ok = false;
+                }
             }
         }
         else if (fun_v >= fun_v2 || control_type == 0)
         {
             for (canboard &cb : CANboards)
             {
-                cb.send_get_motor_state_cmd();
+                if (!cb.send_get_motor_state_cmd())
+                {
+                    all_ok = false;
+                }
             }
         }
         else
         {
-            for (motor *m : Motors)
-            {
-                if (m != nullptr)
-                {
-                    m->velocity(0.0f);
-                }
-            }
-            for (canboard &cb : CANboards)
-            {
-                cb.motor_send_2();
-            }
+            // A feedback query must never fall back to a zero-velocity
+            // control command while position PD is running.
+            return motor_query_result::unsupported;
         }
+        return all_ok ? motor_query_result::sent : motor_query_result::transport_error;
     }
 
 

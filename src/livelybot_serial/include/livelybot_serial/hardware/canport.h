@@ -38,6 +38,7 @@ private:
     bool motor_send_2_unlocked(
         std::chrono::milliseconds io_lock_timeout =
             std::chrono::milliseconds::max());
+    bool send_motor_state_query(uint8_t mode);
 
 public:
     canport(int _CANport_num, int _CANboard_num, lively_serial *_ser);
@@ -57,8 +58,8 @@ public:
     void set_reset(int id);
     void set_conf_write();
     int set_conf_write(int id);
-    void send_get_motor_state_cmd();
-    void send_get_motor_state_cmd2();
+    bool send_get_motor_state_cmd();
+    bool send_get_motor_state_cmd2();
     void send_get_motor_version_cmd();
     void set_fun_v(fun_version v);
     void set_data_reset();

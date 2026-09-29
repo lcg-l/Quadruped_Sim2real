@@ -15,6 +15,15 @@ namespace quadruped_deploy
 
 constexpr std::size_t kMotorCount = 12U;
 using JointArray = std::array<double, kMotorCount>;
+using MotorFeedbackQueryResult = livelybot_serial::motor_query_result;
+
+struct JointFeedbackInfo
+{
+    JointArray received_ros_seconds{};
+    JointArray received_monotonic_seconds{};
+    std::array<std::uint64_t, kMotorCount> receive_sequence{};
+    std::uint64_t topology_generation{0U};
+};
 
 // A value-only startup diagnostic for one configured motor.  "connected"
 // means that a state response was received recently; it does not imply that
@@ -79,11 +88,13 @@ public:
     // Poll the motor controllers for a fresh state frame.  The SDK stores
     // feedback in a cache; reading that cache alone does not cause another
     // frame to be requested.
-    bool requestMotorFeedback(std::string* error = nullptr);
+    // "sent" only confirms transport writes, not receipt of new feedback.
+    MotorFeedbackQueryResult requestMotorFeedback(std::string* error = nullptr);
 
     bool readJointState(JointArray& position,
                         JointArray& velocity,
-                        std::string* error = nullptr);
+                        std::string* error = nullptr,
+                        JointFeedbackInfo* feedback_info = nullptr);
 
     bool sendTargets(const JointArray& target,
                      const JointArray& kp,

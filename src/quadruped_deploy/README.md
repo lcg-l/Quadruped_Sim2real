@@ -43,6 +43,20 @@ Start 和 RB 是保持型命令，LB 在释放或任一扳机释放后重新锁�
 `/cmd_vel` 是 ROS 命令发布器的兼容回退；默认优先使用 `/joy_msg` 的直接摇杆值。
 命令超过 `command/timeout_sec` 后自动归零。
 
+## 观测日志
+
+节点在每次运行中默认把策略每一步实际使用的数据落盘，用于事后与仿真对比和复现限幅、
+推理异常。日志不依赖话题或 `rosbag`，默认写到
+`$HOME/sim2real_logs/obs/<策略名>-<时间戳>.obslog`，每条记录包含 282 维
+`policy_input`（与送进网络的张量逐元素一致）、网络原始动作、限幅后动作、下发关节目标，
+以及 `policy_time`、`inference_ms`、`generation` 和 `fsm_state`；文件头写入策略名与
+`policy.rknn` 的 SHA256，使日志可以自证与哪份工件同源。
+
+`ObsRecorder` 的热路径只做定长拷贝进环形缓冲，写入由独立线程批量完成且不在控制回路
+`fsync`；队列满时丢弃并计数，不阻塞 50 Hz 策略循环。实际代价可从 `[Timing]` 的
+`obslog_*` 字段确认。读取方式、容量上限和关闭方法见
+[运行时诊断指南第 8 节](../../docs/runtime_diagnostics.md)。
+
 ## 构建与验证
 
 目标环境是 Ubuntu 20.04 + ROS1 Noetic。Ubuntu 22.04 开发机应使用仓库的 Noetic
@@ -63,6 +77,9 @@ catkin、RKNN、串口/CAN 和电机起停仍需在 Ubuntu 20.04 实机执行，
 当前串口拓扑使用参考项目的 `robot/Serial_Type: /dev/ttyACM` 发现方式，并按硬件配置中
 每个 CAN port 的 `serial_id` 映射；没有 `Serial_Type` 时才使用显式稳定串口绑定。手柄仍需替换为
 实机 `/dev/input/by-id` 路径。执行器和 RL gate 默认全部为 `false`。此外，当前 ONNX SHA256 为
-`ae99fd34201646e3034901be9a682509c02f98160cd98451b7aa69024bfec795`，与 metadata
-声明的源 ONNX 哈希、兼容 ONNX、RKNN 和 metadata 已在转换批次内绑定；目标板 Runtime 的加载和已知向量推理仍需实机验证，
-因此当前节点不能把 HIM bundle 视为已完成板端验收。
+`312b9d0c7c82dc76af2497e59c5d12ce29b55238be3260024b6d98190f8abe2d`，与 metadata
+声明的源 ONNX 哈希、兼容 ONNX、RKNN 和 metadata 已在转换批次内绑定。源 ONNX 中的 opset-18 `ReduceL2`
+不受板端 RKNN Runtime 1.6.0 支持，转换批次已把它改写为 `Mul -> ReduceSum -> Sqrt`
+（`policy_compatible.onnx`）。板端 Runtime 的加载和已知向量推理已由
+`tools/model_convert/board_runtime_check.py` 在 RK3588 上用捆绑的 `librknnrt.so` 1.6.0 验证通过
+（4/4 golden 向量，最大绝对偏差 0.0088，容差 0.02）；`quadruped_deploy` 节点自身的实机起停验收仍需执行。

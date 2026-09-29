@@ -1097,6 +1097,7 @@ bool RknnPolicyRunner::loadImpl(const std::string& model_path,
     ready_ = false;
     contract_ = ModelTensorContract{};
     last_error_.clear();
+    model_sha256_.clear();
     if (backend_) {
         backend_->unload();
     }
@@ -1142,6 +1143,17 @@ bool RknnPolicyRunner::loadImpl(const std::string& model_path,
             setError(error, last_error_);
             return false;
         }
+    }
+
+    // Computed unconditionally, not only when metadata pins the hash, so the
+    // loaded policy identity is always available to runtime diagnostics.
+    std::string hash_error;
+    if (!fileSha256(model_path, model_sha256_, hash_error)) {
+        last_error_ = hash_error.empty() ? "policy hash failed" : hash_error;
+        model_sha256_.clear();
+        backend_->unload();
+        setError(error, last_error_);
+        return false;
     }
 
     ready_ = true;

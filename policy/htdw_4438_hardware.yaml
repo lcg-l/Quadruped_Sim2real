@@ -229,8 +229,10 @@ joint_upper: [ 1.50,  3.49, -0.84,
 
 joint_damping: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
                 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
-joint_frictionloss: [0.02, 0.02, 0.02, 0.02, 0.02, 0.02,
-                     0.02, 0.02, 0.02, 0.02, 0.02, 0.02]
+# Disable extra friction feedforward for the position-PD deployment baseline.
+# These coefficients are separate from the motor PD kd gains above.
+joint_frictionloss: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                     0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 
 pd_hz: 1000.0
 rl_hz: 50.0

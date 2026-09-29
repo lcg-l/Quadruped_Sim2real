@@ -76,6 +76,11 @@ public:
     const ModelTensorContract& contract() const noexcept { return contract_; }
     const std::string& lastError() const noexcept { return last_error_; }
 
+    // SHA256 of the loaded artifact, computed on every successful load so
+    // downstream diagnostics can bind their records to the exact policy file.
+    // Empty until load() succeeds.
+    const std::string& modelSha256() const noexcept { return model_sha256_; }
+
     static bool validateContract(const ModelTensorContract& contract,
                                  std::string* error = nullptr);
     static bool validateContract(const ModelTensorContract& contract,
@@ -92,6 +97,7 @@ private:
     ModelTensorContract contract_{};
     bool ready_{false};
     std::string last_error_;
+    std::string model_sha256_;
 };
 
 // Exposed for tests and for downstream integrations that need to report the

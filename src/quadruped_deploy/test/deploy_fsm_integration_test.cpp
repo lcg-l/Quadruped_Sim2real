@@ -220,7 +220,7 @@ TEST(DeployFsmIntegrationTest, PolicyHistoryAndActionScaleRemainContractCompatib
     quadruped_policy::Action action{};
     action.fill(1.0F);
     const auto target = quadruped_policy::actionToJointPosition(action);
-    EXPECT_FLOAT_EQ(target[0], 0.25F);
+    EXPECT_FLOAT_EQ(target[0], 0.125F);
     EXPECT_FLOAT_EQ(target[1], 1.4F);
     EXPECT_FLOAT_EQ(target[2], -1.3F);
 }

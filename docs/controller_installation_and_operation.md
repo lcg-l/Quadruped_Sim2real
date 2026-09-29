@@ -399,9 +399,10 @@ obs_history
 | 输出 dtype/shape | `float32 [1,12]` |
 
 仓库中的 `policy/himloco/policy.onnx` 保持原始导出不变。转换器会生成
-`policy_compatible.onnx`，只把 `ReduceL2` 展开为
-`Mul -> ReduceSum -> Sqrt`，再用 Toolkit2 1.6.0 生成 `policy.rknn`；
-`metadata.yaml` 同时记录兼容图和 RKNN 的 SHA256。
+`policy_compatible.onnx`，做两处等价重写——把 `ReduceL2` 展开为
+`Mul -> ReduceSum -> Sqrt`，并把观测裁剪 `Min(Max(x, lo), hi)` 化简为
+`x - Max(x - hi, 0)`——再用 Toolkit2 2.3.2 生成 `policy.rknn`；
+`metadata.yaml` 同时记录兼容图、RKNN 的 SHA256 和 `rknn_compatibility_transform`。
 
 ### 7.2 先验证 ONNX
 

@@ -227,24 +227,34 @@ float canboard::set_port_motor_num()
  * @brief 发送获取电机状态命令
  * @details 向所有CAN端口发送获取电机状态的命令
  */
-void canboard::send_get_motor_state_cmd()
+bool canboard::send_get_motor_state_cmd()
 {
+    bool all_ok = !CANport.empty();
     for (canport *c : CANport)
     {
-        c->send_get_motor_state_cmd();
+        if (c == nullptr || !c->send_get_motor_state_cmd())
+        {
+            all_ok = false;
+        }
     }
+    return all_ok;
 }
 
 /**
  * @brief 发送获取电机状态命令2
  * @details 向所有CAN端口发送获取电机状态的命令（类型2）
  */
-void canboard::send_get_motor_state_cmd2()
+bool canboard::send_get_motor_state_cmd2()
 {
+    bool all_ok = !CANport.empty();
     for (canport *c : CANport)
     {
-        c->send_get_motor_state_cmd2();
+        if (c == nullptr || !c->send_get_motor_state_cmd2())
+        {
+            all_ok = false;
+        }
     }
+    return all_ok;
 }
 
 /**

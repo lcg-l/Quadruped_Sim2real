@@ -40,6 +40,64 @@ TEST(MotorSnapshot, ReturnsAValueCopyWithAllFeedbackFields)
     EXPECT_GT(snapshot.time, 0.0);
 }
 
+TEST(MotorSnapshot, ReceiveSequenceAdvancesOnPacketsNotCacheReads)
+{
+    initializeRosForTest();
+    motor target(1, 1, 1, nullptr, 1);
+    target.set_motor_type(mGeneral);
+    std::uint64_t sequence = 99U;
+    double received = -1.0;
+    target.get_feedback_snapshot(&sequence, &received);
+    EXPECT_EQ(0U, sequence);
+    EXPECT_DOUBLE_EQ(0.0, received);
+
+    target.fresh_data(0x91U, 0U, 1000, 0, 0);
+    const motor_back_t first = target.get_feedback_snapshot(&sequence, &received);
+    ASSERT_EQ(1U, sequence);
+    ASSERT_GT(received, 0.0);
+    const double first_received = received;
+    target.get_feedback_snapshot(&sequence, &received);
+    EXPECT_EQ(1U, sequence);
+    EXPECT_DOUBLE_EQ(first_received, received);
+
+    // Identical q/dq is still a new response while the robot is standing.
+    target.fresh_data(0x91U, 0U, 1000, 0, 0);
+    const motor_back_t second = target.get_feedback_snapshot(&sequence, &received);
+    EXPECT_EQ(2U, sequence);
+    EXPECT_GE(received, first_received);
+    EXPECT_FLOAT_EQ(first.position, second.position);
+    EXPECT_FLOAT_EQ(first.velocity, second.velocity);
+}
+
+TEST(MotorSnapshot, SequenceAndStateAreCopiedUnderTheSameLock)
+{
+    initializeRosForTest();
+    motor target(1, 1, 1, nullptr, 1);
+    target.set_motor_type(mGeneral);
+    std::atomic<bool> running{true};
+    std::atomic<unsigned int> invalid{0U};
+    std::thread reader([&]() {
+        while (running.load())
+        {
+            std::uint64_t sequence = 0U;
+            double received = 0.0;
+            const motor_back_t state = target.get_feedback_snapshot(&sequence, &received);
+            if (sequence > 0U &&
+                (state.mode != static_cast<uint8_t>(sequence % 4U) || received <= 0.0))
+            {
+                invalid.fetch_add(1U);
+            }
+        }
+    });
+    for (std::uint64_t sequence = 1U; sequence <= 2000U; ++sequence)
+    {
+        target.fresh_data(static_cast<uint8_t>(sequence % 4U), 0U, 0, 0, 0);
+    }
+    running.store(false);
+    reader.join();
+    EXPECT_EQ(0U, invalid.load());
+}
+
 TEST(MotorSnapshot, ConcurrentUpdatesNeverExposePartiallyWrittenState)
 {
     initializeRosForTest();

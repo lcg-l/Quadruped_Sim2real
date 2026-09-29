@@ -22,6 +22,8 @@
 
 #include "quadruped_deploy/robot_backend.h"
 #include "quadruped_deploy/command_limiter.h"
+#include "quadruped_deploy/obs_recorder.h"
+#include "quadruped_deploy/observation_synchronizer.h"
 #include "quadruped_deploy/safety_monitor.h"
 
 #include <algorithm>
@@ -31,6 +33,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <iomanip>
 #include <limits>
 #include <memory>
@@ -46,6 +49,14 @@ namespace
 {
 
 using JointArray = std::array<double, kMotorCount>;
+static_assert(ObservationSynchronizer::kJointCount == kMotorCount,
+              "observation synchronization must cover every motor");
+static_assert(kObsInputSize == quadruped_policy::kPolicyInputSize,
+              "observation log input width must match the actor input contract");
+static_assert(kObsActionSize == quadruped_policy::kActionSize,
+              "observation log action width must match the action contract");
+static_assert(kObsJointCount == kCommandJointCount,
+              "observation log joint width must match the command contract");
 
 template <typename T, std::size_t N>
 bool readArrayParam(const ros::NodeHandle& nh,
@@ -88,6 +99,34 @@ double finiteOrZero(const double value) noexcept
 {
     return std::isfinite(value) ? value : 0.0;
 }
+
+double monotonicSeconds() noexcept
+{
+    return std::chrono::duration<double>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+struct PolicyFeedbackTiming
+{
+    JointFeedbackInfo previous_feedback{};
+    std::uint64_t generation{0U};
+    double window_started{0.0};
+    double previous_policy_started{0.0};
+    double max_feedback_age{0.0};
+    double max_feedback_span{0.0};
+    double max_imu_age{0.0};
+    double max_policy_period{0.0};
+    double max_inference_time{0.0};
+    double max_sync_age{0.0};
+    double max_sync_source_age{0.0};
+    double max_sync_bracket{0.0};
+    std::size_t oldest_joint{0U};
+    std::uint64_t frames{0U};
+    std::uint64_t repeated{0U};
+    std::uint64_t compared{0U};
+    std::uint64_t missing{0U};
+    bool have_previous{false};
+};
 
 double clampFinite(const double value,
                    const double lower,
@@ -142,6 +181,12 @@ struct DeployConfig
     bool watchdog_verified{false};
     bool rl_control_gains_verified{false};
     bool board_runtime_verified{false};
+
+    // Observation logging.  Enabled by default so every run leaves a record;
+    // the writer never blocks the policy loop (see ObsRecorder).
+    bool obs_logging_enabled{true};
+    std::string obs_logging_save_path;
+    double obs_logging_max_storage_gb{0.5};
 
     double max_kp{35.0};
     double max_kd{3.0};
@@ -291,6 +336,23 @@ struct DeployConfig
             policy_model_path.empty() || policy_metadata_path.empty()) {
             ROS_ERROR("[Config] policy_name, policy_config_path, "
                       "policy_model_path and policy_metadata_path are required");
+            return false;
+        }
+
+        // Observation logs default to the shared Sim2Real log root so a run
+        // always leaves an artifact without any launch change.
+        const char* home = std::getenv("HOME");
+        const std::string default_log_root =
+            (home != nullptr && home[0] != '\0')
+                ? std::string(home) + "/sim2real_logs"
+                : std::string("/tmp/sim2real_logs");
+        nh.param("obs_logging/save_path", obs_logging_save_path,
+                 default_log_root);
+        nh.param("obs_logging/enabled", obs_logging_enabled, true);
+        nh.param("obs_logging/max_storage_gb", obs_logging_max_storage_gb, 0.5);
+        if (obs_logging_enabled &&
+            (!(obs_logging_max_storage_gb >= 0.0))) {
+            ROS_ERROR("[Config] obs_logging/max_storage_gb must not be negative");
             return false;
         }
 
@@ -564,11 +626,20 @@ public:
                      "usable outside RL", policy_error.c_str());
         }
 
+        // Without a loaded policy there are no observations to record, so an
+        // empty file would only add noise to the log directory.
+        if (policy_ready_.load()) {
+            startObsLogging();
+        } else {
+            ROS_WARN("[ObsLog] no policy loaded; observation log not started");
+        }
+
         JointArray initial_position{};
         JointArray initial_velocity{};
+        JointFeedbackInfo initial_feedback{};
         if (backend_->readJointState(initial_position, initial_velocity,
-                                     &backend_error)) {
-            setJointState(initial_position, initial_velocity);
+                                     &backend_error, &initial_feedback)) {
+            setJointState(initial_position, initial_velocity, initial_feedback);
             hold_target_ = initial_position;
         } else {
             // The robot constructor starts feedback acquisition asynchronously;
@@ -627,6 +698,18 @@ public:
             if (log_thread_.joinable()) {
                 log_thread_.join();
             }
+        }
+        // The policy thread has stopped, so no further records can arrive.
+        // Finalize the observation log before the hardware shutdown sequence.
+        if (obs_recorder_.started()) {
+            obs_recorder_.stop();
+            const ObsRecorder::Stats stats = obs_recorder_.stats();
+            ROS_INFO("[ObsLog] recorded %llu observations (%llu dropped, "
+                     "%llu write errors) to %s",
+                     static_cast<unsigned long long>(stats.written),
+                     static_cast<unsigned long long>(stats.dropped),
+                     static_cast<unsigned long long>(stats.write_failures),
+                     obs_recorder_.path().c_str());
         }
         if (backend_ != nullptr && !stopHardwareNow()) {
             ROS_ERROR("[Deploy] final stop_and_flush failed");
@@ -845,14 +928,15 @@ private:
         if (output.capture_current_pose) {
             JointArray position{};
             JointArray velocity{};
+            JointFeedbackInfo feedback_info{};
             std::string error;
             if (backend_ == nullptr ||
-                !backend_->readJointState(position, velocity, &error)) {
+                !backend_->readJointState(position, velocity, &error, &feedback_info)) {
                 ROS_ERROR("[FSM] cannot capture enable pose: %s", error.c_str());
                 forceHardwareFault();
                 return;
             }
-            setJointState(position, velocity);
+            setJointState(position, velocity, feedback_info);
             {
                 std::lock_guard<std::mutex> lock(target_mutex_);
                 hold_target_ = position;
@@ -1050,7 +1134,10 @@ private:
             std::lock_guard<std::mutex> lock(imu_mutex_);
             angular_velocity_ = angular_velocity;
             projected_gravity_ = gravity;
+            imu_received_monotonic_seconds_ = monotonicSeconds();
             imu_updated_at_.store(ros::Time::now().toSec());
+            observation_sync_.pushImu(imu_received_monotonic_seconds_,
+                                      angular_velocity, gravity);
         }
     }
 
@@ -1092,8 +1179,25 @@ private:
         }
         {
             std::lock_guard<std::mutex> lock(command_mutex_);
-            joystick_command_ = command;
-            joystick_command_updated_at_ = ros::Time::now();
+            // Smooth only joystick velocity changes. A new stream starts from
+            // zero; stop and timeout paths still return zero immediately.
+            constexpr double kFilterTimeConstantSeconds = 0.25;
+            constexpr double kNominalJoyPeriodSeconds = 0.05;  // 20 Hz joy_node
+            const ros::Time now = ros::Time::now();
+            const double elapsed = joystick_command_updated_at_.isZero()
+                ? kNominalJoyPeriodSeconds
+                : (now - joystick_command_updated_at_).toSec();
+            const bool restart = !std::isfinite(elapsed) || elapsed < 0.0 ||
+                                 elapsed > config_.command_timeout;
+            if (restart) {
+                joystick_command_ = quadruped_fsm::VelocityCommand{};
+            }
+            const double dt = restart ? kNominalJoyPeriodSeconds : elapsed;
+            const double alpha = 1.0 - std::exp(-dt / kFilterTimeConstantSeconds);
+            joystick_command_.vel_x += alpha * (command.vel_x - joystick_command_.vel_x);
+            joystick_command_.vel_y += alpha * (command.vel_y - joystick_command_.vel_y);
+            joystick_command_.ang += alpha * (command.ang - joystick_command_.ang);
+            joystick_command_updated_at_ = now;
         }
         joystick_updated_at_.store(ros::Time::now().toSec());
         joystick_neutral_.store(joystickNeutral(snapshot));
@@ -1121,11 +1225,17 @@ private:
         return quadruped_fsm::VelocityCommand{};
     }
 
-    void setJointState(const JointArray& position, const JointArray& velocity)
+    void setJointState(const JointArray& position, const JointArray& velocity,
+                       const JointFeedbackInfo& feedback_info)
     {
         std::lock_guard<std::mutex> lock(joint_mutex_);
         joint_position_ = position;
         joint_velocity_ = velocity;
+        joint_feedback_info_ = feedback_info;
+        observation_sync_.pushJoints(position, velocity,
+                                     feedback_info.received_monotonic_seconds,
+                                     feedback_info.receive_sequence,
+                                     feedback_info.topology_generation);
     }
 
     bool readJointState()
@@ -1135,11 +1245,12 @@ private:
         }
         JointArray position{};
         JointArray velocity{};
+        JointFeedbackInfo feedback_info{};
         std::string error;
-        if (!backend_->readJointState(position, velocity, &error)) {
+        if (!backend_->readJointState(position, velocity, &error, &feedback_info)) {
             return false;
         }
-        setJointState(position, velocity);
+        setJointState(position, velocity, feedback_info);
         return true;
     }
 
@@ -1260,9 +1371,196 @@ private:
         }
     }
 
+    void recordPolicyFeedbackTiming(const JointFeedbackInfo& feedback,
+                                    const std::uint64_t generation,
+                                    const double policy_started,
+                                    const double observation_used_at,
+                                    const double imu_received_at,
+                                    const double inference_time,
+                                    const ObservationSynchronizer::Frame& synced,
+                                    const std::uint64_t sync_skips)
+    {
+        // Only the RL thread owns these statistics. Report window maxima so
+        // a brief stale-frame episode is not hidden by throttled point samples.
+        auto& timing = policy_feedback_timing_;
+        if (timing.generation != generation || timing.window_started == 0.0) {
+            timing = PolicyFeedbackTiming{};
+            timing.generation = generation;
+            timing.window_started = policy_started;
+        }
+        double oldest = std::numeric_limits<double>::infinity();
+        double newest = -std::numeric_limits<double>::infinity();
+        const bool comparable = timing.have_previous &&
+            timing.previous_feedback.topology_generation == feedback.topology_generation;
+        for (std::size_t i = 0U; i < kMotorCount; ++i) {
+            const double received = feedback.received_monotonic_seconds[i];
+            if (feedback.receive_sequence[i] == 0U || !std::isfinite(received)) {
+                ++timing.missing;
+                continue;
+            }
+            oldest = std::min(oldest, received);
+            newest = std::max(newest, received);
+            const double age = std::max(0.0, observation_used_at - received);
+            if (age > timing.max_feedback_age) {
+                timing.max_feedback_age = age;
+                timing.oldest_joint = i;
+            }
+            if (comparable) {
+                ++timing.compared;
+                if (feedback.receive_sequence[i] ==
+                    timing.previous_feedback.receive_sequence[i]) {
+                    ++timing.repeated;
+                }
+            }
+        }
+        if (std::isfinite(oldest) && std::isfinite(newest)) {
+            timing.max_feedback_span = std::max(timing.max_feedback_span, newest - oldest);
+        }
+        if (imu_received_at > 0.0) {
+            timing.max_imu_age = std::max(timing.max_imu_age,
+                                         observation_used_at - imu_received_at);
+        }
+        if (timing.have_previous) {
+            timing.max_policy_period = std::max(timing.max_policy_period,
+                                                policy_started - timing.previous_policy_started);
+        }
+        timing.max_inference_time = std::max(timing.max_inference_time, inference_time);
+        timing.max_sync_age = std::max(timing.max_sync_age,
+                                       observation_used_at - synced.time);
+        timing.max_sync_source_age = std::max(timing.max_sync_source_age,
+                                              observation_used_at - synced.oldest_source_time);
+        timing.max_sync_bracket = std::max(timing.max_sync_bracket,
+                                           synced.max_interpolation_span);
+        timing.previous_policy_started = policy_started;
+        timing.previous_feedback = feedback;
+        timing.have_previous = true;
+        ++timing.frames;
+
+        const double now = monotonicSeconds();
+        if (now - timing.window_started >= 1.0) {
+            const ObsRecorder::Stats obs_stats = obs_recorder_.stats();
+            ROS_INFO("[Timing] RL samples=%llu max_feedback_age_ms=%.3f oldest_joint=%zu "
+                     "max_feedback_span_ms=%.3f repeated_joint_samples=%llu/%llu "
+                     "missing_joint_samples=%llu max_imu_age_ms=%.3f "
+                     "max_policy_period_ms=%.3f max_inference_ms=%.3f "
+                     "max_sync_age_ms=%.3f max_sync_source_age_ms=%.3f "
+                     "max_sync_bracket_ms=%.3f sync_skips=%llu "
+                     "polls_sent/busy/failed=%llu/%llu/%llu "
+                     "obslog_written/dropped=%llu/%llu obslog_depth=%zu "
+                     "obslog_max_enqueue_us=%.3f obslog_errors=%llu "
+                     "obslog_integrity_rejected=%llu",
+                     static_cast<unsigned long long>(timing.frames),
+                     timing.max_feedback_age * 1000.0, timing.oldest_joint,
+                     timing.max_feedback_span * 1000.0,
+                     static_cast<unsigned long long>(timing.repeated),
+                     static_cast<unsigned long long>(timing.compared),
+                     static_cast<unsigned long long>(timing.missing),
+                     timing.max_imu_age * 1000.0, timing.max_policy_period * 1000.0,
+                     timing.max_inference_time * 1000.0,
+                     timing.max_sync_age * 1000.0, timing.max_sync_source_age * 1000.0,
+                     timing.max_sync_bracket * 1000.0,
+                     static_cast<unsigned long long>(sync_skips),
+                     static_cast<unsigned long long>(feedback_polls_sent_.load()),
+                     static_cast<unsigned long long>(feedback_polls_busy_.load()),
+                     static_cast<unsigned long long>(feedback_polls_failed_.load()),
+                     static_cast<unsigned long long>(obs_stats.written),
+                     static_cast<unsigned long long>(obs_stats.dropped),
+                     obs_stats.queue_depth,
+                     static_cast<double>(obs_stats.enqueue_ns_max) / 1000.0,
+                     static_cast<unsigned long long>(obs_stats.write_failures),
+                     static_cast<unsigned long long>(
+                         obs_stats.integrity_rejected));
+            timing.window_started = now;
+            timing.max_feedback_age = timing.max_feedback_span = timing.max_imu_age = 0.0;
+            timing.max_policy_period = timing.max_inference_time = 0.0;
+            timing.max_sync_age = timing.max_sync_source_age = timing.max_sync_bracket = 0.0;
+            timing.frames = timing.repeated = timing.compared = timing.missing = 0U;
+        }
+    }
+
+    // Creates this run's observation log.  Logging is best effort: a failure
+    // disables it and is reported, but never prevents deployment.
+    void startObsLogging()
+    {
+        ObsRecorder::Config config;
+        config.enabled = config_.obs_logging_enabled;
+        config.save_path = config_.obs_logging_save_path;
+        config.max_storage_gb = config_.obs_logging_max_storage_gb;
+
+        ObsRecorder::Provenance provenance;
+        provenance.policy_name = config_.policy_name;
+        provenance.model_path = config_.policy_model_path;
+        provenance.model_sha256 = policy_.modelSha256();
+        provenance.config_path = config_.policy_config_path;
+        provenance.metadata_path = config_.policy_metadata_path;
+        provenance.history_length = policy_profile_.history_length;
+        provenance.single_observation_size =
+            policy_profile_.single_observation_size;
+        provenance.action_size = policy_profile_.action_size;
+        provenance.history_order =
+            quadruped_policy::historyOrderName(policy_profile_.history_order);
+        provenance.action_scale.assign(policy_profile_.action_scale.begin(),
+                                       policy_profile_.action_scale.end());
+        provenance.default_joint_position.assign(
+            policy_profile_.default_joint_position.begin(),
+            policy_profile_.default_joint_position.end());
+
+        std::string error;
+        if (!obs_recorder_.start(config, provenance, &error)) {
+            ROS_WARN("[ObsLog] observation logging unavailable: %s",
+                     error.c_str());
+            return;
+        }
+        if (!obs_recorder_.enabled()) {
+            ROS_INFO("[ObsLog] observation logging disabled by configuration");
+            return;
+        }
+        ROS_INFO("[ObsLog] recording to %s (policy=%s sha256=%s)",
+                 obs_recorder_.path().c_str(), config_.policy_name.c_str(),
+                 policy_.modelSha256().c_str());
+    }
+
+    // Copies one control step into the observation log.  The recorder only
+    // enqueues, so this performs no file system call on the policy thread.
+    void recordObsStep(std::uint64_t generation,
+                       double policy_time,
+                       double observation_used_at,
+                       double inference_seconds,
+                       const quadruped_policy::PolicyInput& policy_input,
+                       const quadruped_policy::Action& raw_action,
+                       const CommandAction& limited_action,
+                       const CommandJointArray& joint_target)
+    {
+        if (!obs_recorder_.started()) {
+            return;
+        }
+        ObsRecord record;
+        record.generation = generation;
+        record.fsm_state = static_cast<std::uint32_t>(state());
+        record.policy_time = policy_time;
+        record.monotonic_time = observation_used_at;
+        record.inference_ms = inference_seconds * 1000.0;
+        for (std::size_t i = 0U; i < record.policy_input.size(); ++i) {
+            record.policy_input[i] = policy_input[i];
+        }
+        for (std::size_t i = 0U; i < record.raw_action.size(); ++i) {
+            record.raw_action[i] = raw_action[i];
+            record.limited_action[i] = limited_action[i];
+            record.joint_target[i] = static_cast<float>(joint_target[i]);
+        }
+        obs_recorder_.record(record);
+    }
+
     void rlLoop()
     {
         ros::Rate rate(config_.rl_hz);
+        std::uint64_t sync_generation = 0U;
+        std::uint64_t sync_skips = 0U;
+        double sync_time_origin = 0.0;
+        double last_sync_time = 0.0;
+        double last_sync_progress = 0.0;
+        const double sync_timeout = std::min(config_.motor_feedback_timeout,
+                                             config_.imu_timeout);
         while (ros::ok() && running_.load()) {
             if (state() != quadruped_fsm::ControlState::RL_ACTIVE ||
                 !policy_ready_.load() || !config_.rlPermitted()) {
@@ -1271,22 +1569,7 @@ private:
             }
 
             const std::uint64_t generation = policy_generation_.load();
-            JointArray position{};
-            JointArray velocity{};
-            {
-                std::lock_guard<std::mutex> lock(joint_mutex_);
-                position = joint_position_;
-                velocity = joint_velocity_;
-            }
-            std::array<double, 3> angular_velocity{};
-            std::array<double, 3> gravity{};
-            {
-                std::lock_guard<std::mutex> lock(imu_mutex_);
-                angular_velocity = angular_velocity_;
-                gravity = projected_gravity_;
-            }
-            const quadruped_fsm::VelocityCommand command = currentCommand();
-
+            const double policy_started = monotonicSeconds();
             std::unique_lock<std::mutex> policy_lock(policy_mutex_);
             if (state() != quadruped_fsm::ControlState::RL_ACTIVE ||
                 generation != policy_generation_.load()) {
@@ -1300,26 +1583,62 @@ private:
                 policy_elapsed_seconds_ = 0.0;
                 policy_context_generation_ = generation;
             }
+            if (sync_generation != generation) {
+                sync_generation = generation;
+                sync_skips = 0U;
+                sync_time_origin = last_sync_time = 0.0;
+                last_sync_progress = policy_started;
+            }
+
+            ObservationSynchronizer::Frame synced{};
+            std::string error;
+            if (!observation_sync_.sample(monotonicSeconds(), last_sync_time,
+                                           sync_timeout, synced, &error)) {
+                ++sync_skips;
+                policy_lock.unlock();
+                // Keep the last target only for the existing feedback timeout.
+                // Never push a repeated/mixed-age observation into history.
+                if (state() != quadruped_fsm::ControlState::RL_ACTIVE ||
+                    generation != policy_generation_.load()) {
+                    rate.sleep();
+                    continue;
+                }
+                if (monotonicSeconds() - last_sync_progress > sync_timeout) {
+                    requestHardwareFault("synchronized observation timed out: " + error);
+                } else {
+                    ROS_WARN_THROTTLE(1.0, "[Timing] waiting for synchronized observation: %s",
+                                      error.c_str());
+                }
+                rate.sleep();
+                continue;
+            }
+            if (last_sync_time == 0.0) {
+                sync_time_origin = synced.time;
+            }
+            // Sensor-derived terms and gait phase now share one receive-time
+            // reference. Command and last_action keep their policy-step meaning.
+            policy_elapsed_seconds_ = synced.time - sync_time_origin;
+            const quadruped_fsm::VelocityCommand command = currentCommand();
 
             quadruped_policy::ObservationInput input{};
+            const double observation_used_at = monotonicSeconds();
             for (std::size_t i = 0U; i < 3U; ++i) {
                 input.base_angular_velocity[i] =
-                    static_cast<float>(finiteOrZero(angular_velocity[i]));
+                    static_cast<float>(synced.angular_velocity[i]);
                 input.projected_gravity[i] =
-                    static_cast<float>(finiteOrZero(gravity[i]));
+                    static_cast<float>(synced.projected_gravity[i]);
             }
             input.command = {static_cast<float>(command.vel_x),
                              static_cast<float>(command.vel_y),
                              static_cast<float>(command.ang)};
             for (std::size_t i = 0U; i < kMotorCount; ++i) {
-                input.joint_position[i] = static_cast<float>(position[i]);
-                input.joint_velocity[i] = static_cast<float>(velocity[i]);
+                input.joint_position[i] = static_cast<float>(synced.position[i]);
+                input.joint_velocity[i] = static_cast<float>(synced.velocity[i]);
                 input.last_action[i] = last_action_[i];
             }
             input.policy_time = policy_elapsed_seconds_;
 
             quadruped_policy::ObservationFrame frame{};
-            std::string error;
             if (!observation_builder_.tryBuild(input, frame, &error)) {
                 policy_lock.unlock();
                 requestHardwareFault(error.empty() ? "invalid policy observation"
@@ -1335,6 +1654,7 @@ private:
             const quadruped_policy::PolicyInput policy_input =
                 policy_history_.flatten(policy_profile_.history_order);
             quadruped_policy::Action action{};
+            const double inference_started = monotonicSeconds();
             if (!policy_.tryInfer(policy_input, action, &error)) {
                 policy_lock.unlock();
                 requestHardwareFault(error.empty() ? "policy inference failed"
@@ -1342,6 +1662,7 @@ private:
                 rate.sleep();
                 continue;
             }
+            const double inference_time = monotonicSeconds() - inference_started;
             if (!quadruped_policy::allFinite(action)) {
                 policy_lock.unlock();
                 requestHardwareFault("policy produced a non-finite action");
@@ -1385,8 +1706,19 @@ private:
                 target_ = target;
             }
             last_action_ = limited_action;
-            policy_elapsed_seconds_ += 1.0 / config_.rl_hz;
+            recordObsStep(generation, policy_elapsed_seconds_, observation_used_at,
+                          inference_time, policy_input, action, limited_action,
+                          target);
+            last_sync_time = synced.time;
+            last_sync_progress = monotonicSeconds();
             policy_lock.unlock();
+            JointFeedbackInfo feedback_info{};
+            feedback_info.received_monotonic_seconds = synced.joint_received_at;
+            feedback_info.receive_sequence = synced.joint_sequence;
+            feedback_info.topology_generation = synced.topology_generation;
+            recordPolicyFeedbackTiming(feedback_info, generation, policy_started,
+                                       observation_used_at, synced.imu_received_at,
+                                       inference_time, synced, sync_skips);
             rate.sleep();
         }
     }
@@ -1395,7 +1727,6 @@ private:
     {
         ros::Rate rate(config_.safety_monitor_hz);
         while (ros::ok() && running_.load()) {
-            const ros::Time now = ros::Time::now();
             bool motor_healthy = false;
             std::string motor_error;
             // The SDK exposes feedback as a cache.  Keep polling it even
@@ -1403,13 +1734,27 @@ private:
             // expires and the deployment node only republishes stale values.
             if (backend_ != nullptr) {
                 std::string poll_error;
-                if (!backend_->requestMotorFeedback(&poll_error) &&
-                    !poll_error.empty()) {
+                MotorFeedbackQueryResult poll_result;
+                {
+                    // Match control and stop lock ordering. Release before
+                    // logging, checking health or dispatching any FSM event.
+                    std::lock_guard<std::mutex> io_lock(hardware_io_mutex_);
+                    poll_result = backend_->requestMotorFeedback(&poll_error);
+                }
+                if (poll_result == MotorFeedbackQueryResult::sent) {
+                    feedback_polls_sent_.fetch_add(1U);
+                } else if (poll_result == MotorFeedbackQueryResult::busy) {
+                    feedback_polls_busy_.fetch_add(1U);
+                } else {
+                    feedback_polls_failed_.fetch_add(1U);
                     ROS_WARN_THROTTLE(1.0,
                                       "[Safety] motor feedback poll failed: %s",
                                       poll_error.c_str());
                 }
             }
+            // A response may arrive during the query write; do not compare
+            // its receive timestamp to a time captured before that write.
+            const ros::Time now = ros::Time::now();
             if (config_.motor_protection_enabled && backend_ != nullptr &&
                 (now - initialized_at_).toSec() >= config_.motor_startup_grace) {
                 motor_healthy = backend_->feedbackHealthy(
@@ -1538,6 +1883,8 @@ private:
     quadruped_fsm::PoseInterpolator pose_interpolator_;
     quadruped_policy::ObservationBuilder observation_builder_;
     quadruped_policy::ObservationHistory policy_history_;
+    ObservationSynchronizer observation_sync_;
+    ObsRecorder obs_recorder_;
     quadruped_policy::PolicyProfile policy_profile_;
     quadruped_policy::RknnPolicyRunner policy_;
     SafetyMonitor safety_monitor_;
@@ -1551,6 +1898,9 @@ private:
     std::atomic<bool> motor_comm_healthy_{false};
     std::atomic<bool> imu_healthy_{false};
     std::atomic<double> imu_updated_at_{0.0};
+    std::atomic<std::uint64_t> feedback_polls_sent_{0U};
+    std::atomic<std::uint64_t> feedback_polls_busy_{0U};
+    std::atomic<std::uint64_t> feedback_polls_failed_{0U};
     std::atomic<bool> joystick_fresh_{false};
     std::atomic<bool> joystick_neutral_{false};
     std::atomic<double> joystick_updated_at_{0.0};
@@ -1568,8 +1918,10 @@ private:
 
     std::array<double, 3> angular_velocity_{{0.0, 0.0, 0.0}};
     std::array<double, 3> projected_gravity_{{0.0, 0.0, -1.0}};
+    double imu_received_monotonic_seconds_{0.0};  // Protected by imu_mutex_.
     JointArray joint_position_{};
     JointArray joint_velocity_{};
+    JointFeedbackInfo joint_feedback_info_{};  // Same snapshot as q/dq, under joint_mutex_.
     JointArray target_{};
     JointArray hold_target_{};
     quadruped_fsm::VelocityCommand joystick_command_{};
@@ -1583,6 +1935,7 @@ private:
     quadruped_policy::Action last_action_{};
     double policy_elapsed_seconds_{0.0};
     std::uint64_t policy_context_generation_{0U};
+    PolicyFeedbackTiming policy_feedback_timing_{};  // RL thread only.
 
     ros::Subscriber sub_imu_;
     ros::Subscriber sub_joy_;

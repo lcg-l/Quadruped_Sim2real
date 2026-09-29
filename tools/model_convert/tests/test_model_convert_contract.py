@@ -146,16 +146,24 @@ class ModelContractTests(unittest.TestCase):
                 n for n in transformed.graph.node if n.op_type == "ReduceSum"
             ]
             sqrt_nodes = [n for n in transformed.graph.node if n.op_type == "Sqrt"]
+            min_nodes = [n for n in transformed.graph.node if n.op_type == "Min"]
+            max_nodes = [n for n in transformed.graph.node if n.op_type == "Max"]
+            sub_nodes = [n for n in transformed.graph.node if n.op_type == "Sub"]
             self.assertEqual(details["source_opset"], 18)
             self.assertEqual(details["compatibility_opset"], 18)
             self.assertEqual(
                 details["compatibility_transform"],
-                "reduce_l2_to_mul_reduce_sum_sqrt",
+                "reduce_l2_to_mul_reduce_sum_sqrt+min_to_sub_max_clamp",
             )
             self.assertEqual(len(reduce_nodes), 0)
             self.assertEqual(len(mul_nodes), 1)
             self.assertEqual(len(reduce_sum_nodes), 1)
             self.assertEqual(len(sqrt_nodes), 1)
+            # The bundled 1.6.0 runtime cannot lower Min, so the observation
+            # clamp must reach the converter as Sub/Max nodes only.
+            self.assertEqual(len(min_nodes), 0)
+            self.assertEqual(len(max_nodes), 2)
+            self.assertEqual(len(sub_nodes), 3)
             reduce_sum_attributes = {
                 item.name: helper.get_attribute_value(item)
                 for item in reduce_sum_nodes[0].attribute

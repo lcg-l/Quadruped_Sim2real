@@ -10,6 +10,7 @@
 #include "../serial_struct.h"
 #include <stdint.h>
 #include <atomic>
+#include <cstdint>
 #include <mutex>
 #include <unordered_map>
 #include "ros/ros.h"
@@ -125,6 +126,9 @@ private:
     ros::Publisher _motor_pub;
     livelybot_msg::MotorState p_msg;
     mutable std::mutex state_mutex_;
+    // Host-side metadata only; do not change the packed wire structures.
+    std::uint64_t receive_sequence_ = 0U;
+    double received_monotonic_seconds_ = 0.0;
     std::string motor_name;
     std::atomic<motor_type> type_{motor_type::null};
     cdc_tr_message_s *p_cdc_tx_message = NULL;
@@ -193,7 +197,9 @@ public:
     void fresh_data(uint8_t mode, uint8_t fault, int16_t position, int16_t velocity, int16_t torque);
     // Thread-safe value-copy API.  The returned object is independent of the
     // motor lifetime and can be retained by callers across reconnects.
-    motor_back_t get_feedback_snapshot() const;
+    motor_back_t get_feedback_snapshot(
+        std::uint64_t* receive_sequence = nullptr,
+        double* received_monotonic_seconds = nullptr) const;
     cdc_rx_motor_version_s get_version_snapshot() const;
 
     int get_motor_id();

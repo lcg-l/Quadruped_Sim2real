@@ -28,6 +28,7 @@
 #include "motor.h"
 
 #include <limits>
+#include <chrono>
 
 namespace
 {
@@ -773,6 +774,9 @@ void motor::fresh_data(uint8_t mode, uint8_t fault, int16_t position, int16_t ve
         data.velocity = velocity_value;
         data.torque = torque_value;
         data.time = timestamp;
+        received_monotonic_seconds_ = std::chrono::duration<double>(
+            std::chrono::steady_clock::now().time_since_epoch()).count();
+        ++receive_sequence_;
         p_msg.pos = position_value;
         p_msg.vel = velocity_value;
         p_msg.tau = torque_value;
@@ -887,9 +891,19 @@ std::string motor::error_message() const
     return error_message_;
 }
 
-motor_back_t motor::get_feedback_snapshot() const
+motor_back_t motor::get_feedback_snapshot(
+    std::uint64_t* receive_sequence,
+    double* received_monotonic_seconds) const
 {
     std::lock_guard<std::mutex> state_lock(state_mutex_);
+    if (receive_sequence != nullptr)
+    {
+        *receive_sequence = receive_sequence_;
+    }
+    if (received_monotonic_seconds != nullptr)
+    {
+        *received_monotonic_seconds = received_monotonic_seconds_;
+    }
     return data;
 }
 

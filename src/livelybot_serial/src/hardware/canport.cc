@@ -525,40 +525,35 @@ int canport::set_conf_write(int id)
  * @brief 发送获取电机状态命令
  * @details 向所有电机发送获取状态的命令
  */
-void canport::send_get_motor_state_cmd()
+bool canport::send_get_motor_state_cmd()
 {
-    std::lock_guard<std::mutex> command_lock(command_mutex_);
-    // 设置命令类型
-    if (cdc_tr_message.head.s.cmd != MODE_MOTOR_STATE)
-    {
-        cdc_tr_message.head.s.head = 0XF7;
-        cdc_tr_message.head.s.cmd = MODE_MOTOR_STATE;
-        cdc_tr_message.head.s.len = 1;
-        memset(&cdc_tr_message.data, 0, cdc_tr_message.head.s.len);
-    }
-    // 设置为所有电机(0x7f)
-    cdc_tr_message.data.data[0] = 0x7f;
-    motor_send_2_unlocked();
+    return send_motor_state_query(MODE_MOTOR_STATE);
 }
 
 /**
  * @brief 发送获取电机状态命令2
  * @details 向所有电机发送获取状态的命令（类型2）
  */
-void canport::send_get_motor_state_cmd2()
+bool canport::send_get_motor_state_cmd2()
+{
+    return send_motor_state_query(MODE_MOTOR_STATE2);
+}
+
+bool canport::send_motor_state_query(const uint8_t mode)
 {
     std::lock_guard<std::mutex> command_lock(command_mutex_);
-    // 设置命令类型
-    if (cdc_tr_message.head.s.cmd != MODE_MOTOR_STATE2)
+    if (ser == nullptr)
     {
-        cdc_tr_message.head.s.head = 0XF7;
-        cdc_tr_message.head.s.cmd = MODE_MOTOR_STATE2;
-        cdc_tr_message.head.s.len = 1;
-        memset(&cdc_tr_message.data, 0, cdc_tr_message.head.s.len);
+        return false;
     }
-    // 设置为所有电机(0x7f)
-    cdc_tr_message.data.data[0] = 0x7f;
-    motor_send_2_unlocked();
+    // send_2 writes synchronously. A query never changes the staged control
+    // frame, even when it occurs between legacy per-motor setters.
+    cdc_tr_message_s request{};
+    request.head.s.head = 0xF7;
+    request.head.s.cmd = mode;
+    request.head.s.len = 1;
+    request.data.data[0] = 0x7F;
+    return ser->send_2(&request);
 }
 
 /**

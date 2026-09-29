@@ -37,6 +37,24 @@
 
 namespace livelybot_serial
 {
+    enum class motor_query_result
+    {
+        sent,
+        busy,
+        unavailable,
+        unsupported,
+        transport_error,
+    };
+
+    struct motor_pd_command
+    {
+        float position = 0.0F;
+        float velocity = 0.0F;
+        float torque = 0.0F;
+        float kp = 0.0F;
+        float kd = 0.0F;
+    };
+
     // Stable, value-only feedback record.  No pointer in this object refers
     // to a motor or to the current topology, so callers may retain it while
     // the reconnect worker replaces the topology.
@@ -48,6 +66,8 @@ namespace livelybot_serial
         int canport = 0;
         std::string name;
         motor_back_t state{};
+        std::uint64_t receive_sequence = 0U;
+        double received_monotonic_seconds = 0.0;
         cdc_rx_motor_version_s version{};
         int position_limit = 0;
         int torque_limit = 0;
@@ -112,6 +132,8 @@ namespace livelybot_serial
         bool start_receivers_unlocked();
         bool build_boards_unlocked();
         bool topology_has_error_unlocked() const;
+        // Caller holds tx_mutex_ followed by the shared topology_mutex_.
+        bool motor_send_2_unlocked();
 
     public:
         // Error flags remain atomic for compatibility with diagnostics.
@@ -133,17 +155,22 @@ namespace livelybot_serial
                                          motor_feedback_snapshot& snapshot) const;
         bool get_motor_feedback_snapshots(
             std::vector<motor_feedback_snapshot>& snapshots) const;
-        // Stage one position/velocity/torque/kp/kd command using a stable
-        // motor index.  The command is sent by motor_send_2().
+        // Legacy single-motor staging, sent later by motor_send_2(). Use
+        // send_motor_pd_commands() for a complete multi-motor transaction.
         bool set_motor_pd_command(std::size_t index, float position,
                                   float velocity, float torque,
                                   float kp, float kd);
+        // Submit every configured motor in index order as one transaction.
+        // The expected generation rejects commands derived from an old topology.
+        bool send_motor_pd_commands(const motor_pd_command* commands,
+                                    std::size_t count,
+                                    std::uint64_t expected_topology_generation);
         int serial_pid_vid(const char *name, int *pid, int *vid);
         int serial_pid_vid(const char *name);
         bool init_ser();
         void check_error();
         void set_port_motor_num();
-        void send_get_motor_state_cmd();
+        motor_query_result send_get_motor_state_cmd();
         void send_get_motor_version_cmd();
         void chevk_motor_connection_position();
         void chevk_motor_connection_version();

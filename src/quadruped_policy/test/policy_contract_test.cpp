@@ -87,8 +87,8 @@ void writeStrictMetadata(const std::string& path,
            "FR_hip_joint, FR_thigh_joint, FR_calf_joint, RL_hip_joint, "
            "RL_thigh_joint, RL_calf_joint, RR_hip_joint, RR_thigh_joint, "
            "RR_calf_joint]\n"
-        << "action_scale: [0.25, 0.5, 0.5, 0.25, 0.5, 0.5, 0.25, "
-           "0.5, 0.5, 0.25, 0.5, 0.5]\n"
+        << "action_scale: [0.125, 0.5, 0.5, 0.125, 0.5, 0.5, 0.125, "
+           "0.5, 0.5, 0.125, 0.5, 0.5]\n"
         << "model_sha256: "
            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\n";
 }
@@ -473,7 +473,7 @@ TEST(PolicyContractTest, UsesPerJointActionScaleWithoutNormalization)
     Action action{};
     action.fill(1.0F);
     const JointArray target = actionToJointPosition(action);
-    EXPECT_FLOAT_EQ(target[0], 0.25F);
+    EXPECT_FLOAT_EQ(target[0], 0.125F);
     EXPECT_FLOAT_EQ(target[1], 1.4F);
     EXPECT_FLOAT_EQ(target[2], -1.3F);
     EXPECT_FLOAT_EQ(target[11], -1.3F);

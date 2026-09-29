@@ -28,7 +28,7 @@ EXPECTED_HISTORY_LENGTH = 6
 EXPECTED_INPUT_SHAPE = (1, 282)
 EXPECTED_OUTPUT_SHAPE = (1, 12)
 EXPECTED_ACTION_SIZE = 12
-EXPECTED_ONNX_SHA256 = "ae99fd34201646e3034901be9a682509c02f98160cd98451b7aa69024bfec795"
+EXPECTED_ONNX_SHA256 = "cc9a1d1602986961dbdbd7337d8c9358eab5d26633f77d712a8f40faab34cd05"
 CONTRACT_VERSION = 1
 SCHEMA_VERSION = 1
 
@@ -349,6 +349,20 @@ def validate_policy_config(config_path: Path) -> Mapping[str, Any]:
     return values
 
 
+def _constant_tensor(model: Any, name: str) -> Optional[Any]:
+    """Return the TensorProto behind a constant tensor name, if it is one."""
+
+    for initializer in model.graph.initializer:
+        if initializer.name == name:
+            return initializer
+    for node in model.graph.node:
+        if node.op_type == "Constant" and name in node.output:
+            for attribute in node.attribute:
+                if attribute.name == "value":
+                    return attribute.t
+    return None
+
+
 def prepare_rknn_compatible_onnx(source_path: Path, output_path: Path) -> Dict[str, Any]:
     """Create the reviewed compatibility graph for the Toolkit2 1.6.0 baseline.
 
@@ -356,6 +370,19 @@ def prepare_rknn_compatible_onnx(source_path: Path, output_path: Path) -> Dict[s
     second graph input. The compatibility graph replaces that one operator
     with ``Mul(x, x) -> ReduceSum(axis=-1) -> Sqrt`` while preserving the
     original opset, output tensor name, and all downstream nodes.
+
+    The export also clamps the raw observation with ``Max(x, lower)`` followed
+    by ``Min(clamped, upper)``, where the bounds are per-observation-term
+    constants (``+/-10`` for the previous-action block, ``+/-100`` elsewhere).
+    The bundled RK3588 runtime (librknnrt 1.6.0) has no CPU lowering for ``Min``
+    and refuses to load such a model, so each ``Min(y, hi)`` becomes the
+    equivalent ``y - Max(y - hi, 0)``. That keeps the graph on operators the
+    1.6.0 runtime already lowers and avoids a runtime upgrade on the robot. The
+    rewrite is bit-exact while the clamp is inactive, because ``y <= hi`` makes
+    the inner ``Max`` exactly zero and ``y - 0`` is exact; it only rounds inside
+    the saturated region, whose value the clamp discards anyway. The zero
+    operand of that ``Max`` is emitted at activation rank (``[1, N]``) because
+    the 1.6.0 runtime mis-executes a rank-0 constant and saturates the output.
     """
 
     source_path = Path(source_path).expanduser().resolve()
@@ -367,7 +394,7 @@ def prepare_rknn_compatible_onnx(source_path: Path, output_path: Path) -> Dict[s
     if len(default_opsets) != 1:
         raise ContractError("expected exactly one default ONNX opset declaration")
     source_opset = int(default_opsets[0].version)
-    transform = "none"
+    transforms: List[str] = []
     if source_opset > 12:
         if source_opset != 18:
             raise ContractError(
@@ -443,7 +470,105 @@ def prepare_rknn_compatible_onnx(source_path: Path, output_path: Path) -> Dict[s
         ]
         model.graph.ClearField("node")
         model.graph.node.extend(nodes)
-        transform = "reduce_l2_to_mul_reduce_sum_sqrt"
+        transforms.append("reduce_l2_to_mul_reduce_sum_sqrt")
+
+    min_nodes = [node for node in model.graph.node if node.op_type == "Min"]
+    if min_nodes:
+        producers = {
+            output: node for node in model.graph.node for output in node.output
+        }
+        consumers: Dict[str, List[Any]] = {}
+        for node in model.graph.node:
+            for name in node.input:
+                consumers.setdefault(name, []).append(node)
+        existing_tensors = {tensor.name for tensor in model.graph.initializer}
+        existing_tensors.update(node.output[0] for node in model.graph.node)
+
+        nodes = list(model.graph.node)
+        zero_bounds: List[Any] = []
+        for min_node in min_nodes:
+            if len(min_node.input) != 2 or len(min_node.output) != 1:
+                raise ContractError("unexpected Min pattern in HIM export")
+            clamped_tensor, upper_tensor = min_node.input
+            upper_constant = _constant_tensor(model, upper_tensor)
+            if upper_constant is None:
+                raise ContractError(
+                    "Min upper bound is not a constant; the reviewed rewrite "
+                    "expects a constant clamp"
+                )
+            max_node = producers.get(clamped_tensor)
+            if (
+                max_node is None
+                or max_node.op_type != "Max"
+                or len(max_node.input) != 2
+                or len(max_node.output) != 1
+            ):
+                raise ContractError("Min input is not the expected clamp pattern")
+            lower_tensor = max_node.input[1]
+            if _constant_tensor(model, lower_tensor) is None:
+                raise ContractError(
+                    "Max lower bound is not a constant; the reviewed rewrite "
+                    "expects a constant clamp"
+                )
+            if len(consumers.get(clamped_tensor, [])) != 1:
+                raise ContractError(
+                    "clamped tensor has unexpected consumers beyond the Min node"
+                )
+            clamp_tensor = min_node.output[0]
+            prefix = min_node.name or clamp_tensor
+            zero_name = f"{prefix}/zero"
+            if zero_name in existing_tensors:
+                raise ContractError(f"clamp helper name {zero_name!r} already exists")
+            existing_tensors.add(zero_name)
+            # The zero must carry the activation rank: the bundled 1.6.0
+            # runtime mis-executes a rank-0 constant and saturates the policy
+            # output, while a rank-2 zero broadcasts exactly as intended.
+            bound_elements = 1
+            for dimension in upper_constant.dims:
+                bound_elements *= int(dimension)
+            zero_bounds.append(
+                onnx.helper.make_tensor(
+                    zero_name,
+                    upper_constant.data_type,
+                    [1, bound_elements],
+                    [0.0] * bound_elements,
+                )
+            )
+            offset_tensor = f"{prefix}/Sub_offset_output_0"
+            excess_tensor = f"{prefix}/Max_excess_output_0"
+            offset_node = onnx.helper.make_node(
+                "Sub",
+                [clamped_tensor, upper_tensor],
+                [offset_tensor],
+                name=f"{prefix}/Sub_offset",
+            )
+            excess_node = onnx.helper.make_node(
+                "Max",
+                [offset_tensor, zero_name],
+                [excess_tensor],
+                name=f"{prefix}/Max_excess",
+            )
+            clamp_node = onnx.helper.make_node(
+                "Sub",
+                [clamped_tensor, excess_tensor],
+                [clamp_tensor],
+                name=f"{prefix}/Sub_clamp",
+            )
+            min_index = next(
+                position
+                for position, node in enumerate(nodes)
+                if node is min_node
+            )
+            nodes[min_index] = clamp_node
+            nodes.insert(min_index, offset_node)
+            nodes.insert(min_index + 1, excess_node)
+        model.graph.ClearField("node")
+        model.graph.node.extend(nodes)
+        if zero_bounds:
+            model.graph.initializer.extend(zero_bounds)
+        transforms.append("min_to_sub_max_clamp")
+
+    transform = "+".join(transforms) if transforms else "none"
     onnx.checker.check_model(model)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     onnx.save(model, str(output_path))

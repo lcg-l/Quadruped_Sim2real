@@ -40,6 +40,8 @@ endforeach()
 add_library(quadruped_deploy_support
   src/command_limiter.cpp
   src/motor_feedback_safety.cpp
+  src/obs_recorder.cpp
+  src/observation_synchronizer.cpp
   src/robot_backend.cpp
   src/safety_monitor.cpp
 )
@@ -63,7 +65,9 @@ if(CATKIN_ENABLE_TESTING)
   catkin_add_gtest(quadruped_deploy_tests
     test/command_limiter_test.cpp
     test/deploy_fsm_integration_test.cpp
+    test/obs_recorder_test.cpp
     test/robot_backend_safety_test.cpp
+    test/observation_synchronizer_test.cpp
     test/safety_monitor_test.cpp
   )
   if(TARGET quadruped_deploy_tests)

@@ -59,7 +59,7 @@ MAX_ABS_TOLERANCE = 0.02
 MEAN_ABS_TOLERANCE = 0.01
 ONNX_REPLAY_TOLERANCE = 5.0e-7
 EXPECTED_ONNX_SHA256 = (
-    "ae99fd34201646e3034901be9a682509c02f98160cd98451b7aa69024bfec795"
+    "cc9a1d1602986961dbdbd7337d8c9358eab5d26633f77d712a8f40faab34cd05"
 )
 JOINT_ORDER = (
     "FL_hip_joint",
@@ -76,6 +76,9 @@ JOINT_ORDER = (
     "RR_calf_joint",
 )
 ACTION_SCALE = (0.25, 0.5, 0.5) * 4
+# Training clips raw policy actions at +/-ACTION_CLIP (rl_cfg clip_actions and the
+# ONNX ``him_action_clip`` value), so the reference deployment must clip too.
+ACTION_CLIP = 10.0
 DEFAULT_JOINT_POSITION = (0.0, 0.9, -1.8) * 4
 COMMAND_SCHEDULE = (
     {"name": "zero", "start": 0, "end": 64, "command": (0.0, 0.0, 0.0)},
@@ -248,8 +251,11 @@ def _capture(
         raise ReplayError("reference deployment joint order differs from policy ABI")
     if not np.array_equal(cfg.action_scale, np.asarray(ACTION_SCALE)):
         raise ReplayError("reference deployment action scale differs from policy ABI")
-    if cfg.action_clip is not None:
-        raise ReplayError("reference deployment unexpectedly clips policy actions")
+    if cfg.action_clip != ACTION_CLIP:
+        raise ReplayError(
+            f"reference deployment action clip {cfg.action_clip!r} differs from "
+            f"the policy ABI value {ACTION_CLIP!r}"
+        )
 
     base_policy = OnnxPolicy(
         onnx_path, cfg.observation_dim, cfg.action_dim, action_clip=cfg.action_clip

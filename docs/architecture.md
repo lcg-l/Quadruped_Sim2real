@@ -264,20 +264,23 @@ stateDiagram-v2
 
 当前 HIM 的 profile、metadata、原始 ONNX、兼容 ONNX 和 RKNN 位于
 [`policy/himloco`](../policy/himloco)，launch 通过 `policy_root` 与 `policy_name` 解析
-`config.yaml`、`policy.rknn` 和 `metadata.yaml`。兼容 ONNX 只展开 `ReduceL2`，不改变
+`config.yaml`、`policy.rknn` 和 `metadata.yaml`。兼容 ONNX 只做两处等价重写：把 `ReduceL2`
+展开为 `Mul -> ReduceSum -> Sqrt`，并把观测裁剪 `Min(Max(x, lo), hi)` 化简为
+`x - Max(x - hi, 0)`（板端捆绑的 librknnrt 1.6.0 无法 lowering `Min`）。两者都不改变
 输入输出合同或控制逻辑；主机侧转换通过不代表目标板 Runtime 已验证。
 命令协议、反馈 mode、力矩限制和 watchdog 的执行器 gate，以及板端 RKNN 和 RL 控制增益 gate，
 默认均为 `false`，因此当前默认行为是诊断态 fail closed。
 
 ### 7.3 12 维动作缩放和硬件映射
 
-每条腿的动作缩放为 `[0.25, 0.5, 0.5]`，四腿重复：
+每条腿的动作缩放为 `[0.125, 0.5, 0.5]`，四腿重复（hip 为训练侧
+`action_scale 0.5 × hip_reduction 0.25`）：
 
 ```text
-action_scale = [0.25, 0.5, 0.5,
-                0.25, 0.5, 0.5,
-                0.25, 0.5, 0.5,
-                0.25, 0.5, 0.5]
+action_scale = [0.125, 0.5, 0.5,
+                0.125, 0.5, 0.5,
+                0.125, 0.5, 0.5,
+                0.125, 0.5, 0.5]
 joint_target = default_angles + action * action_scale
 ```
 
