@@ -11,7 +11,7 @@
 namespace quadruped_policy
 {
 
-// These dimensions are part of the deployed RI-4438 HIM model contract.
+// 这些维度属于已部署 RI-4438 HIM 模型的接口约定。
 constexpr std::size_t kNumJoints = 12;
 constexpr std::size_t kNumActions = kNumJoints;
 constexpr std::size_t kSingleObservationSize = 47;
@@ -32,22 +32,12 @@ using Action = std::array<float, kActionSize>;
 using ObservationFrame = std::array<float, kSingleObservationSize>;
 using PolicyInput = std::array<float, kPolicyInputSize>;
 
-// The order is the order used by the training asset and by the motor config.
+// 顺序与训练资源和电机配置一致。
 constexpr JointArray kDefaultJointPosition = {
     0.0F, 0.9F, -1.8F,
     0.0F, 0.9F, -1.8F,
     0.0F, 0.9F, -1.8F,
     0.0F, 0.9F, -1.8F,
-};
-
-// HIM uses a smaller action range for hip joints.  This is deliberately kept
-// in the policy package so the deployment adapter cannot accidentally fall
-// back to one scalar scale for all twelve joints.
-constexpr Action kActionScale = {
-    0.125F, 0.5F, 0.5F,
-    0.125F, 0.5F, 0.5F,
-    0.125F, 0.5F, 0.5F,
-    0.125F, 0.5F, 0.5F,
 };
 
 constexpr char kExpectedInputName[] = "obs_history";
@@ -73,9 +63,7 @@ struct ObservationInput
     JointArray joint_velocity{};
     Action last_action{};
 
-    // Elapsed policy time, in seconds, measured from the current RL context.
-    // It is intentionally supplied by the caller: the builder has no wall
-    // clock and therefore remains deterministic in tests and replay tools.
+    // 自当前 RL 上下文开始经过的策略时间，单位为秒。由调用者提供；构造器不使用系统时间，因此测试和回放结果确定。
     double policy_time{0.0};
 };
 
@@ -122,13 +110,6 @@ inline JointArray actionToJointPosition(const Action& action,
     return target;
 }
 
-// Kept for source compatibility with standalone users. Production deployment
-// calls the overload above with values from its validated PolicyProfile.
-inline JointArray actionToJointPosition(const Action& action) noexcept
-{
-    return actionToJointPosition(action, kDefaultJointPosition, kActionScale);
-}
+}  // 命名空间结束：quadruped_policy
 
-}  // namespace quadruped_policy
-
-#endif  // QUADRUPED_POLICY_POLICY_TYPES_H_
+#endif  // 头文件保护结束：QUADRUPED_POLICY_POLICY_TYPES_H_。

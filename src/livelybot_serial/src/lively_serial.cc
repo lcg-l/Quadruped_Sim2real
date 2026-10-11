@@ -33,13 +33,7 @@ lively_serial::lively_serial(std::string *port, uint32_t baudrate)
     {
         _ser.setPort(port_name_); // 设置打开的串口名称
         _ser.setBaudrate(baudrate);
-        // Bound both receiver wake-up and writes.  The stop path can
-        // therefore propagate a failure and retry instead of waiting in an
-        // unbounded drain.
-        // The Livelybot CDC-ACM board can take several hundred milliseconds
-        // to accept the first frame after opening a composite interface.
-        // Keep the timeout used by the vendor SDK; a 100 ms timeout causes
-        // write() to return 0/8 and falsely latches a transport failure.
+        // 限制接收唤醒和写入等待时间，使停止路径可以报告失败并重试，而不是无限等待排空。Livelybot CDC-ACM 板打开复合接口后可能需数百毫秒才能接受首帧，因此沿用厂商 SDK 的超时值；100 ms 会导致 write() 只返回 0/8 字节并误锁存传输故障。
         serial::Timeout to = serial::Timeout::simpleTimeout(1000); // 创建timeout
         _ser.setTimeout(to);                                      // 设置串口的timeout
 
@@ -74,8 +68,7 @@ void lively_serial::recv_1for6_42()
         cdc_tr_message_head_data_s SOF{};
         try
         {
-            // Reads and writes use separate wrapper locks because CDC-ACM is
-            // full duplex. close() first clears init_flag and then takes both.
+            // CDC-ACM 为全双工，因此封装层对读写分别加锁。close() 先清除 init_flag，再获取两把锁。
             std::lock_guard<std::timed_mutex> read_lock(read_mutex_);
             if (!init_flag.load() || !_ser.isOpen())
             {
@@ -85,7 +78,7 @@ void lively_serial::recv_1for6_42()
             {
                 continue;
             }
-            if (SOF.head == 0xF7)      //  head
+            if (SOF.head == 0xF7)      // 帧头。
             {
                 if (_ser.read(&(SOF.cmd), 4) != 4)
                 {
@@ -93,7 +86,7 @@ void lively_serial::recv_1for6_42()
                     init_flag.store(false);
                     break;
                 }
-                if (SOF.crc8 == Get_CRC8_Check_Sum((uint8_t *)&(SOF.cmd), 3, 0xFF)) // cmd_id
+                if (SOF.crc8 == Get_CRC8_Check_Sum((uint8_t *)&(SOF.cmd), 3, 0xFF)) // 命令编号 cmd_id。
                 {
                     if (SOF.len > CDC_TR_MESSAGE_DATA_LEN)
                     {
@@ -113,13 +106,12 @@ void lively_serial::recv_1for6_42()
                     }
                     if (CRC16 != crc_ccitt(0xFFFF, (const uint8_t *)&cdc_rx_message_data, SOF.len))
                     {
-                        // Clear the complete fixed-size receive union on a
-                        // CRC failure; the old sizeof/sizeof(int) expression
-                        // only cleared the first quarter of the buffer.
+                        // CRC 失败时清空整个固定大小接收联合体；原 sizeof/sizeof(int) 表达式只清除了缓冲区前四分之一。
                         memset(&cdc_rx_message_data, 0, sizeof(cdc_rx_message_data));
                     }
                     else
                     {
+                        // 保留的代码示例（当前未启用）：
                         // printf("cmd %02X  ", SOF.cmd);
                         // for (int i = 0; i < SOF.len; i++)
                         // {
@@ -237,6 +229,7 @@ void lively_serial::recv_1for6_42()
                 }
                 else
                 {
+                    // 保留的代码示例（当前未启用）：
                     // ROS_ERROR("clcl");
                 }
             }
@@ -265,9 +258,7 @@ void lively_serial::set_run_flag(bool flag)
         return;
     }
 
-    // Never allow a caller to resurrect a closed or faulted transport by
-    // toggling the receiver flag alone. Reconnect must construct a fresh
-    // transport after the old topology has been retired.
+    // 不能只切换接收标志就重新启用已关闭或故障的传输。重连必须在旧拓扑释放后创建全新传输对象。
     std::lock_guard<std::timed_mutex> write_lock(write_mutex_);
     this->init_flag.store(!error_flag.load() && _ser.isOpen());
 }
@@ -286,8 +277,7 @@ void lively_serial::close(void)
     {
         if(_ser.isOpen())
         {
-            // Do not call serial::Serial::flush() here: it is an unbounded
-            // tcdrain() and close must remain a bounded lifecycle operation.
+            // 此处不要调用 serial::Serial::flush()，它使用无时间上限的 tcdrain()；关闭必须是有时间界限的生命周期操作。
             _ser.close();
         }
     }
@@ -348,6 +338,7 @@ bool lively_serial::send_2(
     cdc_tr_message->head.s.crc8 = Get_CRC8_Check_Sum(&(cdc_tr_message->head.data[1]), 3, 0xFF);
     cdc_tr_message->head.s.crc16 = crc_ccitt(0xFFFF, &(cdc_tr_message->data.data[0]), cdc_tr_message->head.s.len);
 
+    // 保留的代码示例（当前未启用）：
     // uint8_t *byte_ptr = (uint8_t *)&cdc_tr_message->head.s.head;
     // printf("send:\n");
     // for (size_t i = 0; i < cdc_tr_message->head.s.len + 7; i++)
@@ -408,9 +399,7 @@ bool lively_serial::flush_output(const std::chrono::milliseconds timeout)
     }
 
 #if defined(__linux__) && defined(TIOCOUTQ)
-    // serial::Serial intentionally hides its descriptor.  Open a separate
-    // non-blocking observer for TIOCOUTQ; it never reads or writes bytes.
-    // Polling this queue avoids the serial library's unbounded tcdrain().
+    // serial::Serial 不公开文件描述符，因此单独打开非阻塞观察描述符用于 TIOCOUTQ，且不读写任何字节。轮询输出队列可避免串口库无限等待的 tcdrain()。
     const int observer_fd = ::open(port_name_.c_str(), O_RDWR | O_NOCTTY | O_NONBLOCK);
     if (observer_fd < 0)
     {

@@ -7,7 +7,7 @@ find_package(catkin REQUIRED COMPONENTS
   geometry_msgs
   sensor_msgs
 )
-# Generate messages in the 'msg' folder
+# 生成 msg 目录中的消息。
 add_message_files(
   FILES
   test.msg
@@ -16,10 +16,10 @@ add_message_files(
   HighState.msg
   IMU.msg
   LowCmd.msg
-#   Message2.msg
+# 消息文件：Message2.msg。
 )
 
-# Generate added messages and services with any dependencies listed here
+# 生成新增消息和服务，并使用此处列出的依赖。
 generate_messages(
   DEPENDENCIES
   std_msgs
@@ -35,9 +35,7 @@ catkin_package(
   sensor_msgs 
 )
 
-#############
-## Install ##
-#############
+# 安装配置。
 install(
   DIRECTORY include/${PROJECT_NAME}/
   DESTINATION ${CATKIN_PACKAGE_INCLUDE_DESTINATION}

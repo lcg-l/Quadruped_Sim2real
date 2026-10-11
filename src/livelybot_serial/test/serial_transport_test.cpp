@@ -126,4 +126,4 @@ TEST(SerialTransport, RejectsInvalidFramesAndNullPort)
     EXPECT_FALSE(null_transport.is_ready());
 }
 
-}  // namespace
+}  // 命名空间结束。

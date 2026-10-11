@@ -1,0 +1,21 @@
+# Catkin 构建产物和工作区元数据
+/build/
+/devel/
+/install/
+/logs/
+/.catkin_tools/
+
+# Python 字节码和测试缓存
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# 本地备份、编辑器临时文件和一次性工作文件
+.backup/
+.bak*/
+*.bak
+*.bak-*
+*.orig
+*.rej
+*~
+.tmp_*

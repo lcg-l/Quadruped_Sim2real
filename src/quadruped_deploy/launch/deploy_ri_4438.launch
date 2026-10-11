@@ -1,0 +1,58 @@
+<?xml version="1.0"?>
+<!-- ri_4438 部署入口。源码目录中的脚本显式传入 policy_root；默认值指向 quadruped_deploy 包共享目录下安装的策略树。 -->
+<launch>
+  <arg name="policy_root" default="$(find quadruped_deploy)/policy"/>
+  <arg name="policy_name" default="himloco"/>
+  <!-- 前空翻的 CPU 回放回归问题解决前，保持禁用。 -->
+  <arg name="front_flip_enabled" default="false"/>
+
+  <arg name="devices_config_path" default="$(arg policy_root)/devices.yaml"/>
+  <arg name="joy_config_path" default="$(arg policy_root)/joy.yaml"/>
+  <arg name="hardware_config_path" default="$(arg policy_root)/ri_4438_hardware.yaml"/>
+  <arg name="safety_config_path" default="$(arg policy_root)/safety.yaml"/>
+  <arg name="policy_config_path" default="$(arg policy_root)/$(arg policy_name)/config.yaml"/>
+  <arg name="policy_model_path" default="$(arg policy_root)/$(arg policy_name)/policy.rknn"/>
+  <arg name="policy_metadata_path" default="$(arg policy_root)/$(arg policy_name)/metadata.yaml"/>
+
+  <!-- 观测日志默认启用，使每次运行都留下记录。 -->
+  <arg name="obs_logging_enabled" default="true"/>
+  <arg name="obs_logging_save_path" default="$(env HOME)/sim2real_logs"/>
+  <arg name="obs_logging_max_storage_gb" default="0.5"/>
+
+  <!-- livelybot_serial 使用的全局机器人参数。 -->
+  <rosparam file="$(arg devices_config_path)" command="load"/>
+  <rosparam file="$(arg hardware_config_path)" command="load"/>
+
+  <node pkg="yesense_imu" type="yesense_imu_node" name="yesense_imu_node"
+        required="false" output="screen" respawn="true" respawn_delay="3">
+    <rosparam file="$(arg devices_config_path)" command="load"/>
+  </node>
+
+  <include file="$(find quadruped_deploy)/launch/joy_teleop.launch">
+    <arg name="policy_root" value="$(arg policy_root)"/>
+    <arg name="policy_name" value="$(arg policy_name)"/>
+    <arg name="devices_config_path" value="$(arg devices_config_path)"/>
+    <arg name="joy_config_path" value="$(arg joy_config_path)"/>
+  </include>
+
+  <node pkg="quadruped_deploy" type="quadruped_deploy_node"
+        name="quadruped_deploy_node" output="screen" required="true">
+    <rosparam file="$(arg hardware_config_path)" command="load"/>
+    <rosparam file="$(arg joy_config_path)" command="load"/>
+    <rosparam file="$(arg safety_config_path)" command="load"/>
+    <rosparam file="$(arg policy_config_path)" command="load"/>
+    <rosparam file="$(arg policy_metadata_path)" command="load"
+              ns="policy_metadata"/>
+
+    <param name="front_flip_enabled" value="$(arg front_flip_enabled)"/>
+    <param name="flip_trajectory_dir" value="$(arg policy_root)/stage_wise_flips"/>
+    <param name="policy_name" value="$(arg policy_name)"/>
+    <param name="policy_config_path" value="$(arg policy_config_path)"/>
+    <param name="policy_model_path" value="$(arg policy_model_path)"/>
+    <param name="policy_metadata_path" value="$(arg policy_metadata_path)"/>
+
+    <param name="obs_logging/enabled" value="$(arg obs_logging_enabled)"/>
+    <param name="obs_logging/save_path" value="$(arg obs_logging_save_path)"/>
+    <param name="obs_logging/max_storage_gb" value="$(arg obs_logging_max_storage_gb)"/>
+  </node>
+</launch>

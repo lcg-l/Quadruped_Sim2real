@@ -4,39 +4,43 @@
   <version>0.0.2</version>
   <description>The yesense_imu package</description>
 
-  <!-- One maintainer tag required, multiple allowed, one person per tag --> 
-  <!-- Example:  -->
-  <!-- <maintainer email="jane.doe@example.com">Jane Doe</maintainer> -->
+  <!-- 至少需要一个 maintainer 标签，可有多个，每个标签对应一位维护者。 -->
+  <!-- 示例： -->
+  <!-- 保留的代码示例（当前未启用）：
+  <maintainer email="jane.doe@example.com">Jane Doe</maintainer> -->
   <maintainer email="mail@floriansteinhardt.de">Florian Steinhardt</maintainer>
 
 
-  <!-- One license tag required, multiple allowed, one license per tag -->
-  <!-- Commonly used license strings: -->
-  <!--   BSD, MIT, Boost Software License, GPLv2, GPLv3, LGPLv2.1, LGPLv3 -->
+  <!-- 至少需要一个 license 标签，可有多个，每个标签对应一个许可证。 -->
+  <!-- 常用许可证名称： -->
+  <!-- 许可证标识示例：BSD、MIT、Boost Software License、GPLv2、GPLv3、LGPLv2.1、LGPLv3。 -->
   <license>BSD</license>
 
 
-  <!-- Url tags are optional, but mutiple are allowed, one per tag -->
-  <!-- Optional attribute type can be: website, bugtracker, or repository -->
-  <!-- Example: -->
-  <!-- <url type="website">http://wiki.ros.org/mpu6050_serial_to_imu</url> -->
+  <!-- url 标签可选，可有多个，每个标签对应一个地址。 -->
+  <!-- 可选 type 属性为 website、bugtracker 或 repository。 -->
+  <!-- 示例： -->
+  <!-- 保留的代码示例（当前未启用）：
+  <url type="website">http://wiki.ros.org/mpu6050_serial_to_imu</url> -->
 
 
-  <!-- Author tags are optional, mutiple are allowed, one per tag -->
-  <!-- Authors do not have to be maintianers, but could be -->
-  <!-- Example: -->
-  <!-- <author email="jane.doe@example.com">Jane Doe</author> -->
+  <!-- author 标签可选，可有多个，每个标签对应一位作者。 -->
+  <!-- 作者不必是维护者，也可以兼任维护者。 -->
+  <!-- 示例： -->
+  <!-- 保留的代码示例（当前未启用）：
+  <author email="jane.doe@example.com">Jane Doe</author> -->
 
 
-  <!-- The *_depend tags are used to specify dependencies -->
-  <!-- Dependencies can be catkin packages or system dependencies -->
-  <!-- Examples: -->
+  <!-- 使用 *_depend 标签声明依赖。 -->
+  <!-- 依赖可以是 catkin 包，也可以是系统依赖。 -->
+  <!-- 示例： -->
 
-  <!-- Use buildtool_depend for build tool packages: -->
-  <!--   <buildtool_depend>catkin</buildtool_depend> -->
+  <!-- 构建工具包使用 buildtool_depend： -->
+  <!-- 保留的代码示例（当前未启用）：
+  <buildtool_depend>catkin</buildtool_depend> -->
   <buildtool_depend>catkin</buildtool_depend>
 
-  <!-- Use build_depend for packages you need at compile time: -->
+  <!-- 编译期需要的包使用 build_depend： -->
   <build_depend>roscpp</build_depend>
   <build_depend>rospy</build_depend>
   <build_depend>geometry_msgs</build_depend>
@@ -49,8 +53,8 @@
   <build_depend>message_generation</build_depend>
   <build_depend>using_markers</build_depend>
   <build_depend>visualization_msgs</build_depend>
-   
-  <!-- Use run_depend for packages you need at runtime: -->
+
+  <!-- 运行期需要的包使用 run_depend： -->
   <run_depend>roscpp</run_depend>
   <run_depend>rospy</run_depend>
   <run_depend>imu_tools</run_depend>
@@ -66,12 +70,13 @@
   <run_depend>visualization_msgs</run_depend>
   <run_depend>message_runtime</run_depend>
 
-  <!-- Use test_depend for packages you need only for testing: -->
-  <!--   <test_depend>gtest</test_depend> -->
+  <!-- 仅测试需要的包使用 test_depend： -->
+  <!-- 保留的代码示例（当前未启用）：
+  <test_depend>gtest</test_depend> -->
 
-  <!-- The export tag contains other, unspecified, tags -->
+  <!-- export 标签包含其他未指定的标签。 -->
   <export>
-    <!-- Other tools can request additional information be placed here -->
+    <!-- 其他工具可要求在此添加信息。 -->
 
   </export>
 </package>

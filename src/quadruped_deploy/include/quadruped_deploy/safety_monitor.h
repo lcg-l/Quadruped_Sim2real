@@ -14,9 +14,7 @@ struct SafetyMonitorConfig
     double gravity_max_norm{1.20};
 };
 
-// Sensor-only checks live here so the ROS callbacks and the control loops use
-// exactly the same finite-value and freshness rules.  The class has no ROS or
-// hardware dependency and is consequently usable in host-side tests.
+// 传感器检查集中在此，使 ROS 回调与控制循环使用完全一致的有限值和新鲜度规则。此类不依赖 ROS 或硬件，可用于主机侧测试。
 class SafetyMonitor
 {
 public:
@@ -35,6 +33,6 @@ private:
     SafetyMonitorConfig config_{};
 };
 
-}  // namespace quadruped_deploy
+}  // 命名空间结束：quadruped_deploy
 
-#endif  // QUADRUPED_DEPLOY_SAFETY_MONITOR_H_
+#endif  // 头文件保护结束：QUADRUPED_DEPLOY_SAFETY_MONITOR_H_。

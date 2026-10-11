@@ -3,9 +3,7 @@ project(livelybot_serial)
 
 add_compile_options(-std=c++17 -Wall -Wextra -Wpedantic -Wno-deprecated-declarations)
 
-# Optional race detector build for the receiver/topology concurrency tests.
-# Keep it opt-in because ROS/serial dependencies on the target machine may
-# not all be instrumented in a normal deployment build.
+# 接收线程和拓扑并发测试可选启用竞态检测。默认不启用，因为目标机上的 ROS 和串口依赖通常未全部插桩。
 option(LIVELYBOT_SERIAL_ENABLE_TSAN
        "Build livelybot_serial and tests with ThreadSanitizer" OFF)
 if(LIVELYBOT_SERIAL_ENABLE_TSAN)
@@ -16,9 +14,10 @@ if(LIVELYBOT_SERIAL_ENABLE_TSAN)
       "${CMAKE_EXE_LINKER_FLAGS} -fsanitize=thread")
 endif()
 
+# 保留的代码示例（当前未启用）：
 # add_definitions(-DDEBUG)
 
-# Find catkin
+# 查找 catkin。
 find_package(catkin REQUIRED COMPONENTS
     roscpp
     std_msgs

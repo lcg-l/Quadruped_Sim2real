@@ -6,16 +6,13 @@
 namespace quadruped_fsm
 {
 
-// Deterministic 12-joint smoothstep trajectory.  It has no clock and is safe
-// to call from a real-time loop: the caller supplies elapsed time.
+// 确定性的 12 关节平滑插值轨迹，不依赖自身时钟；调用者提供已运行时间，因此可安全用于实时循环。
 class PoseInterpolator
 {
 public:
     PoseInterpolator() noexcept = default;
 
-    // Starts a trajectory.  Returns false and leaves the previous trajectory
-    // untouched when a pose or duration is non-finite.  A zero duration is a
-    // valid immediate transition to the target pose.
+    // 启动轨迹。姿态或时长包含非有限值时返回 false，且保持原轨迹不变。零时长表示立即切换到目标姿态。
     bool start(const JointArray& from,
               const JointArray& to,
               double duration_sec) noexcept;
@@ -38,6 +35,6 @@ private:
     bool active_{false};
 };
 
-}  // namespace quadruped_fsm
+}  // 命名空间结束：quadruped_fsm
 
-#endif  // QUADRUPED_FSM_POSE_INTERPOLATOR_H
+#endif  // 头文件保护结束：QUADRUPED_FSM_POSE_INTERPOLATOR_H。

@@ -1,5 +1,4 @@
-# IMU消息：惯性测量单元数据
-# IMU message: Inertial Measurement Unit data
+# IMU 消息：惯性测量单元数据。
 
 float32[4] quaternion     # 四元数 [w, x, y, z]
 float32[3] gyroscope      # 陀螺仪数据 [wx, wy, wz] (rad/s)

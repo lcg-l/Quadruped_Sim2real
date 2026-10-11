@@ -1,18 +1,13 @@
 <?xml version="1.0"?>
-<!-- 启动 Logitech 手柄 + joy_teleop 映射, 发布 /cmd_vel 和 /joy_msg.
-     不依赖任何人形机器人专用的 humanoid_driver. -->
+<!-- 自动识别手柄模式，统一实体按键含义，发布 /joy、/joy_msg 和 /cmd_vel。 -->
 <launch>
   <arg name="policy_root" default="$(find quadruped_deploy)/policy"/>
   <arg name="policy_name" default="himloco"/>
   <arg name="devices_config_path" default="$(arg policy_root)/devices.yaml"/>
   <arg name="joy_config_path" default="$(arg policy_root)/joy.yaml"/>
 
-  <node pkg="joy" type="joy_node" name="joy_node">
-    <rosparam file="$(arg devices_config_path)" command="load"/>
-  </node>
-
   <rosparam file="$(arg joy_config_path)" command="load"/>
-  <node pkg="joy_teleop" type="joy_teleop.py" name="joy_teleop">
-    <param name="policy_name" value="$(arg policy_name)"/>
+  <node pkg="quadruped_deploy" type="joystick_adapter.py" name="joy_teleop" output="screen">
+    <rosparam file="$(arg devices_config_path)" command="load"/>
   </node>
 </launch>

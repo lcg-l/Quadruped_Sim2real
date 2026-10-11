@@ -19,6 +19,7 @@ namespace livelybot_serial
         bool params_ok = true;
         if (n.getParam("robot/Seial_baudrate", Seial_baudrate))
         {
+            // 保留的代码示例（当前未启用）：
             // ROS_INFO("Got params seial_baudrate: %s",seial_baudrate.c_str());
         }
         else
@@ -28,6 +29,7 @@ namespace livelybot_serial
         }
         if (n.getParam("robot/robot_name", robot_name))
         {
+            // 保留的代码示例（当前未启用）：
             // ROS_INFO("Got params robot_name: %s",robot_name.c_str());
         }
         else
@@ -37,6 +39,7 @@ namespace livelybot_serial
         }
         if (n.getParam("robot/CANboard_num", CANboard_num))
         {
+            // 保留的代码示例（当前未启用）：
             // ROS_INFO("Got params CANboard_num: %d",CANboard_num);
         }
         else
@@ -152,17 +155,14 @@ namespace livelybot_serial
             error_check_thread_.join();
         }
 
-        // Publish thread only consumes value snapshots, but stop it before
-        // retiring the final topology to keep shutdown deterministic.
+        // 发布线程只读取值快照，但仍需在释放最终拓扑前停止，保证关闭流程确定有序。
         publish_joint_state.store(false);
         if (pub_thread_.joinable())
         {
             pub_thread_.join();
         }
 
-        // MODE_STOP is the only bounded safety operation required at object
-        // teardown.  Do not send reset commands after the topology has been
-        // retired, and never block in tcdrain().
+        // 对象销毁时只需要执行有时间界限的 MODE_STOP 操作。拓扑释放后不再发送复位命令，也不得阻塞在 tcdrain() 中。
         if (topology_ready_.load())
         {
             stop_and_flush(3U);
@@ -207,7 +207,7 @@ namespace livelybot_serial
         {
             sensor_msgs::JointState joint_state_msg;
 
-            // Fill in the joint state message
+            // 填充关节状态消息。
             joint_state_msg.header.stamp = ros::Time::now();
 
             std::vector<motor_feedback_snapshot> snapshots;
@@ -233,10 +233,10 @@ namespace livelybot_serial
                     joint_state_msg.effort.push_back(snapshot.state.torque);
                 }
             }
-            // Publish the joint state message
+            // 发布关节状态消息。
             joint_state_pub_.publish(joint_state_msg);
 
-            // Sleep to maintain the loop rate
+            // 休眠以维持循环频率。
             rate.sleep();
         }
     }
@@ -471,44 +471,11 @@ namespace livelybot_serial
         return true;
     }
 
-    bool robot::set_motor_pd_command(const std::size_t index,
-                                     const float position,
-                                     const float velocity,
-                                     const float torque,
-                                     const float kp,
-                                     const float kd)
-    {
-        // Legacy staging API. Multi-motor control should use the batch API
-        // so no SDK command can interleave between staging and transmission.
-        std::unique_lock<std::mutex> tx_lock(tx_mutex_);
-        std::shared_lock<std::shared_mutex> topology_lock(topology_mutex_);
-        if (!topology_ready_.load() || fault_latched_.load() || control_type != 12 ||
-            index >= Motors.size() ||
-            Motors[index] == nullptr)
-        {
-            return false;
-        }
-        if (!std::isfinite(position) || !std::isfinite(velocity) ||
-            !std::isfinite(torque) || !std::isfinite(kp) || !std::isfinite(kd) ||
-            kp < 0.0F || kd < 0.0F)
-        {
-            return false;
-        }
-        // Match the reference deployment: control_type 12 selects the 0xB0
-        // PVT frame through the SDK dispatch. Do not silently send the legacy
-        // 0x93 frame for a configuration that specifies control_type 12.
-        Motors[index]->fresh_cmd_int16(position, velocity, torque, kp,
-                                       0.0F, kd, 0.0F, 0.0F, 0.0F);
-        return true;
-    }
-
-
     bool robot::send_motor_pd_commands(
         const motor_pd_command* commands, const std::size_t count,
         const std::uint64_t expected_topology_generation)
     {
-        // Use the same lock order as stop/query/reconnect. Do not call the
-        // public setters or motor_send_2(): they acquire tx_mutex_ again.
+        // 沿用停止、查询、重连路径的锁顺序。不要调用公共设置接口或 motor_send_2()，它们会再次获取 tx_mutex_。
         std::unique_lock<std::mutex> tx_lock(tx_mutex_);
         std::shared_lock<std::shared_mutex> topology_lock(topology_mutex_);
         if (commands == nullptr || count == 0U || count != Motors.size() ||
@@ -519,7 +486,7 @@ namespace livelybot_serial
             return false;
         }
 
-        // Reject the complete batch before touching any port's command slots.
+        // 写入任何端口命令槽之前，先验证并拒绝整批无效命令。
         for (std::size_t i = 0U; i < count; ++i)
         {
             const motor_pd_command& command = commands[i];
@@ -542,8 +509,7 @@ namespace livelybot_serial
         {
             return false;
         }
-        // Actual port writes are sequential; false may mean a partial send.
-        // The caller must follow its existing fault/stop path on failure.
+        // 实际按顺序写入各端口；返回 false 时可能已经部分发送。调用者必须走现有故障停机路径。
         return motor_send_2_unlocked();
     }
 
@@ -648,8 +614,7 @@ namespace livelybot_serial
         }
         ::closedir(directory);
 
-        // Match the reference project's controller ordering while making it
-        // deterministic across filesystems whose readdir order differs.
+        // 保持参考项目的控制器排序，同时消除不同文件系统 readdir 顺序带来的不确定性。
         std::sort(ports.begin(), ports.end());
         std::reverse(ports.begin(), ports.end());
         return ports;
@@ -658,8 +623,7 @@ namespace livelybot_serial
 
     void robot::clear_topology_unlocked()
     {
-        // Stop and join receivers before deleting either serial objects or
-        // motors.  A receiver may hold a local motor pointer for one frame.
+        // 删除串口对象或电机之前，停止并等待接收线程结束。接收线程处理一帧时可能持有局部电机指针。
         for (lively_serial *transport : ser)
         {
             if (transport != nullptr)
@@ -676,11 +640,7 @@ namespace livelybot_serial
         }
         ser_recv_threads.clear();
 
-        // Clear receiver maps before their transport objects are released.
-        // Retire the board/port/motor owners before deleting the serial
-        // parent they reference; no object destructor should retain a
-        // dangling transport pointer even though receivers are already
-        // joined.
+        // 释放传输对象前先清空接收映射。先释放通信板、端口和电机，再删除它们引用的串口父对象；即使接收线程已结束，也不应让析构函数保留悬空传输指针。
         for (lively_serial *transport : ser)
         {
             if (transport != nullptr)
@@ -689,8 +649,7 @@ namespace livelybot_serial
             }
         }
 
-        // canboard owns canport, and canport owns motor.  The index vectors
-        // are non-owning and must be cleared around that destruction.
+        // canboard 拥有 canport，canport 拥有 motor。索引向量不持有所有权，必须配合对象销毁进行清理。
         CANPorts.clear();
         Motors.clear();
         CANboards.clear();
@@ -872,9 +831,7 @@ namespace livelybot_serial
                 return false;
             }
 
-            // Build transport order from explicit serial_id references in the
-            // topology. Neither YAML sequence order nor /dev enumeration order is
-            // used to associate a leg with a controller.
+            // 通过拓扑中显式的 serial_id 引用建立传输顺序。不使用 YAML 排列顺序或 /dev 枚举顺序关联腿与控制器。
             for (const int serial_id : serial_ids)
             {
                 const std::size_t binding_index = static_cast<std::size_t>(serial_id - 1);
@@ -883,7 +840,7 @@ namespace livelybot_serial
                 if (serial_pid_vid(target.c_str()) <= 0)
                 {
                     topology_error_ = "serial device for role " + binding.role +
-                                      " is not a supported HTDW controller: " + target;
+                                      " is not a supported RI controller: " + target;
                     return false;
                 }
                 ROS_INFO("Serial id %d role %s: %s -> %s", serial_id,
@@ -903,9 +860,7 @@ namespace livelybot_serial
                     topology_error_ = "serial port failed to open: " + port;
                     return false;
                 }
-                // Insert the still-owned pointer first. If vector growth
-                // throws, unique_ptr closes the transport; only release
-                // ownership after the index insertion succeeds.
+                // 先插入仍由智能指针持有的裸指针。若向量扩容抛出异常，unique_ptr 会关闭传输；索引插入成功后才转移所有权。
                 ser.push_back(transport.get());
                 transport.release();
             }
@@ -930,10 +885,7 @@ namespace livelybot_serial
         try
         {
             CANboards.reserve(static_cast<std::size_t>(CANboard_num));
-            // The configured serial count is also the upper bound for CAN
-            // ports. Reserve the non-owning index vector before constructing
-            // boards so a later allocation failure cannot interrupt ownership
-            // transfer.
+            // 配置的串口数量也是 CAN 端口数量上限。构造通信板前，先为非拥有型索引向量预留容量，避免后续分配失败中断所有权转移。
             CANPorts.reserve(ser.size());
             for (int board_id = 1; board_id <= CANboard_num; ++board_id)
             {
@@ -976,9 +928,7 @@ namespace livelybot_serial
     {
         try
         {
-            // Reserve before creating threads. This prevents a vector
-            // reallocation failure from destroying a joinable temporary
-            // thread and calling std::terminate().
+            // 创建线程前预留容量，避免向量重新分配失败时析构仍可 join 的临时线程，进而触发 std::terminate()。
             ser_recv_threads.reserve(ser.size());
             for (lively_serial *transport : ser)
             {
@@ -1012,8 +962,7 @@ namespace livelybot_serial
             return false;
         }
 
-        // Perform only protocol operations against the complete, private
-        // topology.  No public API can observe it until this method returns.
+        // 只对已完整构造且尚未公开的拓扑执行协议操作。本方法返回前，公共接口均无法看到该拓扑。
         slave_v = 3.0f;
         for (canboard& board : CANboards)
         {
@@ -1063,10 +1012,7 @@ namespace livelybot_serial
 
     bool robot::rebuild_topology()
     {
-        // Publish the gate before waiting for the transaction mutex. New
-        // control/snapshot calls must fail closed immediately while a
-        // reconnect is pending, rather than queueing behind a half-retired
-        // topology.
+        // 等待事务锁前先关闭门控。重连待处理时，新控制或快照调用必须立即拒绝，不能排队等待部分释放的拓扑。
         topology_ready_.store(false);
         fault_latched_.store(true);
         std::lock_guard<std::mutex> tx_lock(tx_mutex_);
@@ -1092,9 +1038,7 @@ namespace livelybot_serial
             topology_error_ = "topology rebuild failed with an unknown exception";
         }
 
-        // A reconnect worker must never terminate the process because an
-        // allocation or transport setup unexpectedly threw. Retire anything
-        // partially built while the exclusive topology lock is still held.
+        // 重连线程不能因意外的分配或传输初始化异常而终止进程。仍持有拓扑独占锁时，清理所有部分构造的对象。
         clear_topology_unlocked();
         fault_latched_.store(true);
         topology_ready_.store(false);
@@ -1132,10 +1076,7 @@ namespace livelybot_serial
             if (transport_error)
             {
                 fault_latched_.store(true);
-                // Best effort: if the device is still responsive, put every
-                // port into its existing MODE_STOP before retiring it.  The
-                // operation is bounded and its bool result is intentionally
-                // ignored here because reconnect will retry the whole path.
+                // 尽力停止：设备仍有响应时，释放端口前先发送现有 MODE_STOP。操作有时间界限；此处有意忽略布尔返回值，因为重连会重试整个流程。
                 stop_and_flush(3U);
                 if (error_check_running_.load() && ros::ok() && rebuild_topology())
                 {
@@ -1219,8 +1160,7 @@ namespace livelybot_serial
         }
         else
         {
-            // A feedback query must never fall back to a zero-velocity
-            // control command while position PD is running.
+            // 位置 PD 运行时，反馈查询绝不能回退为零速度控制命令。
             return motor_query_result::unsupported;
         }
         return all_ok ? motor_query_result::sent : motor_query_result::transport_error;
@@ -1562,9 +1502,7 @@ namespace livelybot_serial
             return false;
         }
 
-        // Require `repetitions` complete rounds, while allowing the same
-        // number of transient retry rounds. The wall-clock deadline remains
-        // the hard outer bound for lock contention and retry scheduling.
+        // 要求完成 repetitions 轮完整发送，并允许相同数量的瞬时失败重试轮次。实际时间截止点仍是锁竞争和重试调度的硬上限。
         const unsigned int max_attempts = repetitions * 2U;
         unsigned int successful_rounds = 0U;
         unsigned int attempts = 0U;
@@ -1596,9 +1534,7 @@ namespace livelybot_serial
                 const auto remaining =
                     std::chrono::duration_cast<std::chrono::milliseconds>(
                         deadline - std::chrono::steady_clock::now());
-                // The receiver holds the shared serial I/O lock during its
-                // bounded read.  Allow one complete read timeout here before
-                // declaring the stop transaction failed.
+                // 接收线程在有界读取期间持有串口共享锁。判定停止事务失败前，允许等待一个完整读取超时周期。
                 constexpr std::int64_t kStopDrainBudgetMs = 250;
                 const auto drain_budget = std::chrono::milliseconds(
                     std::max<std::int64_t>(1, std::min<std::int64_t>(

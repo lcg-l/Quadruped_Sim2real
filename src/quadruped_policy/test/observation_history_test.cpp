@@ -14,7 +14,7 @@ ObservationFrame constantFrame(float value)
     return frame;
 }
 
-}  // namespace
+}  // 命名空间结束。
 
 TEST(ObservationHistoryTest, ResetReplicatesTheFirstFrameSixTimes)
 {
@@ -67,4 +67,4 @@ TEST(ObservationHistoryTest, ClearRequiresAnewContext)
     EXPECT_THROW(history.currentFirst(), std::logic_error);
 }
 
-}  // namespace quadruped_policy
+}  // 命名空间结束：quadruped_policy

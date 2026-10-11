@@ -3,17 +3,6 @@
 namespace quadruped_fsm
 {
 
-namespace
-{
-
-void synchronizeAliases(FsmOutput& output) noexcept
-{
-    output.request_hardware_stop = output.request_stop;
-    output.zero_velocity_command = output.zero_velocity;
-}
-
-}  // namespace
-
 const char* controlStateName(const ControlState state) noexcept
 {
     switch (state) {
@@ -24,6 +13,7 @@ const char* controlStateName(const ControlState state) noexcept
         case ControlState::RL_ACTIVE: return "RUN";
         case ControlState::LYING_DOWN: return "SIT_TRANSITION";
         case ControlState::FAULT_STOP: return "FAULT_STOP";
+        case ControlState::FLIP_ACTIVE: return "FLIP";
     }
     return "UNKNOWN";
 }
@@ -31,11 +21,12 @@ const char* controlStateName(const ControlState state) noexcept
 const char* controlEventName(const ControlEvent event) noexcept
 {
     switch (event) {
+        case ControlEvent::FRONT_FLIP_REQUEST: return "FRONT_FLIP_REQUEST";
+        case ControlEvent::LEFT_FLIP_REQUEST: return "LEFT_FLIP_REQUEST";
+        case ControlEvent::RIGHT_FLIP_REQUEST: return "RIGHT_FLIP_REQUEST";
+        case ControlEvent::BACK_FLIP_REQUEST: return "BACK_FLIP_REQUEST";
         case ControlEvent::NONE: return "NONE";
-        case ControlEvent::ENABLE_REQUEST: return "ENABLE_REQUEST";
         case ControlEvent::DISABLE_REQUEST: return "DISABLE_REQUEST";
-        case ControlEvent::TOGGLE_STAND_REQUEST: return "TOGGLE_STAND_REQUEST";
-        case ControlEvent::TOGGLE_RL_REQUEST: return "TOGGLE_RL_REQUEST";
         case ControlEvent::EMERGENCY_STOP: return "EMERGENCY_STOP";
         case ControlEvent::HARDWARE_FAULT: return "HARDWARE_FAULT";
         case ControlEvent::STAND_REQUEST: return "STAND_REQUEST";
@@ -56,11 +47,7 @@ const char* poseTargetName(const PoseTarget target) noexcept
 }
 
 ControlStateMachine::ControlStateMachine(const StateMachineConfig& config) noexcept
-    : config_(config),
-      // A reference-project Start/RB command may be the first valid joystick
-      // frame after startup.  A neutral rearm is still required after a
-      // stream timeout, but startup itself does not manufacture a fault.
-      joystick_rearm_required_(false)
+    : config_(config)
 {
 }
 
@@ -71,8 +58,6 @@ FsmOutput ControlStateMachine::makeOutput() const noexcept
     output.generation = generation_;
     output.accept_policy_action = (state_ == ControlState::RL_ACTIVE);
     output.zero_velocity = !output.accept_policy_action;
-    output.joystick_rearm_required = joystick_rearm_required_;
-    synchronizeAliases(output);
     return output;
 }
 
@@ -81,14 +66,14 @@ FsmOutput ControlStateMachine::transitionTo(const ControlState next) noexcept
     const ControlState previous = state_;
     const bool changed = previous != next;
     if (changed) {
+        if (next == ControlState::FLIP_ACTIVE) sit_after_flip_ = false;
         state_ = next;
         ++generation_;
     }
 
     FsmOutput output = makeOutput();
     output.state_changed = changed;
-    // Entering or leaving RL invalidates the policy history and any action
-    // that may be in flight in another thread.
+    // 进入或退出 RL 会使策略历史及其他线程中尚未完成的动作失效。
     output.reset_policy_context = changed &&
         ((previous == ControlState::RL_ACTIVE) || (next == ControlState::RL_ACTIVE));
 
@@ -100,18 +85,12 @@ FsmOutput ControlStateMachine::transitionTo(const ControlState next) noexcept
         output.pose_target = PoseTarget::PRONE;
     }
 
-    if (changed && next == ControlState::PRONE_ENABLED && previous == ControlState::PRONE_DISABLED) {
-        output.request_hardware_enable = true;
-        output.capture_current_pose = true;
-    }
-    synchronizeAliases(output);
     return output;
 }
 
 FsmOutput ControlStateMachine::stopToDisabled() noexcept
 {
-    // A hardware fault is latched.  A later Back/Center cannot silently
-    // convert it into a recoverable enabled state.
+    // 硬件故障会锁存。之后按 Back/Center 不能悄悄将其变为可恢复的使能状态。
     if (state_ == ControlState::FAULT_STOP) {
         FsmOutput output = makeOutput();
         ++generation_;
@@ -119,7 +98,6 @@ FsmOutput ControlStateMachine::stopToDisabled() noexcept
         output.request_stop = true;
         output.zero_velocity = true;
         output.reset_policy_context = true;
-        synchronizeAliases(output);
         return output;
     }
 
@@ -132,7 +110,6 @@ FsmOutput ControlStateMachine::stopToDisabled() noexcept
     output.request_stop = true;
     output.zero_velocity = true;
     output.reset_policy_context = previous == ControlState::RL_ACTIVE;
-    synchronizeAliases(output);
     return output;
 }
 
@@ -147,14 +124,12 @@ FsmOutput ControlStateMachine::stopToFault() noexcept
     output.request_stop = true;
     output.zero_velocity = true;
     output.reset_policy_context = (previous == ControlState::RL_ACTIVE);
-    synchronizeAliases(output);
     return output;
 }
 
-FsmOutput ControlStateMachine::stopForJoystickLoss() noexcept
+FsmOutput ControlStateMachine::sitForJoystickLoss() noexcept
 {
-    joystick_rearm_required_ = true;
-    return stopToDisabled();
+    return transitionTo(ControlState::LYING_DOWN);
 }
 
 bool ControlStateMachine::shouldFault(const FsmInput& input) const noexcept
@@ -166,25 +141,20 @@ bool ControlStateMachine::shouldFault(const FsmInput& input) const noexcept
            !input.imu_healthy;
 }
 
-bool ControlStateMachine::shouldStopForJoystickLoss(
+bool ControlStateMachine::shouldSitForJoystickLoss(
     const FsmInput& input) const noexcept
 {
-    if (!config_.stop_on_joystick_loss ||
+    if (!config_.sit_on_joystick_loss ||
         state_ == ControlState::PRONE_DISABLED ||
         state_ == ControlState::FAULT_STOP) {
         return false;
     }
-    return !input.joystick_fresh;
-}
-
-void ControlStateMachine::updateJoystickRearm(
-    const FsmInput& input) noexcept
-{
-    if (state_ == ControlState::PRONE_DISABLED &&
-        joystick_rearm_required_ && input.joystick_fresh &&
-        input.joystick_neutral) {
-        joystick_rearm_required_ = false;
+    if (state_ == ControlState::PRONE_ENABLED ||
+        state_ == ControlState::LYING_DOWN ||
+        state_ == ControlState::FLIP_ACTIVE) {
+        return false;  // 完成正在执行的轨迹，并继续保持 SIT。
     }
+    return !input.joystick_fresh;
 }
 
 bool ControlStateMachine::poweredTransitionPermitted(
@@ -192,24 +162,52 @@ bool ControlStateMachine::poweredTransitionPermitted(
 {
     return input.actuation_permitted && input.motor_feedback_healthy &&
            (!config_.require_healthy_imu_for_enable || input.imu_healthy) &&
-           (!config_.require_fresh_joystick_for_enable || input.joystick_fresh) &&
-           !joystick_rearm_required_;
+           (!config_.require_fresh_joystick_for_enable || input.joystick_fresh);
 }
 
 FsmOutput ControlStateMachine::handle(const ControlEvent event, const FsmInput& input) noexcept
 {
-    // A health failure has priority over ordinary user requests whenever the
-    // robot is powered.  PRONE_DISABLED is allowed to wait for healthy
-    // feedback before accepting a new enable chord.
+    if (event == ControlEvent::HARDWARE_FAULT) {
+        return stopToFault();
+    }
+    if (event == ControlEvent::EMERGENCY_STOP || event == ControlEvent::DISABLE_REQUEST) {
+        return shouldFault(input) ? stopToFault() : stopToDisabled();
+    }
+    // 机器人带电时，健康故障优先于普通操作请求。PRONE_DISABLED 可等待反馈恢复健康后再接受使能组合键。
     if (shouldFault(input)) {
         return stopToFault();
     }
-    if (shouldStopForJoystickLoss(input)) {
-        return stopForJoystickLoss();
+    if (config_.sit_on_joystick_loss &&
+        state_ == ControlState::FLIP_ACTIVE && !input.joystick_fresh) {
+        sit_after_flip_ = true;
     }
-    updateJoystickRearm(input);
+    if (shouldSitForJoystickLoss(input)) {
+        return sitForJoystickLoss();
+    }
 
+    // 动作执行期间，仅停止或故障请求可以中断控制器。
+    if (state_ == ControlState::FLIP_ACTIVE &&
+        event != ControlEvent::DISABLE_REQUEST &&
+        event != ControlEvent::EMERGENCY_STOP &&
+        event != ControlEvent::HARDWARE_FAULT) {
+        return makeOutput();
+    }
     switch (event) {
+        case ControlEvent::FRONT_FLIP_REQUEST:
+        case ControlEvent::LEFT_FLIP_REQUEST:
+        case ControlEvent::RIGHT_FLIP_REQUEST:
+        case ControlEvent::BACK_FLIP_REQUEST:
+            if (state_ == ControlState::RL_ACTIVE && poweredTransitionPermitted(input)) {
+                auto output = transitionTo(ControlState::FLIP_ACTIVE);
+                switch (event) {
+                    case ControlEvent::FRONT_FLIP_REQUEST: output.flip_motion = FlipMotion::FRONT; break;
+                    case ControlEvent::LEFT_FLIP_REQUEST: output.flip_motion = FlipMotion::LEFT; break;
+                    case ControlEvent::RIGHT_FLIP_REQUEST: output.flip_motion = FlipMotion::RIGHT; break;
+                    default: output.flip_motion = FlipMotion::BACK; break;
+                }
+                return output;
+            }
+            return makeOutput();
         case ControlEvent::NONE:
             return makeOutput();
 
@@ -220,17 +218,8 @@ FsmOutput ControlStateMachine::handle(const ControlEvent event, const FsmInput& 
         case ControlEvent::DISABLE_REQUEST:
             return stopToDisabled();
 
-        case ControlEvent::ENABLE_REQUEST:
-            if (state_ == ControlState::PRONE_DISABLED &&
-                poweredTransitionPermitted(input)) {
-                return transitionTo(ControlState::PRONE_ENABLED);
-            }
-            return makeOutput();
-
         case ControlEvent::STAND_REQUEST:
-            // STAND is a reference-project level command.  It is accepted
-            // from IDLE, SIT, and RUN, while a repeated held Start is a
-            // no-op once the transition has already begun.
+            // STAND 使用参考项目的电平命令语义，可从 IDLE、SIT 和 RUN 接受；切换已开始后，持续按住 Start 不会重复执行。
             if (state_ != ControlState::FAULT_STOP &&
                 state_ != ControlState::STANDING_UP &&
                 state_ != ControlState::STAND_HOLD &&
@@ -260,29 +249,6 @@ FsmOutput ControlStateMachine::handle(const ControlEvent event, const FsmInput& 
             }
             return makeOutput();
 
-        case ControlEvent::TOGGLE_STAND_REQUEST:
-            if (state_ == ControlState::PRONE_ENABLED &&
-                poweredTransitionPermitted(input)) {
-                return transitionTo(ControlState::STANDING_UP);
-            }
-            if (state_ == ControlState::STAND_HOLD &&
-                poweredTransitionPermitted(input)) {
-                return transitionTo(ControlState::LYING_DOWN);
-            }
-            // In particular, B in RL_ACTIVE is deliberately ignored; the
-            // operator must leave RL first and only then request lying down.
-            return makeOutput();
-
-        case ControlEvent::TOGGLE_RL_REQUEST:
-            if (state_ == ControlState::STAND_HOLD &&
-                poweredTransitionPermitted(input)) {
-                return transitionTo(ControlState::RL_ACTIVE);
-            }
-            if (state_ == ControlState::RL_ACTIVE &&
-                poweredTransitionPermitted(input)) {
-                return transitionTo(ControlState::STAND_HOLD);
-            }
-            return makeOutput();
     }
 
     return makeOutput();
@@ -293,11 +259,19 @@ FsmOutput ControlStateMachine::update(const FsmInput& input) noexcept
     if (shouldFault(input)) {
         return stopToFault();
     }
-    if (shouldStopForJoystickLoss(input)) {
-        return stopForJoystickLoss();
+    if (config_.sit_on_joystick_loss &&
+        state_ == ControlState::FLIP_ACTIVE && !input.joystick_fresh) {
+        sit_after_flip_ = true;
     }
-    updateJoystickRearm(input);
+    if (shouldSitForJoystickLoss(input)) {
+        return sitForJoystickLoss();
+    }
 
+    if (state_ == ControlState::FLIP_ACTIVE && input.flip_finished) {
+        const bool sit = sit_after_flip_;
+        sit_after_flip_ = false;
+        return transitionTo(sit ? ControlState::LYING_DOWN : ControlState::RL_ACTIVE);
+    }
     if (state_ == ControlState::STANDING_UP && input.interpolation_finished) {
         return transitionTo(ControlState::STAND_HOLD);
     }
@@ -307,4 +281,4 @@ FsmOutput ControlStateMachine::update(const FsmInput& input) noexcept
     return makeOutput();
 }
 
-}  // namespace quadruped_fsm
+}  // 命名空间结束：quadruped_fsm

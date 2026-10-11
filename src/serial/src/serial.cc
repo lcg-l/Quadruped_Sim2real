@@ -41,7 +41,7 @@ public:
     this->pimpl_->readUnlock();
   }
 private:
-  // Disable copy constructors
+  // 禁用拷贝构造函数。
   ScopedReadLock(const ScopedReadLock&);
   const ScopedReadLock& operator=(ScopedReadLock);
 
@@ -57,7 +57,7 @@ public:
     this->pimpl_->writeUnlock();
   }
 private:
-  // Disable copy constructors
+  // 禁用拷贝构造函数。
   ScopedWriteLock(const ScopedWriteLock&);
   const ScopedWriteLock& operator=(ScopedWriteLock);
   SerialImpl *pimpl_;
@@ -186,15 +186,15 @@ Serial::readline (string &buffer, size_t size, string eol)
     size_t bytes_read = this->read_ (buffer_ + read_so_far, 1);
     read_so_far += bytes_read;
     if (bytes_read == 0) {
-      break; // Timeout occured on reading 1 byte
+      break; // 读取一个字节时超时。
     }
     if(read_so_far < eol_len) continue;
     if (string (reinterpret_cast<const char*>
          (buffer_ + read_so_far - eol_len), eol_len) == eol) {
-      break; // EOL found
+      break; // 找到行结束符。
     }
     if (read_so_far == size) {
-      break; // Reached the maximum read length
+      break; // 已达到最大读取长度。
     }
   }
   buffer.append(reinterpret_cast<const char*> (buffer_), read_so_far);
@@ -228,12 +228,12 @@ Serial::readlines (size_t size, string eol)
           string (reinterpret_cast<const char*> (buffer_ + start_of_line),
             read_so_far - start_of_line));
       }
-      break; // Timeout occured on reading 1 byte
+      break; // 读取一个字节时超时。
     }
     if(read_so_far < eol_len) continue;
     if (string (reinterpret_cast<const char*>
          (buffer_ + read_so_far - eol_len), eol_len) == eol) {
-      // EOL found
+      // 找到行结束符。
       lines.push_back(
         string(reinterpret_cast<const char*> (buffer_ + start_of_line),
           read_so_far - start_of_line));
@@ -245,7 +245,7 @@ Serial::readlines (size_t size, string eol)
           string(reinterpret_cast<const char*> (buffer_ + start_of_line),
             read_so_far - start_of_line));
       }
-      break; // Reached the maximum read length
+      break; // 已达到最大读取长度。
     }
   }
   return lines;

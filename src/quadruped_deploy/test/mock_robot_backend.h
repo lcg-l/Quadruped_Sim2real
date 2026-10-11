@@ -9,9 +9,7 @@
 namespace quadruped_deploy_test
 {
 
-// Small transport-free double used by the integration tests. It models the
-// two side effects the deploy coordinator must own: a valid target frame and
-// a synchronous stop request. No ROS or ARM RKNN symbols are needed here.
+// 集成测试使用的无传输依赖替身，模拟部署协调器负责的两种副作用：有效目标帧和同步停止请求。不需要 ROS 或 ARM RKNN 符号。
 class MockRobotBackend
 {
 public:
@@ -51,6 +49,6 @@ public:
     }
 };
 
-}  // namespace quadruped_deploy_test
+}  // 命名空间结束：quadruped_deploy_test
 
-#endif  // QUADRUPED_DEPLOY_TEST_MOCK_ROBOT_BACKEND_H_
+#endif  // 头文件保护结束：QUADRUPED_DEPLOY_TEST_MOCK_ROBOT_BACKEND_H_。

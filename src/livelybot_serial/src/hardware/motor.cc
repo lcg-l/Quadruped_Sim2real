@@ -19,7 +19,7 @@
  * - 数据转换方法：pos_float2int、vel_float2int、tqe_float2int等
  * - 控制方法：position、velocity、torque、voltage、current等
  * - 状态管理：fresh_data、send_state_cmd等
- * - 获取方法：get_motor_id、get_motor_type、get_current_motor_state等
+ * - 获取方法：get_motor_id、get_motor_type、get_feedback_snapshot等
  * 
  * @author -  
  * @version 1.0
@@ -33,9 +33,7 @@
 namespace
 {
 
-// A few legacy users construct motor directly, so the command lock remains
-// optional for source compatibility.  Motors created by canport always share
-// the port's non-null mutex.
+// 少数旧调用方会直接构造 motor，因此命令锁仍为可选参数，以保持源码兼容。由 canport 创建的电机始终共享端口提供的非空互斥锁。
 class OptionalMutexLock
 {
 public:
@@ -62,7 +60,7 @@ private:
     std::mutex *mutex_;
 };
 
-}  // namespace
+}  // 命名空间结束。
 
 
 
@@ -76,6 +74,7 @@ motor::motor(int _motor_num, int _CANport_num, int _CANboard_num,
     bool config_ok = true;
     if (n.getParam("robot/CANboard/No_" + std::to_string(_CANboard_num) + "_CANboard/CANport/CANport_" + std::to_string(_CANport_num) + "/motor/motor" + std::to_string(_motor_num) + "/name", motor_name))
     {
+        // 保留的代码示例（当前未启用）：
         // ROS_INFO("Got params name: %s",motor_name);
     }
     else
@@ -87,6 +86,7 @@ motor::motor(int _motor_num, int _CANport_num, int _CANboard_num,
 
     if (n.getParam("robot/CANboard/No_" + std::to_string(_CANboard_num) + "_CANboard/CANport/CANport_" + std::to_string(_CANport_num) + "/motor/motor" + std::to_string(_motor_num) + "/id", id))
     {
+        // 保留的代码示例（当前未启用）：
         // ROS_INFO("Got params id: %d",id);
     }
     else
@@ -106,9 +106,7 @@ motor::motor(int _motor_num, int _CANport_num, int _CANboard_num,
     catch (const std::out_of_range& e)
     {
         ROS_ERROR("Motor model error: %s", type_str.c_str());
-            // Leave the motor in the invalid/null type.  The owning robot
-            // rejects an invalid topology instead of terminating the whole
-            // process from a library constructor.
+            // 保持电机处于无效或空类型。所属 robot 会拒绝无效拓扑，避免库构造函数直接终止整个进程。
             type = motor_type::null;
             config_ok = false;
         }
@@ -120,6 +118,7 @@ motor::motor(int _motor_num, int _CANport_num, int _CANboard_num,
     }
     if (n.getParam("robot/CANboard/No_" + std::to_string(_CANboard_num) + "_CANboard/CANport/CANport_" + std::to_string(_CANport_num) + "/motor/motor" + std::to_string(_motor_num) + "/num", num))
     {
+        // 保留的代码示例（当前未启用）：
         // ROS_INFO("Got params num: %d",num);
     }
     else
@@ -127,9 +126,10 @@ motor::motor(int _motor_num, int _CANport_num, int _CANboard_num,
         ROS_ERROR("Faile to get params num");
         config_ok = false;
     }
-    // position limit
+    // 位置限位。
     if (n.getParam("robot/CANboard/No_" + std::to_string(_CANboard_num) + "_CANboard/CANport/CANport_" + std::to_string(_CANport_num) + "/motor/motor" + std::to_string(_motor_num) + "/pos_limit_enable", pos_limit_enable))
     {
+        // 保留的代码示例（当前未启用）：
         // ROS_INFO("Got params pos_limit_enable: %s",pos_limit_enable?"true":"false");
     }
     else
@@ -142,6 +142,7 @@ motor::motor(int _motor_num, int _CANport_num, int _CANboard_num,
     }
     if (n.getParam("robot/CANboard/No_" + std::to_string(_CANboard_num) + "_CANboard/CANport/CANport_" + std::to_string(_CANport_num) + "/motor/motor" + std::to_string(_motor_num) + "/pos_upper", pos_upper))
     {
+        // 保留的代码示例（当前未启用）：
         // ROS_INFO("Got params pos_upper: %f",pos_upper);
     }
     else
@@ -150,6 +151,7 @@ motor::motor(int _motor_num, int _CANport_num, int _CANboard_num,
     }
     if (n.getParam("robot/CANboard/No_" + std::to_string(_CANboard_num) + "_CANboard/CANport/CANport_" + std::to_string(_CANport_num) + "/motor/motor" + std::to_string(_motor_num) + "/pos_lower", pos_lower))
     {
+        // 保留的代码示例（当前未启用）：
         // ROS_INFO("Got params pos_lower: %f",pos_lower);
     }
     else
@@ -160,9 +162,10 @@ motor::motor(int _motor_num, int _CANport_num, int _CANboard_num,
             config_ok = false;
         }
     }
-    // torque limit
+    // 力矩限位。
     if (n.getParam("robot/CANboard/No_" + std::to_string(_CANboard_num) + "_CANboard/CANport/CANport_" + std::to_string(_CANport_num) + "/motor/motor" + std::to_string(_motor_num) + "/tor_limit_enable", tor_limit_enable))
     {
+        // 保留的代码示例（当前未启用）：
         // ROS_INFO("Got params tor_limit_enable: %s",tor_limit_enable?"true":"false");
     }
     else
@@ -175,6 +178,7 @@ motor::motor(int _motor_num, int _CANport_num, int _CANboard_num,
     }
     if (n.getParam("robot/CANboard/No_" + std::to_string(_CANboard_num) + "_CANboard/CANport/CANport_" + std::to_string(_CANport_num) + "/motor/motor" + std::to_string(_motor_num) + "/tor_upper", tor_upper))
     {
+        // 保留的代码示例（当前未启用）：
         // ROS_INFO("Got params tor_upper: %f",tor_upper);
     }
     else
@@ -183,6 +187,7 @@ motor::motor(int _motor_num, int _CANport_num, int _CANboard_num,
     }
     if (n.getParam("robot/CANboard/No_" + std::to_string(_CANboard_num) + "_CANboard/CANport/CANport_" + std::to_string(_CANport_num) + "/motor/motor" + std::to_string(_motor_num) + "/tor_lower", tor_lower))
     {
+        // 保留的代码示例（当前未启用）：
         // ROS_INFO("Got params tor_lower: %f",tor_lower);
     }
     else
@@ -195,6 +200,7 @@ motor::motor(int _motor_num, int _CANport_num, int _CANboard_num,
     }
     if (n.getParam("robot/control_type", control_type))
     {
+        // 保留的代码示例（当前未启用）：
         // ROS_INFO("Got params ontrol_type: %f",SDK_version);
     }
     else
@@ -407,7 +413,7 @@ inline float motor::vel_int2float(int16_t in_data, uint8_t type)
 }
 
 
-void motor::fresh_cmd_int16(float position, float velocity, float torque, float kp, float /*ki*/, float kd, float acc, float voltage, float current)
+void motor::fresh_cmd_int16(float position, float velocity, float torque, float kp, float /* 积分增益 ki。 */, float kd, float acc, float voltage, float current)
 {
     switch (control_type)
     {
@@ -811,20 +817,18 @@ void motor::fresh_data(uint8_t mode, uint8_t fault, int16_t position, int16_t ve
         publish_message = p_msg;
     }
 
-    // Never call into ROS while holding the state mutex.  Subscribers and
-    // diagnostics can synchronously query a snapshot from another thread.
+    // 持有状态互斥锁时不得调用 ROS。订阅者和诊断代码可能从其他线程同步查询快照。
     _motor_pub.publish(publish_message);
 }
 
 
-/***
- * @brief setting motor type
- * @param type correspond to  different motor type 0~null 1~5046 2~5047_36减速比 3~5047_9减速比
- */
+/** @brief 设置电机类型。
+ * @param type 对应不同电机类型：0 为空类型，1 为 5046，2 为减速比 36 的 5047，3 为减速比 9 的 5047。 */
 void motor::set_motor_type(size_t type)
 {
     std::lock_guard<std::mutex> state_lock(state_mutex_);
     type_ = static_cast<motor_type>(type);
+    // 保留的代码示例（当前未启用）：
     // std::cout << "type_:" << type_ << std::endl;
 }
 
@@ -907,20 +911,10 @@ motor_back_t motor::get_feedback_snapshot(
     return data;
 }
 
-motor_back_t* motor::get_current_motor_state()
-{
-    // Preserve source compatibility for older tools without exposing the
-    // internal mutable object.  A caller receives a per-thread value copy.
-    static thread_local motor_back_t snapshot;
-    snapshot = get_feedback_snapshot();
-    return &snapshot;
-}
-
 std::string motor::get_motor_name()
 {
     return motor_name;
 }
-
 
 cdc_rx_motor_version_s motor::get_version_snapshot() const
 {
@@ -936,15 +930,8 @@ void motor::set_version(cdc_rx_motor_version_s &v)
     version.minor = v.minor;
     version.patch = v.patch;
 
+    // 保留的代码示例（当前未启用）：
     // ROS_INFO("ID: %d, version = %d.%d.%d", version.id, version.major, version.minor, version.patch);
-}
-
-
-cdc_rx_motor_version_s& motor::get_version()
-{
-    static thread_local cdc_rx_motor_version_s snapshot;
-    snapshot = get_version_snapshot();
-    return snapshot;
 }
 
 

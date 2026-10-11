@@ -52,5 +52,5 @@ set +u
 source "$REPO_ROOT/devel/setup.bash"
 set -u
 cd "$REPO_ROOT"
-roslaunch quadruped_deploy feedback_htdw_4438.launch \
+roslaunch quadruped_deploy feedback_ri_4438.launch \
     policy_root:="$POLICY_ROOT" policy_name:="$POLICY_NAME" "$@"

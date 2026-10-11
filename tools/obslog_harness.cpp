@@ -1,11 +1,8 @@
-// Verification harness: drives the production ObsRecorder through the same
-// code path the deploy node uses, then leaves a real log file behind for the
-// Python reader (tools/read_obs_log.py) to parse.  Not part of the build.
-//
-// Build on the board (single line, from the repository root):
-//   g++ -std=c++17 -O2 -I src/quadruped_deploy/include -o /tmp/obslog_harness_bin /tmp/obslog_harness.cpp src/quadruped_deploy/src/obs_recorder.cpp -lpthread
-// Run:  /tmp/obslog_harness_bin /tmp/obslog_harness 200
-// Then: python3 tools/read_obs_log.py /tmp/obslog_harness/obs/*.obslog
+// 验证工具：通过部署节点使用的同一路径驱动生产 ObsRecorder，并生成实际日志供 tools/read_obs_log.py 解析；不属于常规构建。
+// 在板端仓库根目录编译：
+// g++ -std=c++17 -O2 -I src/quadruped_deploy/include -o /tmp/obslog_harness_bin /tmp/obslog_harness.cpp src/quadruped_deploy/src/obs_recorder.cpp -lpthread
+// 运行：/tmp/obslog_harness_bin /tmp/obslog_harness 200
+// 然后读取：python3 tools/read_obs_log.py /tmp/obslog_harness/obs/*.obslog
 
 #include <cmath>
 #include <cstdio>
@@ -48,7 +45,7 @@ int main(int argc, char** argv)
         return 1;
     }
 
-    // Emulate a 50 Hz RL loop at FSM state 3 (RUN).
+    // 模拟 50 Hz 的 RL 循环；记录中的 FSM 状态值设为 3。
     for (std::size_t step = 0U; step < steps; ++step) {
         quadruped_deploy::ObsRecord record;
         record.generation = 1U;
@@ -62,7 +59,7 @@ int main(int argc, char** argv)
         }
         for (std::size_t i = 0U; i < record.raw_action.size(); ++i) {
             record.raw_action[i] = 0.8F;
-            // Clamp a couple of joints so the reader's clamp detector fires.
+            // 对几个关节限幅，使读取器的限幅检测器触发。
             record.limited_action[i] = (i < 2U) ? 0.3F : 0.8F;
             record.joint_target[i] = 0.5F * record.limited_action[i];
         }

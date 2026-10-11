@@ -16,10 +16,10 @@ using livelybot_serial::hardware::SerialPortBinding;
 TEST(SerialPortBinding, UsesSerialIdInsteadOfEnumerationOrder)
 {
     const std::vector<SerialPortBinding> configured{
-        {3, "RL", "/dev/serial/by-id/htdw-rl"},
-        {1, "FL", "/dev/serial/by-id/htdw-fl"},
+        {3, "RL", "/dev/serial/by-id/ri-rl"},
+        {1, "FL", "/dev/serial/by-id/ri-fl"},
         {4, "RR", "/dev/serial/by-path/pci-rr"},
-        {2, "FR", "/dev/serial/by-id/htdw-fr"},
+        {2, "FR", "/dev/serial/by-id/ri-fr"},
     };
     std::vector<SerialPortBinding> indexed;
     std::string error;
@@ -42,8 +42,8 @@ TEST(SerialPortBinding, RejectsPrefixDiscoveryAndDuplicateIdentity)
     EXPECT_NE(std::string::npos, error.find("explicit"));
 
     ASSERT_TRUE(livelybot_serial::hardware::normalizeSerialPortBindings(
-        {{1, "FL", "/dev/serial/by-id/htdw-fl"},
-         {2, "FR", "/dev/serial/by-id/htdw-fr"}},
+        {{1, "FL", "/dev/serial/by-id/ri-fl"},
+         {2, "FR", "/dev/serial/by-id/ri-fr"}},
         2U, indexed, error)) << error;
     EXPECT_FALSE(livelybot_serial::hardware::validateResolvedSerialTargets(
         indexed, {"/dev/ttyACM0", "/dev/ttyACM0"}, error));
@@ -79,4 +79,4 @@ TEST(StopProtocol, DoesNotClaimAnAcknowledgementThatDoesNotExist)
     EXPECT_FALSE(livelybot_serial::protocol::kStopAcknowledgementSupported);
 }
 
-}  // namespace
+}  // 命名空间结束。

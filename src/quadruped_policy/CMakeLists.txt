@@ -1,9 +1,7 @@
 cmake_minimum_required(VERSION 3.10)
 project(quadruped_policy)
 
-# The real robot builds this package with ROS1 Noetic/catkin.  A quiet catkin
-# lookup also permits the pure C++ unit tests to run on the Ubuntu 22.04
-# development host where ROS1 is intentionally not installed.
+# 实机通过 ROS1 Noetic/catkin 构建此包。静默查找 catkin，也允许在未安装 ROS1 的 Ubuntu 22.04 开发机上运行纯 C++ 单元测试。
 find_package(catkin QUIET)
 
 set(_rknn_default OFF)
@@ -66,11 +64,11 @@ if(catkin_FOUND AND CATKIN_ENABLE_TESTING)
     test/policy_contract_test.cpp
   )
   if(TARGET quadruped_policy_test)
-    target_link_libraries(quadruped_policy_test quadruped_policy)
+    target_link_libraries(quadruped_policy_test quadruped_policy GTest::Main)
     target_compile_features(quadruped_policy_test PRIVATE cxx_std_17)
   endif()
 elseif(NOT catkin_FOUND AND NOT QUADRUPED_POLICY_USE_RKNN)
-  # Standalone CMake path used by CI/development hosts without ROS1.
+  # 供未安装 ROS1 的持续集成或开发主机使用的独立 CMake 构建路径。
   find_package(GTest QUIET)
   if(GTest_FOUND)
     enable_testing()

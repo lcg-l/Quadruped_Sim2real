@@ -18,6 +18,6 @@ bool motorFeedbackStatusHealthy(
     std::string* error = nullptr,
     bool reference_project_compatibility = false) noexcept;
 
-}  // namespace quadruped_deploy
+}  // 命名空间结束：quadruped_deploy
 
-#endif  // QUADRUPED_DEPLOY_MOTOR_FEEDBACK_SAFETY_H_
+#endif  // 头文件保护结束：QUADRUPED_DEPLOY_MOTOR_FEEDBACK_SAFETY_H_。

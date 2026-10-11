@@ -1,3 +1,4 @@
+#include <quadruped_fsm/flip_trajectory.h>
 #include "quadruped_deploy/robot_backend.h"
 #include "quadruped_deploy/motor_feedback_safety.h"
 
@@ -44,7 +45,7 @@ bool readMotorSnapshots(livelybot_serial::robot& robot,
     return true;
 }
 
-}  // namespace
+}  // 命名空间结束。
 
 RobotBackend::RobotBackend(const RobotBackendConfig& config)
     : config_(config)
@@ -119,10 +120,7 @@ bool RobotBackend::readMotorConnectionStatus(
         return false;
     }
 
-    // The constructor sends one state request, but a slow CAN/serial path can
-    // deliver that response after initialization returns.  Re-issuing the
-    // read-only query here makes the startup result deterministic without
-    // sending a motor command.
+    // 构造函数发送一次状态请求，但较慢的 CAN 或串口可能在初始化返回后才交付响应。此处重复只读查询，使启动结果更确定，不发送电机控制命令。
     robot_->send_get_motor_state_cmd();
 
     MotorSnapshotArray snapshots{};
@@ -174,10 +172,7 @@ MotorFeedbackQueryResult RobotBackend::requestMotorFeedback(std::string* error)
         return MotorFeedbackQueryResult::unavailable;
     }
 
-    // get_motor_feedback_snapshots() is deliberately a value-only cache read.
-    // Deployment must keep polling the controllers after startup as well;
-    // otherwise the cached timestamp expires while the control loop continues
-    // to consume the last frame.
+    // get_motor_feedback_snapshots() 只读取缓存并复制值。部署启动后必须持续轮询控制器，否则控制循环继续使用最后一帧时，缓存时间戳会过期。
     const MotorFeedbackQueryResult result = robot_->send_get_motor_state_cmd();
     if (error != nullptr) {
         switch (result) {
@@ -300,6 +295,23 @@ bool RobotBackend::sendTargets(const JointArray& target,
                                const JointArray& kd,
                                std::string* error)
 {
+    return sendTargetsImpl(target, kp, kd, 10.0, false, error);
+}
+
+bool RobotBackend::sendFlipTargets(const JointArray& target, const JointArray& kp,
+                                   const JointArray& kd, double torque_cap, std::string* error)
+{
+    if (!std::isfinite(torque_cap) || torque_cap <= 0 || torque_cap > 9.5) {
+        if (error) *error = "invalid flip torque cap";
+        return false;
+    }
+    return sendTargetsImpl(target, kp, kd, torque_cap, true, error);
+}
+
+bool RobotBackend::sendTargetsImpl(const JointArray& target, const JointArray& kp,
+                                   const JointArray& kd, double torque_cap, bool flip,
+                                   std::string* error)
+{
     if (error != nullptr) {
         error->clear();
     }
@@ -328,8 +340,8 @@ bool RobotBackend::sendTargets(const JointArray& target,
 
     std::array<livelybot_serial::motor_pd_command, kMotorCount> commands{};
     for (std::size_t i = 0U; i < kMotorCount; ++i) {
-        if (kp[i] < 0.0 || kd[i] < 0.0 || kp[i] > config_.max_kp ||
-            kd[i] > config_.max_kd) {
+        if (kp[i] < 0.0 || kd[i] < 0.0 || kp[i] > (flip ? 80.0 : config_.max_kp) ||
+            kd[i] > (flip ? 3.0 : config_.max_kd)) {
             if (error != nullptr) {
                 *error = "motor gain violates safety ceiling at index " +
                          std::to_string(i);
@@ -354,7 +366,7 @@ bool RobotBackend::sendTargets(const JointArray& target,
             }
             return false;
         }
-        const double joint_limit_margin = config_.feedback_joint_limit_margin;
+        const double joint_limit_margin = flip ? 0.35 : config_.feedback_joint_limit_margin;
         if (target[i] < config_.joint_lower[i] - joint_limit_margin ||
             target[i] > config_.joint_upper[i] + joint_limit_margin) {
             if (error != nullptr) {
@@ -363,12 +375,8 @@ bool RobotBackend::sendTargets(const JointArray& target,
             }
             return false;
         }
-        // Match the reference project's sendUrdfTargets(): a target that is
-        // within the compatibility margin is clamped to the real URDF limit
-        // before computing joint torque. This prevents a first
-        // interpolation sample just outside the limit from faulting the
-        // whole stand transition.
-        const double limited_target = std::clamp(
+        // 匹配参考项目 sendUrdfTargets()：兼容余量内的目标先截断到实际 URDF 限位，再计算关节力矩，避免首个插值样本稍超限就使整个起立过程故障。
+        const double limited_target = flip ? target[i] : std::clamp(
             target[i], config_.joint_lower[i], config_.joint_upper[i]);
         const motor_back_t& feedback = snapshots[i].state;
         const double urdf_position =
@@ -400,21 +408,18 @@ bool RobotBackend::sendTargets(const JointArray& target,
             torque_feedforward = 0.0;
         }
 
-        // Compute PD on the host and clip the complete joint torque before
-        // converting its sign to the motor frame. Board-side gains are zero,
-        // so the 0xB0 frame executes only this torque, without adding another PD.
-        constexpr double kTorqueLimitNm = 10.0;
-        const double commanded_torque = std::clamp(
-            kp[i] * (limited_target - urdf_position) - kd[i] * joint_velocity +
-                torque_feedforward,
-            -kTorqueLimitNm, kTorqueLimitNm);
+        // 在主机计算 PD 并对完整关节力矩限幅，再转换到电机坐标的符号。板端增益为零，因此 0xB0 帧只执行该力矩，不再叠加一层 PD。
+        const double requested_torque = kp[i] * (limited_target - urdf_position) -
+            kd[i] * joint_velocity + (flip ? 0.0 : torque_feedforward);
+        const double commanded_torque = flip
+            ? quadruped_fsm::flipTorque(requested_torque, joint_velocity, torque_cap)
+            : std::clamp(requested_torque, -torque_cap, torque_cap);
         commands[i] = {0.0F, 0.0F,
                        static_cast<float>(commanded_torque * config_.direction[i]),
                        0.0F, 0.0F};
     }
 
-    // The SDK validates the generation and holds one transaction lock across
-    // staging AND sending. Never retry a potentially partial transport write.
+    // SDK 验证拓扑代数，并用同一事务锁覆盖命令暂存与发送。可能部分完成的传输写入绝不重试。
     if (!robot_->send_motor_pd_commands(commands.data(), commands.size(),
                                         topology_generation)) {
         if (error != nullptr) {
@@ -495,4 +500,4 @@ bool RobotBackend::feedbackHealthy(const double now_seconds,
     return true;
 }
 
-}  // namespace quadruped_deploy
+}  // 命名空间结束：quadruped_deploy

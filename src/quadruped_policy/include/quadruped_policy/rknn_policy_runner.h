@@ -10,11 +10,7 @@
 namespace quadruped_policy
 {
 
-// The converted RKNN stores float16 tensors, while the deployment process
-// owns float32 observation/action buffers.  RKNN must therefore convert the
-// input (pass_through=false) and return a float32 view of the output.  Keeping
-// these flags in the public contract lets host-only tests verify the exact
-// request used by the ARM backend without linking librknnrt.
+// 转换后的 RKNN 存储 float16 张量，部署进程使用 float32 观测和动作缓冲区。因此 RKNN 必须转换输入（pass_through=false），并返回 float32 输出。公开这些标志，便于主机测试在不链接 librknnrt 时验证 ARM 后端请求。
 struct RknnHostIoContract
 {
     static constexpr TensorType input_buffer_type = TensorType::Float32;
@@ -22,9 +18,7 @@ struct RknnHostIoContract
     static constexpr bool output_want_float = true;
 };
 
-// A small backend seam keeps all RKNN symbols out of the public header.  The
-// production implementation is selected by CMake on ARM; tests can inject a
-// fake backend and therefore do not need the ARM-only RKNN shared library.
+// 通过小型后端接口隔离 RKNN 符号，避免出现在公共头文件中。ARM 构建由 CMake 选择生产实现；测试可注入替身，不依赖仅适用于 ARM 的 RKNN 动态库。
 class IPolicyBackend
 {
 public:
@@ -50,16 +44,7 @@ public:
     RknnPolicyRunner(RknnPolicyRunner&&) noexcept;
     RknnPolicyRunner& operator=(RknnPolicyRunner&&) noexcept;
 
-    // metadata_path is optional.  When supplied, recognized contract fields
-    // are checked without introducing a yaml-cpp dependency into this pure
-    // C++ package.
-    bool load(const std::string& model_path,
-              const std::string& metadata_path = std::string(),
-              std::string* error = nullptr);
-
-    // Strict runtime entry point. Besides the RKNN tensor type/shape checks,
-    // this verifies tensor names and all metadata semantics against the
-    // profile selected by policy_name/policy_config_path.
+    // 严格的运行时入口。除检查 RKNN 张量类型和形状，还按 policy_name/policy_config_path 选择的配置验证张量名称及所有元数据语义。
     bool load(const std::string& model_path,
               const std::string& metadata_path,
               const PolicyProfile& profile,
@@ -69,16 +54,14 @@ public:
                   Action& action,
                   std::string* error = nullptr);
 
-    // Convenience API for callers that prefer exception-based failure.
+    // 供希望通过异常处理失败的调用者使用的便捷接口。
     Action infer(const PolicyInput& input);
 
     bool ready() const noexcept { return ready_; }
     const ModelTensorContract& contract() const noexcept { return contract_; }
     const std::string& lastError() const noexcept { return last_error_; }
 
-    // SHA256 of the loaded artifact, computed on every successful load so
-    // downstream diagnostics can bind their records to the exact policy file.
-    // Empty until load() succeeds.
+    // 已加载文件的 SHA256，每次加载成功时计算，使后续诊断能绑定到确切策略文件。load() 成功前为空。
     const std::string& modelSha256() const noexcept { return model_sha256_; }
 
     static bool validateContract(const ModelTensorContract& contract,
@@ -88,11 +71,6 @@ public:
                                  std::string* error = nullptr);
 
 private:
-    bool loadImpl(const std::string& model_path,
-                  const std::string& metadata_path,
-                  const PolicyProfile* profile,
-                  std::string* error);
-
     std::unique_ptr<IPolicyBackend> backend_;
     ModelTensorContract contract_{};
     bool ready_{false};
@@ -100,11 +78,9 @@ private:
     std::string model_sha256_;
 };
 
-// Exposed for tests and for downstream integrations that need to report the
-// selected implementation.  The default backend is RKNN on an enabled ARM
-// build and a descriptive disabled backend elsewhere.
+// 供测试和需要报告所选实现的下游集成使用。启用 RKNN 的 ARM 构建默认使用 RKNN 后端；其他环境使用带错误说明的禁用后端。
 std::unique_ptr<IPolicyBackend> makeDefaultPolicyBackend();
 
-}  // namespace quadruped_policy
+}  // 命名空间结束：quadruped_policy
 
-#endif  // QUADRUPED_POLICY_RKNN_POLICY_RUNNER_H_
+#endif  // 头文件保护结束：QUADRUPED_POLICY_RKNN_POLICY_RUNNER_H_。

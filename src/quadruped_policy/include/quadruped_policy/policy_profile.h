@@ -11,9 +11,7 @@
 namespace quadruped_policy
 {
 
-// Describes the frame layout presented at the exported model boundary.  The
-// training observation manager may use a different internal layout; the
-// exported HIM ONNX wrapper consumes frame-major history, current frame first.
+// 描述导出模型边界的帧布局。训练观测管理器内部布局可能不同；导出的 HIM ONNX 包装层使用逐帧排列、当前帧优先的历史。
 enum class HistoryOrder : std::uint8_t
 {
     Unknown = 0,
@@ -23,9 +21,7 @@ enum class HistoryOrder : std::uint8_t
 
 const char* historyOrderName(HistoryOrder order) noexcept;
 
-// Runtime-owned policy semantics.  The fixed-size C++ buffers remain bounded
-// by policy_types.h, while every model-specific value is loaded from the
-// selected policy directory and validated before hardware initialization.
+// 运行时管理的策略语义。固定大小 C++ 缓冲区受 policy_types.h 约束；模型专用值从所选策略目录加载，并在硬件初始化前验证。
 struct PolicyProfile
 {
     std::uint32_t contract_version{0U};
@@ -47,16 +43,13 @@ struct PolicyProfile
 
     bool validate(std::string* error = nullptr) const;
 
-    // Loads the deliberately small, dependency-free YAML subset used by
-    // policy/<name>/config.yaml.  Required fields may use inline lists or YAML
-    // block sequences.  Unknown top-level fields are ignored so a policy can
-    // carry training/deployment settings that this adapter does not consume.
+    // 加载 policy/<name>/config.yaml 使用的小型、无额外依赖 YAML 子集。必需字段可使用行内列表或块序列。忽略未知顶层字段，以允许策略携带本适配器不使用的训练和部署设置。
     static bool load(const std::string& path,
                      const std::string& expected_policy_name,
                      PolicyProfile& profile,
                      std::string* error = nullptr);
 };
 
-}  // namespace quadruped_policy
+}  // 命名空间结束：quadruped_policy
 
-#endif  // QUADRUPED_POLICY_POLICY_PROFILE_H_
+#endif  // 头文件保护结束：QUADRUPED_POLICY_POLICY_PROFILE_H_。

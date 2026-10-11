@@ -2,7 +2,7 @@
 <package format="2">
   <name>livelybot_serial</name>
   <version>0.1.0</version>
-  <description>Serial-port motor SDK (4438 / STM32H730) for HTDW quadruped.</description>
+  <description>Serial-port motor SDK (4438 / STM32H730) for RI quadruped.</description>
   <maintainer email="dev@example.com">dev</maintainer>
   <license>MIT</license>
 

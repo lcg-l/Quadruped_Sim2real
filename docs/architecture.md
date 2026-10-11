@@ -1,4 +1,4 @@
-# HTDW-4438 Sim2Real 项目架构说明
+# ri_4438 Sim2Real 项目架构说明
 
 > **安全声明（必须先读）**：本文是静态架构说明，不代表项目已经构建通过、仿真通过或完成实机验证。当前状态禁止
 > 据此直接给机器人上电；任何实机操作都必须另行配置独立的硬件 E-stop，并在架空/支撑条件下完成，确认机械/软件
@@ -13,7 +13,7 @@
 
 ### 1.1 定位
 
-本项目是面向 HTDW-4438 四足机器人的精简 sim-to-real 部署工作区。核心路径是：
+本项目是面向 ri_4438 四足机器人的精简 sim-to-real 部署工作区。核心路径是：
 
 1. 从 Yesense IMU、手柄和可选的外部 `/cmd_vel` 获取观测/指令；
 2. 在 `quadruped_deploy_node` 中执行生命周期 FSM、观测拼接、RKNN 策略推理、PD 目标生成和安全监测；
@@ -29,14 +29,14 @@
 | --- | --- | --- |
 | ROS/构建 | ROS1 Noetic、catkin、C++17；`./build.sh` 使用 Release 配置 | [`build.sh`](../build.sh)、[`src/quadruped_deploy/CMakeLists.txt`](../src/quadruped_deploy/CMakeLists.txt) |
 | 目标计算平台 | Rockchip RK3588/RK3588S；ARM 构建时启用 RKNN 运行时 | [`README.md`](../README.md)、[`src/quadruped_policy/CMakeLists.txt`](../src/quadruped_policy/CMakeLists.txt)、[`rknn/`](../rknn/) |
-| 电机串口 | 参考项目的 `/dev/ttyACM` 前缀发现，波特率 4,000,000；按 CAN port 的 `serial_id` 映射，缺少前缀时回退到显式稳定绑定 | [`policy/htdw_4438_hardware.yaml`](../policy/htdw_4438_hardware.yaml)、[`src/livelybot_serial/src/hardware/robot.cc`](../src/livelybot_serial/src/hardware/robot.cc) |
-| IMU 串口 | 主 launch 默认 `/dev/ttyS7`、460800 baud | [`src/quadruped_deploy/launch/deploy_htdw_4438.launch`](../src/quadruped_deploy/launch/deploy_htdw_4438.launch) |
+| 电机串口 | 参考项目的 `/dev/ttyACM` 前缀发现，波特率 4,000,000；按 CAN port 的 `serial_id` 映射，缺少前缀时回退到显式稳定绑定 | [`policy/ri_4438_hardware.yaml`](../policy/ri_4438_hardware.yaml)、[`src/livelybot_serial/src/hardware/robot.cc`](../src/livelybot_serial/src/hardware/robot.cc) |
+| IMU 串口 | 主 launch 默认 `/dev/ttyS7`、460800 baud | [`src/quadruped_deploy/launch/deploy_ri_4438.launch`](../src/quadruped_deploy/launch/deploy_ri_4438.launch) |
 | 手柄设备 | 显式 `/dev/input/by-id` 路径；当前仍是 `CONFIGURE_GAMEPAD-joystick` 占位值 | [`policy/devices.yaml`](../policy/devices.yaml) |
-| 硬件协议 | 一块 CAN board、四个 CAN port、每个 port 三个电机；CAN 类型为 `CAN-FD BRS`，由 UART 承载 | [`policy/htdw_4438_hardware.yaml`](../policy/htdw_4438_hardware.yaml) |
+| 硬件协议 | 一块 CAN board、四个 CAN port、每个 port 三个电机；CAN 类型为 `CAN-FD BRS`，由 UART 承载 | [`policy/ri_4438_hardware.yaml`](../policy/ri_4438_hardware.yaml) |
 
-仓库提供 Ubuntu 20.04/ROS Noetic Docker 构建路径：[`docker/Dockerfile.noetic`](../docker/Dockerfile.noetic) 和
-[`scripts/build_noetic.sh`](../scripts/build_noetic.sh)。当前环境记录为 Ubuntu 22.04/x86_64、ROS2 Humble only，因而
-不能把本机成功运行当作 Noetic 或 RK3588 实机验证。
+仓库使用 Ubuntu 20.04/ROS Noetic 原生构建路径：[`build.sh`](../build.sh) 统一调用
+[`scripts/build_noetic.sh`](../scripts/build_noetic.sh)。需要预先安装 `/opt/ros/noetic`
+和 `python3-catkin-tools`；构建成功不代替 RK3588 实机验证。
 
 ## 2. 系统总体框架
 
@@ -60,7 +60,7 @@ flowchart LR
     DEPLOY -- "qd_motor_target\nsensor_msgs/JointState" --> TARGET_TOPIC["目标 Topic"]
 ```
 
-主 launch 是 [`src/quadruped_deploy/launch/deploy_htdw_4438.launch`](../src/quadruped_deploy/launch/deploy_htdw_4438.launch)：先加载
+主 launch 是 [`src/quadruped_deploy/launch/deploy_ri_4438.launch`](../src/quadruped_deploy/launch/deploy_ri_4438.launch)：先加载
 硬件参数，再启动 IMU、手柄映射和部署节点。`joy_node`/`joy_teleop` 属于外部 ROS1 包，当前 `quadruped_deploy/package.xml`
 没有声明它们，这是部署前需要确认的依赖项。
 
@@ -266,7 +266,7 @@ stateDiagram-v2
 [`policy/himloco`](../policy/himloco)，launch 通过 `policy_root` 与 `policy_name` 解析
 `config.yaml`、`policy.rknn` 和 `metadata.yaml`。兼容 ONNX 只做两处等价重写：把 `ReduceL2`
 展开为 `Mul -> ReduceSum -> Sqrt`，并把观测裁剪 `Min(Max(x, lo), hi)` 化简为
-`x - Max(x - hi, 0)`（板端捆绑的 librknnrt 1.6.0 无法 lowering `Min`）。两者都不改变
+`x - Max(x - hi, 0)`（原板端 librknnrt 1.6.0 无法 lowering `Min`；当前 2.3.2 沿用已验证转换图）。两者都不改变
 输入输出合同或控制逻辑；主机侧转换通过不代表目标板 Runtime 已验证。
 命令协议、反馈 mode、力矩限制和 watchdog 的执行器 gate，以及板端 RKNN 和 RL 控制增益 gate，
 默认均为 `false`，因此当前默认行为是诊断态 fail closed。
@@ -293,7 +293,7 @@ joint_target = default_angles + action * action_scale
 
 因此策略输出是**归一化风格的关节位置增量**，不是直接的 12 维电流/力矩命令，也没有在策略层接入跳跃或楼梯
 动作服务。策略参数在 [`config.yaml`](../policy/himloco/config.yaml)，机械参数在
-[`htdw_4438_hardware.yaml`](../policy/htdw_4438_hardware.yaml)，坐标换算在
+[`ri_4438_hardware.yaml`](../policy/ri_4438_hardware.yaml)，坐标换算在
 [`robot_backend.cpp`](../src/quadruped_deploy/src/robot_backend.cpp)。
 
 ## 8. UART → CAN board → 4 CAN port → 12 motor 硬件链路
@@ -341,15 +341,15 @@ flowchart LR
 
 ### 9.1 构建与启动顺序
 
-1. **准备 ROS1 环境**：目标机器人优先使用原生 `/opt/ros/noetic`；Ubuntu 22.04 主机可先执行
-   `./scripts/build_noetic.sh --dry-run` 查看 Docker 命令，再根据环境执行 `./build.sh` 或
-   `./scripts/build_noetic.sh --native`。
-2. **编译工作区**：`./build.sh` 在检测到 Noetic 和 `catkin` 时运行 `catkin build --cmake-args -DCMAKE_BUILD_TYPE=Release`；
-   否则转交 Noetic Docker 流程。成功后执行 `source devel/setup.bash`。
+1. **准备 ROS1 环境**：安装原生 `/opt/ros/noetic` 和 `python3-catkin-tools`。
+   可先执行 `./build.sh --dry-run` 查看构建命令。
+2. **编译工作区**：`./build.sh` 加载 Noetic 环境，在工程根目录运行
+   `catkin build --cmake-args -DCMAKE_BUILD_TYPE=Release`；依赖缺失时直接报错。
+   成功后执行 `source devel/setup.bash`。
 3. **准备硬件权限**：部署脚本读取 `policy/devices.yaml` 并尝试设置已配置设备的权限；也可手工检查设备存在、串口波特率和手柄节点。
 4. **启动主链路**：`./scripts/deploy.sh` 加载环境并执行
-   `roslaunch quadruped_deploy deploy_htdw_4438.launch`。脚本显式传入仓库根 `policy_root`；launch 加载
-   [`devices.yaml`](../policy/devices.yaml)、[`htdw_4438_hardware.yaml`](../policy/htdw_4438_hardware.yaml)、
+   `roslaunch quadruped_deploy deploy_ri_4438.launch`。脚本显式传入仓库根 `policy_root`；launch 加载
+   [`devices.yaml`](../policy/devices.yaml)、[`ri_4438_hardware.yaml`](../policy/ri_4438_hardware.yaml)、
    [`joy.yaml`](../policy/joy.yaml)、[`safety.yaml`](../policy/safety.yaml) 和所选策略的 `config.yaml`。
 5. **部署节点初始化**：创建 `RobotBackend`，检查 12 电机并先执行一次停止/排空；若模型路径为空、文件不存在或张量契约不符，
    节点仍可保持非 RL 生命周期，但不会允许进入 `RL_ACTIVE`。
@@ -360,11 +360,11 @@ flowchart LR
 
 | 命令 | 作用 | 注意 |
 | --- | --- | --- |
-| `./build.sh` | 一键构建 catkin 工作区 | 原生 Noetic 不可用时走 Docker |
-| `./scripts/build_noetic.sh --dry-run` | 只打印构建命令 | 不接触 Docker、源码和构建产物 |
+| `./build.sh` | 一键构建 catkin 工作区 | 依赖原生 Noetic 和 catkin |
+| `./scripts/build_noetic.sh --dry-run` | 只打印构建命令 | 不执行编译、不修改文件 |
 | `./scripts/deploy.sh` | 权限准备并启动主部署 | 依赖 `devel/setup.bash` 和 ROS1 launch |
 | `./scripts/stop.sh` | ROS kill 后等待清理，必要时发送 TERM | 超时后报错并保留进程，不使用 SIGKILL 绕过停止/排空 |
-| `./scripts/feedback.sh` | 查询电机版本/反馈 | 使用 `feedback_htdw_4438.launch`，不会替代实机安全检查 |
+| `./scripts/feedback.sh` | 查询电机版本/反馈 | 使用 `feedback_ri_4438.launch`，不会替代实机安全检查 |
 | `./scripts/set_zero.sh` | 将当前姿态写入电气零位 | 必须先摆到 `motor_zero_angles`，且不能有其他控制节点占用电机 |
 | `./tools/model_convert/convert_model.sh --dry-run` | 打印 PT/ONNX→RKNN 检查/转换命令 | RKNN Toolkit2 是外部依赖，运行时库不等于转换工具 |
 | `python3 tools/motor_error_debug/record_motor_errors.py --duration 10` | 记录/绘制电机误差 | 输出写入 `tools/motor_error_debug/motor_error_logs/` |
@@ -424,7 +424,7 @@ flowchart LR
   力矩/电流/温度保护或独立 watchdog。硬件 YAML 中各电机的 `pos_limit_enable` 和 `tor_limit_enable` 默认关闭；软件
   `joint_lower/joint_upper` 不能代替驱动器内部保护。硬件 `motor_timeout_ms=0` 也表示驱动侧通信 watchdog 未启用，软件 50 Hz feedback
   监控不能补足该保护。
-- **串口没有跨进程独占**：`hardware_io_mutex_` 只保护同一部署进程内的线程，不能阻止 `feedback_htdw_4438.launch`、`set_zero_htdw_4438.launch`
+- **串口没有跨进程独占**：`hardware_io_mutex_` 只保护同一部署进程内的线程，不能阻止 `feedback_ri_4438.launch`、`set_zero_ri_4438.launch`
   或其他程序同时打开已发现的 `/dev/ttyACM*` 设备。部署期间禁止并行运行 `feedback.sh`、`set_zero.sh` 或任何其他电机控制/查询进程。
 - **调度频率不是实时保证**：PD 1000 Hz、策略 50 Hz、安全 50 Hz、日志 10 Hz 均只是 `ros::Rate` 软目标；没有线程实时优先级、deadline watchdog
   或最坏情况延迟证据，不能据此推出控制周期、停止延迟或策略达到 50 Hz。
@@ -437,7 +437,6 @@ flowchart LR
 3. **反馈 mode 尚未闭环**：部署与工具已改用 SDK 公共快照接口，相关旧编译阻断已解除；但固件可接受的反馈
    mode 值尚无协议记录和带动力台架证据，`feedback_mode_verified` 仍为 `false`，执行器 gate 因此保持关闭。
 4. **外部 launch 依赖未声明**：主 launch 使用 `joy` 和 `joy_teleop`，但 `quadruped_deploy/package.xml` 没有声明这两个运行依赖；目标系统需手工安装并确认 `joy_teleop` 输出字段和版本。
-5. **IMU 构建依赖**：[`src/yesense_imu/CMakeLists.txt`](../src/yesense_imu/CMakeLists.txt) 在配置阶段调用 `dos2unix`，而 Dockerfile 没有明确安装该可执行文件；容器构建需先验证或补齐依赖。
 6. **UART/CAN 身份尚未完成实机登记且无跨进程锁**：代码按参考项目枚举四个支持的
    `/dev/ttyACM*` 控制器，再依据 `serial_id` 建立 FL/FR/RL/RR 映射；仍需逐路实物核对，部署期间也必须禁止
    反馈/调零工具并行打开串口。
@@ -455,9 +454,9 @@ flowchart LR
 
 1. [`ARCHITECTURE_CONTEXT.md`](../ARCHITECTURE_CONTEXT.md)：先看系统状态、接口契约和已知技术债；
 2. [`README.md`](../README.md)：了解仓库布局、常用命令和目标设备背景；
-3. [`src/quadruped_deploy/launch/deploy_htdw_4438.launch`](../src/quadruped_deploy/launch/deploy_htdw_4438.launch)、
+3. [`src/quadruped_deploy/launch/deploy_ri_4438.launch`](../src/quadruped_deploy/launch/deploy_ri_4438.launch)、
    [`policy/registry.yaml`](../policy/registry.yaml)、[`policy/himloco/config.yaml`](../policy/himloco/config.yaml) 和
-   [`policy/htdw_4438_hardware.yaml`](../policy/htdw_4438_hardware.yaml)：确认策略、参数、设备和启动顺序；
+   [`policy/ri_4438_hardware.yaml`](../policy/ri_4438_hardware.yaml)：确认策略、参数、设备和启动顺序；
 4. [`src/quadruped_deploy/src/quadruped_deploy_node.cpp`](../src/quadruped_deploy/src/quadruped_deploy_node.cpp)：阅读初始化、回调、FSM 应用和四条工作循环；
 5. [`src/quadruped_fsm/include/quadruped_fsm/fsm_types.h`](../src/quadruped_fsm/include/quadruped_fsm/fsm_types.h) 与
    [`src/quadruped_fsm/src/control_state_machine.cpp`](../src/quadruped_fsm/src/control_state_machine.cpp)：确认状态、事件和故障优先级；

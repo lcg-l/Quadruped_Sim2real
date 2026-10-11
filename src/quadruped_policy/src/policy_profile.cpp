@@ -333,7 +333,7 @@ HistoryOrder parseHistoryOrder(const std::string& value) noexcept
     return HistoryOrder::Unknown;
 }
 
-}  // namespace
+}  // 命名空间结束。
 
 const char* historyOrderName(const HistoryOrder order) noexcept
 {
@@ -545,4 +545,4 @@ bool PolicyProfile::load(const std::string& path,
     return true;
 }
 
-}  // namespace quadruped_policy
+}  // 命名空间结束：quadruped_policy

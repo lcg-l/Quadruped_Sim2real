@@ -1,9 +1,5 @@
-// ROS1 deployment coordinator for the RI-4438 HIM policy.
-//
-// The node intentionally remains the only high-level deployment process. It
-// owns the robot transport and runs a 1 kHz command loop plus a 50 Hz policy
-// loop, while the transport-neutral FSM and policy libraries provide the
-// lifecycle and observation contracts respectively.
+#include <quadruped_fsm/flip_trajectory.h>
+// RI-4438 HIM 策略的 ROS1 部署协调节点。它是唯一高层部署进程，拥有机器人传输，运行 1 kHz 指令循环和 50 Hz 策略循环；独立于传输的 FSM 和策略库分别提供生命周期与观测约定。
 
 #include <ros/ros.h>
 #include <sensor_msgs/Imu.h>
@@ -135,7 +131,7 @@ double clampFinite(const double value,
     return std::clamp(finiteOrZero(value), lower, upper);
 }
 
-}  // namespace
+}  // 命名空间结束。
 
 struct DeployConfig
 {
@@ -182,8 +178,7 @@ struct DeployConfig
     bool rl_control_gains_verified{false};
     bool board_runtime_verified{false};
 
-    // Observation logging.  Enabled by default so every run leaves a record;
-    // the writer never blocks the policy loop (see ObsRecorder).
+    // 观测日志默认启用，使每次运行留下记录；写线程不阻塞策略循环，参见 ObsRecorder。
     bool obs_logging_enabled{true};
     std::string obs_logging_save_path;
     double obs_logging_max_storage_gb{0.5};
@@ -339,8 +334,7 @@ struct DeployConfig
             return false;
         }
 
-        // Observation logs default to the shared Sim2Real log root so a run
-        // always leaves an artifact without any launch change.
+        // 观测日志默认保存到共享 Sim2Real 日志根目录，无需修改启动文件即可留下运行记录。
         const char* home = std::getenv("HOME");
         const std::string default_log_root =
             (home != nullptr && home[0] != '\0')
@@ -433,9 +427,7 @@ struct DeployConfig
 
     bool actuationPermitted() const noexcept
     {
-        // Every powered transition and every target send shares this
-        // fail-closed gate. Leaving any item unverified keeps the node in
-        // diagnostics/stop mode.
+        // 所有带电状态切换和目标下发共用此门控。任何项目未验证时，节点都保持诊断或停止模式。
         const bool has_allowed_feedback_mode = std::any_of(
             allowed_feedback_modes.begin(), allowed_feedback_modes.end(),
             [](const bool allowed) { return allowed; });
@@ -537,6 +529,20 @@ public:
             return false;
         }
 
+        private_nh_.param("front_flip_enabled", front_flip_enabled_, false);
+        std::string flip_dir;
+        private_nh_.param("flip_trajectory_dir", flip_dir, std::string());
+        flip_ready_ = !flip_dir.empty();
+        for (int i = 1; i <= 4 && flip_ready_; ++i) {
+            const auto motion = static_cast<quadruped_fsm::FlipMotion>(i);
+            std::string error;
+            flip_ready_ = flip_trajectories_[i].load(
+                flip_dir + "/" + quadruped_fsm::flipMotionName(motion) + ".csv",
+                config_.joint_lower, config_.joint_upper, i == 4 ? 9.5 : 9.0, &error);
+            if (!flip_ready_) ROS_ERROR("[Flip] trajectories unavailable: %s", error.c_str());
+        }
+        if (flip_ready_) ROS_INFO("[Flip] four Stage_Wise trajectories loaded from %s", flip_dir.c_str());
+
         std::string policy_error;
         if (!quadruped_policy::PolicyProfile::load(
                 config_.policy_config_path, config_.policy_name,
@@ -556,7 +562,7 @@ public:
             config_.require_healthy_imu_for_enable;
         fsm_config.require_fresh_joystick_for_enable =
             config_.use_joystick_command;
-        fsm_config.stop_on_joystick_loss = config_.use_joystick_command;
+        fsm_config.sit_on_joystick_loss = config_.use_joystick_command;
         fsm_ = quadruped_fsm::ControlStateMachine(fsm_config);
         command_limits_ = config_.commandLimits();
 
@@ -626,8 +632,7 @@ public:
                      "usable outside RL", policy_error.c_str());
         }
 
-        // Without a loaded policy there are no observations to record, so an
-        // empty file would only add noise to the log directory.
+        // 未加载策略时没有观测可记录，创建空文件只会干扰日志目录。
         if (policy_ready_.load()) {
             startObsLogging();
         } else {
@@ -642,8 +647,7 @@ public:
             setJointState(initial_position, initial_velocity, initial_feedback);
             hold_target_ = initial_position;
         } else {
-            // The robot constructor starts feedback acquisition asynchronously;
-            // startup is allowed to proceed during the configured grace period.
+            // robot 构造函数异步启动反馈采集；配置的启动宽限期内允许继续初始化。
             ROS_WARN("[Deploy] initial feedback unavailable: %s",
                      backend_error.c_str());
             hold_target_ = config_.sit_angles;
@@ -654,14 +658,15 @@ public:
         motor_comm_healthy_.store(false);
         imu_healthy_.store(false);
         joystick_fresh_.store(!config_.use_joystick_command);
-        joystick_neutral_.store(!config_.use_joystick_command);
         joystick_updated_at_.store(0.0);
         state_snapshot_.store(static_cast<int>(fsm_.state()));
         policy_generation_.store(fsm_.generation());
         initialized_at_ = ros::Time::now();
 
         sub_imu_ = nh_.subscribe("/imu/data", 1, &DeployNode::onImu, this);
-        sub_joy_ = nh_.subscribe("/joy_msg", 2, &DeployNode::onJoy, this);
+        // 保留短按的按下与松开帧，避免小队列覆盖模式切换边沿。
+        sub_joy_ = nh_.subscribe("/joy_msg", 32, &DeployNode::onJoy, this,
+                                 ros::TransportHints().tcpNoDelay());
         sub_cmd_ = nh_.subscribe("/cmd_vel", 5, &DeployNode::onCmdVel, this);
         pub_state_ = nh_.advertise<sensor_msgs::JointState>("qd_motor_state", 10);
         pub_target_ = nh_.advertise<sensor_msgs::JointState>("qd_motor_target", 10);
@@ -699,8 +704,7 @@ public:
                 log_thread_.join();
             }
         }
-        // The policy thread has stopped, so no further records can arrive.
-        // Finalize the observation log before the hardware shutdown sequence.
+        // 策略线程已经停止，不会再产生新记录。硬件关闭前完成观测日志收尾。
         if (obs_recorder_.started()) {
             obs_recorder_.stop();
             const ObsRecorder::Stats stats = obs_recorder_.stats();
@@ -804,7 +808,6 @@ private:
         input.imu_healthy = imu_healthy_.load();
         input.interpolation_finished = false;
         input.joystick_fresh = joystick_fresh_.load();
-        input.joystick_neutral = joystick_neutral_.load();
         input.actuation_permitted = config_.actuationPermitted();
         return input;
     }
@@ -817,13 +820,27 @@ private:
     void dispatchEvent(const quadruped_fsm::ControlEvent event)
     {
         std::lock_guard<std::mutex> transition_lock(transition_mutex_);
+        const bool flip_event = event == quadruped_fsm::ControlEvent::FRONT_FLIP_REQUEST ||
+            event == quadruped_fsm::ControlEvent::LEFT_FLIP_REQUEST ||
+            event == quadruped_fsm::ControlEvent::RIGHT_FLIP_REQUEST ||
+            event == quadruped_fsm::ControlEvent::BACK_FLIP_REQUEST;
+        if (flip_event) {
+            if (event == quadruped_fsm::ControlEvent::FRONT_FLIP_REQUEST && !front_flip_enabled_) {
+                ROS_WARN("[Flip] frontflip is disabled: CPU trajectory replay has not passed validation");
+                return;
+            }
+            if (state() != quadruped_fsm::ControlState::RL_ACTIVE) return;
+            std::lock_guard<std::mutex> lock(imu_mutex_);
+            const double speed = std::hypot(std::hypot(angular_velocity_[0], angular_velocity_[1]), angular_velocity_[2]);
+            if (!flip_ready_ || !config_.rlPermitted() || projected_gravity_[2] > -0.94 || speed > 1.5) {
+                ROS_WARN("[Flip] rejected: trajectory/runtime unavailable or robot not upright and stable");
+                return;
+            }
+        }
         const bool powered_event =
-            event == quadruped_fsm::ControlEvent::ENABLE_REQUEST ||
             event == quadruped_fsm::ControlEvent::STAND_REQUEST ||
             event == quadruped_fsm::ControlEvent::SIT_REQUEST ||
-            event == quadruped_fsm::ControlEvent::TOGGLE_RUN_REQUEST ||
-            event == quadruped_fsm::ControlEvent::TOGGLE_STAND_REQUEST ||
-            event == quadruped_fsm::ControlEvent::TOGGLE_RL_REQUEST;
+            event == quadruped_fsm::ControlEvent::TOGGLE_RUN_REQUEST;
         if (powered_event && !config_.actuationPermitted()) {
             ROS_ERROR_THROTTLE(
                 1.0, "[FSM] %s rejected: hardware actuation verification "
@@ -831,13 +848,10 @@ private:
                 quadruped_fsm::controlEventName(event));
         }
         const bool entering_rl =
-            event == quadruped_fsm::ControlEvent::TOGGLE_RL_REQUEST &&
-            state() == quadruped_fsm::ControlState::STAND_HOLD;
-        const bool entering_reference_rl =
             event == quadruped_fsm::ControlEvent::TOGGLE_RUN_REQUEST &&
             (state() == quadruped_fsm::ControlState::STAND_HOLD ||
              state() == quadruped_fsm::ControlState::STANDING_UP);
-        if ((entering_rl || entering_reference_rl) &&
+        if (entering_rl &&
             (!policy_ready_.load() || !config_.rlPermitted())) {
             ROS_WARN_THROTTLE(1.0,
                               "[FSM] RL request ignored: policy or runtime "
@@ -864,7 +878,7 @@ private:
             output = fsm_.update(input);
         }
         if (output.state_changed || output.request_stop ||
-            output.request_hardware_enable || output.start_pose_interpolation) {
+            output.start_pose_interpolation) {
             applyFsmOutput(output);
         }
     }
@@ -873,6 +887,20 @@ private:
     {
         state_snapshot_.store(static_cast<int>(output.state));
         policy_generation_.store(output.generation);
+
+        if (output.flip_motion != quadruped_fsm::FlipMotion::NONE) {
+            JointArray from;
+            { std::lock_guard<std::mutex> lock(joint_mutex_); from = joint_position_; }
+            std::lock_guard<std::mutex> lock(flip_mutex_);
+            flip_motion_ = output.flip_motion;
+            flip_from_ = from;
+            flip_started_ = flip_previous_tick_ = monotonicSeconds();
+            flip_previous_imu_ = 0.0;
+            flip_rotation_ = flip_stable_since_ = 0.0;
+            flip_inverted_ = false;
+            flip_generation_ = output.generation;
+            ROS_INFO("[Flip] starting %s", quadruped_fsm::flipMotionName(flip_motion_));
+        }
 
         if (output.request_stop) {
             {
@@ -901,9 +929,7 @@ private:
                 if (output.state != quadruped_fsm::ControlState::FAULT_STOP) {
                     ROS_ERROR("[FSM] stop_and_flush was not confirmed; "
                               "latching FAULT_STOP");
-                    // The caller holds transition_mutex_.  Escalate through
-                    // the non-recursive helper and return so this stale
-                    // PRONE_DISABLED output cannot overwrite the fault state.
+                    // 调用者持有 transition_mutex_。通过非递归辅助函数升级为故障后立即返回，避免陈旧 PRONE_DISABLED 输出覆盖故障状态。
                     forceHardwareFault();
                     return;
                 }
@@ -911,38 +937,6 @@ private:
                           "FAULT_STOP is latched; remove power and restart "
                           "after inspection");
             }
-        }
-
-        if (output.reset_policy_context &&
-            output.state == quadruped_fsm::ControlState::STAND_HOLD) {
-            // A deliberate A toggle out of RL starts the ordinary standing
-            // mode with a zero command. A later fresh joystick frame may
-            // populate the command again after the operator re-enters RL.
-            std::lock_guard<std::mutex> lock(command_mutex_);
-            joystick_command_ = quadruped_fsm::VelocityCommand{};
-            external_command_ = quadruped_fsm::VelocityCommand{};
-            joystick_command_updated_at_ = ros::Time();
-            external_command_updated_at_ = ros::Time();
-        }
-
-        if (output.capture_current_pose) {
-            JointArray position{};
-            JointArray velocity{};
-            JointFeedbackInfo feedback_info{};
-            std::string error;
-            if (backend_ == nullptr ||
-                !backend_->readJointState(position, velocity, &error, &feedback_info)) {
-                ROS_ERROR("[FSM] cannot capture enable pose: %s", error.c_str());
-                forceHardwareFault();
-                return;
-            }
-            setJointState(position, velocity, feedback_info);
-            {
-                std::lock_guard<std::mutex> lock(target_mutex_);
-                hold_target_ = position;
-                target_ = position;
-            }
-            ROS_INFO("[FSM] motors enabled; current prone pose captured");
         }
 
         if (output.start_pose_interpolation) {
@@ -988,11 +982,7 @@ private:
         } else if (output.state == quadruped_fsm::ControlState::PRONE_ENABLED &&
                    !output.start_pose_interpolation) {
             std::lock_guard<std::mutex> lock(target_mutex_);
-            if (!output.capture_current_pose) {
-                // LYING_DOWN completes at the configured prone pose. The
-                // initial enable path captures a measured pose instead.
-                hold_target_ = config_.sit_angles;
-            }
+            hold_target_ = config_.sit_angles;
             target_ = hold_target_;
         }
 
@@ -1014,10 +1004,7 @@ private:
         target_ = config_.default_angles;
     }
 
-    // dispatchEvent/advanceStateMachine hold transition_mutex_ while applying
-    // an output. This helper is used only for an invariant failure discovered
-    // during that application, so it must not attempt to acquire the same
-    // transition mutex recursively.
+    // dispatchEvent 和 advanceStateMachine 应用输出时持有 transition_mutex_。此辅助函数只处理应用过程中发现的不变量失效，因此不得递归获取同一切换锁。
     void forceHardwareFault()
     {
         quadruped_fsm::FsmOutput output{};
@@ -1057,7 +1044,10 @@ private:
         snapshot.rb_pressed = buttonPressed(message->rb, config_.button_threshold);
         snapshot.a_pressed = buttonPressed(message->a, config_.button_threshold);
         snapshot.b_pressed = buttonPressed(message->b, config_.button_threshold);
-        snapshot.center_pressed = buttonPressed(message->center, config_.button_threshold);
+        snapshot.x_pressed = buttonPressed(message->x, config_.button_threshold);
+        snapshot.y_pressed = buttonPressed(message->y, config_.button_threshold);
+        snapshot.center_pressed = buttonPressed(message->center, config_.button_threshold) ||
+                                  buttonPressed(message->R, config_.button_threshold);
         snapshot.left_x = finiteOrZero(message->l_horizontal);
         snapshot.left_y = finiteOrZero(message->l_vertical);
         snapshot.right_x = finiteOrZero(message->r_horizontal);
@@ -1071,23 +1061,12 @@ private:
                std::isfinite(message->rt) && std::isfinite(message->start) &&
                std::isfinite(message->back) && std::isfinite(message->a) &&
                std::isfinite(message->lb) && std::isfinite(message->rb) &&
-               std::isfinite(message->b) && std::isfinite(message->center) &&
+               std::isfinite(message->b) && std::isfinite(message->x) &&
+               std::isfinite(message->y) && std::isfinite(message->center) &&
+               std::isfinite(message->R) &&
                std::isfinite(message->l_horizontal) &&
                std::isfinite(message->l_vertical) &&
                std::isfinite(message->r_horizontal);
-    }
-
-    bool joystickNeutral(
-        const quadruped_fsm::JoystickSnapshot& snapshot) const noexcept
-    {
-        return !snapshot.lt_pressed && !snapshot.rt_pressed &&
-               !snapshot.start_pressed && !snapshot.back_pressed &&
-               !snapshot.lb_pressed && !snapshot.rb_pressed &&
-               !snapshot.a_pressed && !snapshot.b_pressed &&
-               !snapshot.center_pressed &&
-               std::abs(snapshot.left_x) <= config_.joy_deadzone &&
-               std::abs(snapshot.left_y) <= config_.joy_deadzone &&
-               std::abs(snapshot.right_x) <= config_.joy_deadzone;
     }
 
     void onImu(const sensor_msgs::Imu::ConstPtr& message)
@@ -1124,8 +1103,7 @@ private:
         std::array<double, 3> angular_velocity{
             message->angular_velocity.x, message->angular_velocity.y,
             message->angular_velocity.z};
-        // rotate_inverse(q_wxyz, [0, 0, -1]); this is the exact projected
-        // gravity convention used by the training task.
+        // rotate_inverse(q_wxyz, [0, 0, -1])，与训练任务使用的投影重力约定完全一致。
         std::array<double, 3> gravity{
             2.0 * (w * y - x * z),
             -2.0 * (y * z + w * x),
@@ -1162,27 +1140,28 @@ private:
     {
         if (!joystickMessageFinite(message)) {
             joystick_fresh_.store(false);
-            joystick_neutral_.store(false);
             dispatchEvent(quadruped_fsm::ControlEvent::NONE);
             return;
         }
         const quadruped_fsm::JoystickSnapshot snapshot = joystickSnapshot(message);
         quadruped_fsm::VelocityCommand command{};
         quadruped_fsm::ControlEvent event = quadruped_fsm::ControlEvent::NONE;
-        // AsyncSpinner may dispatch callbacks from this subscription on more
-        // than one thread.  The interpreter owns rising-edge history, so its
-        // read/update pair must remain serialized.
+        // AsyncSpinner 可能在多个线程派发同一订阅的回调。解释器保存上升沿历史，因此读取和更新必须串行执行。
         {
             std::lock_guard<std::mutex> lock(joystick_mutex_);
+            const double last = joystick_updated_at_.load();
+            if (last > 0.0 && (!joystick_fresh_.load() ||
+                ros::Time::now().toSec() - last > config_.joystick_timeout)) {
+                joystick_.synchronize(snapshot);
+            }
             command = joystick_.velocityCommand(snapshot);
             event = joystick_.update(snapshot);
         }
         {
             std::lock_guard<std::mutex> lock(command_mutex_);
-            // Smooth only joystick velocity changes. A new stream starts from
-            // zero; stop and timeout paths still return zero immediately.
+            // 仅平滑手柄速度变化。新数据流从零开始；停止和超时路径仍立即返回零。
             constexpr double kFilterTimeConstantSeconds = 0.25;
-            constexpr double kNominalJoyPeriodSeconds = 0.05;  // 20 Hz joy_node
+            constexpr double kNominalJoyPeriodSeconds = 0.05;  // 仅用于新数据流的首帧，后续使用实际消息间隔。
             const ros::Time now = ros::Time::now();
             const double elapsed = joystick_command_updated_at_.isZero()
                 ? kNominalJoyPeriodSeconds
@@ -1200,7 +1179,6 @@ private:
             joystick_command_updated_at_ = now;
         }
         joystick_updated_at_.store(ros::Time::now().toSec());
-        joystick_neutral_.store(joystickNeutral(snapshot));
         joystick_fresh_.store(true);
         dispatchEvent(event);
     }
@@ -1272,6 +1250,68 @@ private:
         return true;
     }
 
+    int sampleFlip(std::uint64_t generation, JointArray& target, JointArray& kp,
+                   JointArray& kd, double& torque_cap)
+    {
+        std::lock_guard<std::mutex> lock(flip_mutex_);
+        if (generation != flip_generation_) return 0;
+        const double now = monotonicSeconds();
+        if (now - flip_previous_tick_ > 0.04 || now < flip_previous_tick_) return -1;
+        flip_previous_tick_ = now;
+        std::array<double, 3> gravity, omega;
+        double imu_time;
+        {
+            std::lock_guard<std::mutex> imu_lock(imu_mutex_);
+            gravity = projected_gravity_; omega = angular_velocity_;
+            imu_time = imu_received_monotonic_seconds_;
+        }
+        if (now - imu_time > config_.imu_timeout || now < imu_time) return -1;
+        const bool side = flip_motion_ == quadruped_fsm::FlipMotion::LEFT ||
+                          flip_motion_ == quadruped_fsm::FlipMotion::RIGHT;
+        const double sign = flip_motion_ == quadruped_fsm::FlipMotion::LEFT ||
+                            flip_motion_ == quadruped_fsm::FlipMotion::BACK ? -1.0 : 1.0;
+        if (flip_previous_imu_ > 0.0 && imu_time > flip_previous_imu_)
+            flip_rotation_ += sign * omega[side ? 0 : 1] * (imu_time - flip_previous_imu_);
+        flip_previous_imu_ = imu_time;
+        flip_inverted_ |= gravity[2] > 0.0;
+        const auto& trajectory = flip_trajectories_[static_cast<int>(flip_motion_)];
+        constexpr double prepare = 0.6, recover = 0.5;
+        const double elapsed = now - flip_started_;
+        const auto& frame = trajectory.sample(std::max(0.0, elapsed - prepare));
+        target = frame.target; kp.fill(frame.kp); kd.fill(frame.kd);
+        torque_cap = frame.torque_limit;
+        if (elapsed < prepare) {
+            const double u = std::clamp(elapsed / prepare, 0.0, 1.0);
+            const double w = u*u*(3.0-2.0*u);
+            for (std::size_t j = 0; j < kMotorCount; ++j) target[j] = flip_from_[j] + w*(target[j]-flip_from_[j]);
+            kp = config_.stand_kp; kd = config_.stand_kd; torque_cap = 4.5;
+        }
+        const double ending = elapsed - prepare - trajectory.duration();
+        if (ending > 0.0) {
+            const double w = std::clamp(ending / recover, 0.0, 1.0);
+            for (std::size_t j = 0; j < kMotorCount; ++j) target[j] += w*(config_.default_angles[j]-target[j]);
+            kp = config_.stand_kp; kd = config_.stand_kd; torque_cap = 4.5;
+            const double speed = std::hypot(std::hypot(omega[0], omega[1]), omega[2]);
+            if (ending >= recover && flip_inverted_ && flip_rotation_ >= 5.759586532 &&
+                gravity[2] < -0.94 && speed < 1.0) {
+                if (flip_stable_since_ == 0.0) flip_stable_since_ = now;
+                if (now - flip_stable_since_ >= 0.5) return 2;
+            } else flip_stable_since_ = 0.0;
+            if (ending > 2.0) return -1;
+        }
+        return 1;
+    }
+
+    void finishFlip(std::uint64_t generation)
+    {
+        std::lock_guard<std::mutex> transition_lock(transition_mutex_);
+        if (state() != quadruped_fsm::ControlState::FLIP_ACTIVE || generation != policy_generation_.load()) return;
+        auto input = fsmInput(); input.flip_finished = true;
+        quadruped_fsm::FsmOutput output;
+        { std::lock_guard<std::mutex> lock(fsm_mutex_); output = fsm_.update(input); }
+        applyFsmOutput(output);
+    }
+
     void pdLoop()
     {
         ros::Rate rate(config_.pd_hz);
@@ -1292,13 +1332,14 @@ private:
             JointArray kp{};
             JointArray kd{};
             bool should_send = false;
+            bool flip_command = false;
+            double flip_torque_cap = 0.0;
             bool interpolation_finished = false;
 
             switch (current_state) {
                 case quadruped_fsm::ControlState::PRONE_DISABLED:
                 case quadruped_fsm::ControlState::FAULT_STOP:
-                    // stop_and_flush is issued on the transition edge; do not
-                    // continuously enqueue zero-gain frames behind it.
+                    // 在状态切换沿执行 stop_and_flush，不在其后持续排入零增益帧。
                     break;
                 case quadruped_fsm::ControlState::PRONE_ENABLED:
                     {
@@ -1330,6 +1371,14 @@ private:
                     kd = config_.stand_kd;
                     should_send = true;
                     break;
+                case quadruped_fsm::ControlState::FLIP_ACTIVE:
+                    {
+                        const int result = sampleFlip(generation, target, kp, kd, flip_torque_cap);
+                        if (result < 0) requestHardwareFault("flip timing/IMU/completion check failed");
+                        else if (result == 2) finishFlip(generation);
+                        else if (result == 1) { should_send = true; flip_command = true; }
+                    }
+                    break;
                 case quadruped_fsm::ControlState::RL_ACTIVE:
                     {
                         std::lock_guard<std::mutex> lock(target_mutex_);
@@ -1354,7 +1403,8 @@ private:
                         generation == policy_generation_.load();
                     if (send_allowed &&
                         (backend_ == nullptr ||
-                         !backend_->sendTargets(target, kp, kd, &error))) {
+                         !(flip_command ? backend_->sendFlipTargets(target, kp, kd, flip_torque_cap, &error)
+                                        : backend_->sendTargets(target, kp, kd, &error)))) {
                         send_failed = true;
                     }
                 }
@@ -1380,8 +1430,7 @@ private:
                                     const ObservationSynchronizer::Frame& synced,
                                     const std::uint64_t sync_skips)
     {
-        // Only the RL thread owns these statistics. Report window maxima so
-        // a brief stale-frame episode is not hidden by throttled point samples.
+        // 这些统计仅由 RL 线程维护。报告时间窗口最大值，避免节流点采样掩盖短暂的陈旧帧问题。
         auto& timing = policy_feedback_timing_;
         if (timing.generation != generation || timing.window_started == 0.0) {
             timing = PolicyFeedbackTiming{};
@@ -1478,8 +1527,7 @@ private:
         }
     }
 
-    // Creates this run's observation log.  Logging is best effort: a failure
-    // disables it and is reported, but never prevents deployment.
+    // 创建本次运行的观测日志。日志尽力记录：失败时禁用并报告，但不阻止部署。
     void startObsLogging()
     {
         ObsRecorder::Config config;
@@ -1520,8 +1568,7 @@ private:
                  policy_.modelSha256().c_str());
     }
 
-    // Copies one control step into the observation log.  The recorder only
-    // enqueues, so this performs no file system call on the policy thread.
+    // 将一个控制步复制到观测日志。记录器只入队，因此策略线程不调用文件系统。
     void recordObsStep(std::uint64_t generation,
                        double policy_time,
                        double observation_used_at,
@@ -1596,8 +1643,7 @@ private:
                                            sync_timeout, synced, &error)) {
                 ++sync_skips;
                 policy_lock.unlock();
-                // Keep the last target only for the existing feedback timeout.
-                // Never push a repeated/mixed-age observation into history.
+                // 仅在现有反馈超时范围内保持上一目标。不将重复或来源时间不一致的观测压入历史。
                 if (state() != quadruped_fsm::ControlState::RL_ACTIVE ||
                     generation != policy_generation_.load()) {
                     rate.sleep();
@@ -1615,8 +1661,7 @@ private:
             if (last_sync_time == 0.0) {
                 sync_time_origin = synced.time;
             }
-            // Sensor-derived terms and gait phase now share one receive-time
-            // reference. Command and last_action keep their policy-step meaning.
+            // 传感器派生项和步态相位使用统一接收时间参考；command 和 last_action 保留策略步语义。
             policy_elapsed_seconds_ = synced.time - sync_time_origin;
             const quadruped_fsm::VelocityCommand command = currentCommand();
 
@@ -1729,15 +1774,12 @@ private:
         while (ros::ok() && running_.load()) {
             bool motor_healthy = false;
             std::string motor_error;
-            // The SDK exposes feedback as a cache.  Keep polling it even
-            // during startup grace; otherwise the initial query eventually
-            // expires and the deployment node only republishes stale values.
+            // SDK 以缓存提供反馈。即使在启动宽限期也要持续轮询，否则初始查询最终过期，节点只会重复发布陈旧值。
             if (backend_ != nullptr) {
                 std::string poll_error;
                 MotorFeedbackQueryResult poll_result;
                 {
-                    // Match control and stop lock ordering. Release before
-                    // logging, checking health or dispatching any FSM event.
+                    // 遵循控制与停止路径的锁顺序；记录日志、检查健康状态或派发 FSM 事件前释放锁。
                     std::lock_guard<std::mutex> io_lock(hardware_io_mutex_);
                     poll_result = backend_->requestMotorFeedback(&poll_error);
                 }
@@ -1752,8 +1794,7 @@ private:
                                       poll_error.c_str());
                 }
             }
-            // A response may arrive during the query write; do not compare
-            // its receive timestamp to a time captured before that write.
+            // 查询写入期间可能收到响应，因此不能用写入前捕获的时间判断响应接收时间。
             const ros::Time now = ros::Time::now();
             if (config_.motor_protection_enabled && backend_ != nullptr &&
                 (now - initialized_at_).toSec() >= config_.motor_startup_grace) {
@@ -1807,11 +1848,11 @@ private:
             }
             if (old_joystick != joystick_fresh) {
                 if (joystick_fresh) {
-                    ROS_INFO("[Safety] joystick stream is fresh; return all "
-                             "controls to neutral before rearming");
+                    ROS_INFO("[Joystick] stream restored; fresh button commands accepted "
+                             "without neutral rearm");
                 } else {
-                    ROS_ERROR("[Safety] joystick stream timed out; powered "
-                              "state will stop and latch until neutral rearm");
+                    ROS_WARN("[Joystick] stream timed out; lowering to SIT "
+                             "(an active flip completes before lowering)");
                 }
             }
             advanceStateMachine(false);
@@ -1902,7 +1943,6 @@ private:
     std::atomic<std::uint64_t> feedback_polls_busy_{0U};
     std::atomic<std::uint64_t> feedback_polls_failed_{0U};
     std::atomic<bool> joystick_fresh_{false};
-    std::atomic<bool> joystick_neutral_{false};
     std::atomic<double> joystick_updated_at_{0.0};
 
     mutable std::mutex fsm_mutex_;
@@ -1913,15 +1953,25 @@ private:
     mutable std::mutex joint_mutex_;
     mutable std::mutex target_mutex_;
     mutable std::mutex trajectory_mutex_;
+    mutable std::mutex flip_mutex_;
+    std::array<quadruped_fsm::FlipTrajectory, 5> flip_trajectories_;
+    bool flip_ready_{false};
+    bool front_flip_enabled_{false};
+    quadruped_fsm::FlipMotion flip_motion_{quadruped_fsm::FlipMotion::NONE};
+    JointArray flip_from_{};
+    std::uint64_t flip_generation_{0};
+    double flip_started_{0}, flip_previous_tick_{0}, flip_previous_imu_{0};
+    double flip_rotation_{0}, flip_stable_since_{0};
+    bool flip_inverted_{false};
     mutable std::mutex policy_mutex_;
     mutable std::mutex hardware_io_mutex_;
 
     std::array<double, 3> angular_velocity_{{0.0, 0.0, 0.0}};
     std::array<double, 3> projected_gravity_{{0.0, 0.0, -1.0}};
-    double imu_received_monotonic_seconds_{0.0};  // Protected by imu_mutex_.
+    double imu_received_monotonic_seconds_{0.0};  // 由 imu_mutex_ 保护。
     JointArray joint_position_{};
     JointArray joint_velocity_{};
-    JointFeedbackInfo joint_feedback_info_{};  // Same snapshot as q/dq, under joint_mutex_.
+    JointFeedbackInfo joint_feedback_info_{};  // 与 q/dq 属于同一快照，由 joint_mutex_ 保护。
     JointArray target_{};
     JointArray hold_target_{};
     quadruped_fsm::VelocityCommand joystick_command_{};
@@ -1935,7 +1985,7 @@ private:
     quadruped_policy::Action last_action_{};
     double policy_elapsed_seconds_{0.0};
     std::uint64_t policy_context_generation_{0U};
-    PolicyFeedbackTiming policy_feedback_timing_{};  // RL thread only.
+    PolicyFeedbackTiming policy_feedback_timing_{};  // 仅由 RL 线程访问。
 
     ros::Subscriber sub_imu_;
     ros::Subscriber sub_joy_;
@@ -1948,7 +1998,7 @@ private:
     std::thread log_thread_;
 };
 
-}  // namespace quadruped_deploy
+}  // 命名空间结束：quadruped_deploy
 
 int main(int argc, char** argv)
 {

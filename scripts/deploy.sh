@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 启动 HTDW-4438 四足部署 (IMU + 手柄 + RKNN 策略)
+# 启动 ri_4438 四足部署 (IMU + 手柄 + RKNN 策略)
 #
 # 设备权限处理沿用 DreamWaQ ri_4438 部署工作区的做法：直接按内核枚举的
 # /dev/ttyACM* 授权，不做设备身份校验。串口到 CANport 的映射由
@@ -60,20 +60,17 @@ set +u
 source "$REPO_ROOT/devel/setup.bash"
 set -u
 
-# A second deployment instance can open the same CDC-ACM interfaces and IMU
-# port without an immediate open() error.  The two protocol streams then
-# corrupt each other and commonly end in SIGABRT/SIGSEGV.  Refuse a duplicate
-# launch before touching any hardware.
+# 第二个部署实例可能成功打开相同的 CDC-ACM 接口和 IMU 串口，而不立即报错。两路协议数据会相互干扰，常导致 SIGABRT 或 SIGSEGV。因此在访问硬件前拒绝重复启动。
 if command -v rosnode >/dev/null 2>&1 &&
    rosnode list 2>/dev/null | grep -qx '/quadruped_deploy_node'; then
 	echo "错误: /quadruped_deploy_node 已在运行；请先执行 ./scripts/stop.sh" >&2
 	exit 1
 fi
-if pgrep -f '[r]oslaunch quadruped_deploy deploy_htdw_4438.launch' >/dev/null 2>&1 ||
+if pgrep -f '[r]oslaunch quadruped_deploy deploy_[^ ]+\.launch' >/dev/null 2>&1 ||
    pgrep -f '[q]uadruped_deploy_node' >/dev/null 2>&1; then
 	echo "错误: 已检测到 quadruped_deploy 部署进程；请先执行 ./scripts/stop.sh" >&2
 	exit 1
 fi
 
-roslaunch quadruped_deploy deploy_htdw_4438.launch \
+roslaunch quadruped_deploy deploy_ri_4438.launch \
 	policy_root:="$POLICY_ROOT" policy_name:="$POLICY_NAME" "$@"

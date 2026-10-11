@@ -1,18 +1,9 @@
-# Shared host device configuration. The launch files load this mapping into
-# each device node's private namespace; unrelated keys are ignored by a node.
+# 主机设备的共享配置。启动文件将这些配置加载到各设备节点的私有命名空间；节点忽略与自身无关的键。
 robot:
   Seial_baudrate: 4000000
-  # 该通信板 (caf1:ffff, SN 2024051701) 暴露 14 个 CDC-ACM 接口，内核枚举出
-  # /dev/ttyACM0..6 共 7 个，而拓扑只有 4 个 CANport。SDK 的 Serial_Type 前缀
-  # 扫描会收集全部 7 个并要求数量严格等于 4，因此必然 fail closed
-  # (discovered 7 supported controllers; expected 4)。
-  #
-  # 这里改用显式稳定绑定：Serial_Type 必须删除(留空会被当作"未设置"以外的空串，
-  # 仍走前缀分支)，由 robot/Serial_Ports 按 by-id 路径确定身份，不再依赖
-  # /dev/ttyACM* 的枚举顺序。
-  #
-  # 注意: 下面的 serial_id -> ifXX 是"接口序号顺序"的初始绑定，尚未经实机
-  # 逐路核实哪条腿对应哪个口。首次运动前必须用 feedback 日志逐路确认。
+  # 该通信板（caf1:ffff，序列号 2024051701）暴露 14 个 CDC-ACM 接口，内核枚举出 /dev/ttyACM0..6 共 7 个，而拓扑只有 4 个 CANport。SDK 的 Serial_Type 前缀扫描会收集全部 7 个，并要求数量严格等于 4，因此会拒绝启动，报告发现 7 个控制器、预期 4 个。
+  # 这里改用显式稳定绑定：必须删除 Serial_Type，留空仍会进入前缀分支；通过 robot/Serial_Ports 按 by-id 路径确定身份，不再依赖 /dev/ttyACM* 枚举顺序。
+  # 注意：serial_id → ifXX 目前按接口顺序初始绑定，尚未在实机逐路确认各腿对应端口；首次运动前必须通过反馈日志核实。
   Serial_Ports:
     - serial_id: 1
       role: "FL"
@@ -34,8 +25,7 @@ imu_to_base_pitch_deg: 0.0
 imu_to_base_yaw_deg: 0.0
 frame_id: "base_link"
 
-# 手柄使用内核枚举的 /dev/input/js0，与 DreamWaQ 部署工作区一致。
+# 手柄优先使用此设备；模式切换改变 js 编号时，适配器扫描并重新识别受支持的设备。
 dev: "/dev/input/js0"
 deadzone: 0.001
-autorepeat_rate: 20.0
-coalesce_interval: 0.05
+autorepeat_rate: 50.0

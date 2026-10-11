@@ -1,5 +1,4 @@
-# 电机命令消息：单个电机的控制指令
-# Motor Command message: Individual motor control command
+# 电机命令消息：单个电机的控制指令。
 
 uint8 mode           # 电机目标模式
 float32 q            # 电机目标位置 (rad)

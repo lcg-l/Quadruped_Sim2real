@@ -162,12 +162,6 @@ bool parseFloatingTensorType(const std::string& value, TensorType& type)
     return false;
 }
 
-constexpr std::array<const char*, kNumJoints> kExpectedJointOrder = {
-    "FL_hip_joint", "FL_thigh_joint", "FL_calf_joint",
-    "FR_hip_joint", "FR_thigh_joint", "FR_calf_joint",
-    "RL_hip_joint", "RL_thigh_joint", "RL_calf_joint",
-    "RR_hip_joint", "RR_thigh_joint", "RR_calf_joint",
-};
 
 constexpr std::array<std::uint32_t, 64> kSha256Constants = {
     0x428a2f98U, 0x71374491U, 0xb5c0fbcfU, 0xe9b5dba5U,
@@ -576,7 +570,7 @@ bool parseMetadata(const std::string& path,
 bool validateMetadata(const std::string& path,
                       const std::string& model_path,
                       const ModelTensorContract& contract,
-                      const PolicyProfile* profile,
+                      const PolicyProfile& profile,
                       std::string& error)
 {
     MetadataRequirements metadata;
@@ -584,8 +578,7 @@ bool validateMetadata(const std::string& path,
         return false;
     }
 
-    if (profile != nullptr &&
-        (!metadata.has_input_name || !metadata.has_output_name ||
+    if ((!metadata.has_input_name || !metadata.has_output_name ||
          !metadata.has_input_shape || !metadata.has_output_shape ||
          !metadata.has_single_observation_size ||
          !metadata.has_history_length || !metadata.has_action_size ||
@@ -647,12 +640,11 @@ bool validateMetadata(const std::string& path,
         return false;
     }
     const std::size_t expected_single_observation_size =
-        profile == nullptr ? kSingleObservationSize
-                           : profile->single_observation_size;
+        profile.single_observation_size;
     const std::size_t expected_history_length =
-        profile == nullptr ? kHistoryLength : profile->history_length;
+        profile.history_length;
     const std::size_t expected_action_size =
-        profile == nullptr ? kActionSize : profile->action_size;
+        profile.action_size;
     if (metadata.has_single_observation_size &&
         metadata.single_observation_size != expected_single_observation_size) {
         error = "metadata single_observation_size does not match policy profile";
@@ -668,59 +660,30 @@ bool validateMetadata(const std::string& path,
         error = "metadata action_size does not match policy profile";
         return false;
     }
-    if (metadata.has_history_order) {
-        if (profile != nullptr) {
-            if (metadata.history_order !=
-                historyOrderName(profile->history_order)) {
-                error = "metadata history_order does not match policy profile";
-                return false;
-            }
-        } else if (metadata.history_order != "current_first" &&
-                   metadata.history_order != "current-first" &&
-                   metadata.history_order != "frame_major_current_first") {
-            error = "metadata history_order is not current-first";
-            return false;
-        }
+    if (metadata.history_order != historyOrderName(profile.history_order)) {
+        error = "metadata history_order does not match policy profile";
+        return false;
     }
-    if (profile != nullptr) {
-        if (metadata.input_name != profile->input_name ||
-            metadata.output_name != profile->output_name ||
-            metadata.input_shape != profile->input_shape ||
-            metadata.output_shape != profile->output_shape) {
-            error = "metadata tensor contract does not match policy profile";
-            return false;
-        }
-        if (metadata.joint_order.size() != profile->joint_order.size() ||
-            !std::equal(metadata.joint_order.begin(),
-                        metadata.joint_order.end(),
-                        profile->joint_order.begin())) {
-            error = "metadata joint_order does not match policy profile";
-            return false;
-        }
-        if (metadata.action_scale.size() != profile->action_scale.size() ||
-            !std::equal(metadata.action_scale.begin(),
-                        metadata.action_scale.end(),
-                        profile->action_scale.begin())) {
-            error = "metadata action_scale does not match policy profile";
-            return false;
-        }
-    } else {
-        if (metadata.has_joint_order &&
-            (metadata.joint_order.size() != kExpectedJointOrder.size() ||
-             !std::equal(metadata.joint_order.begin(),
-                         metadata.joint_order.end(),
-                         kExpectedJointOrder.begin()))) {
-            error = "metadata joint_order does not match policy contract";
-            return false;
-        }
-        if (metadata.has_action_scale &&
-            (metadata.action_scale.size() != kActionScale.size() ||
-             !std::equal(metadata.action_scale.begin(),
-                         metadata.action_scale.end(),
-                         kActionScale.begin()))) {
-            error = "metadata action_scale does not match policy contract";
-            return false;
-        }
+    if (metadata.input_name != profile.input_name ||
+        metadata.output_name != profile.output_name ||
+        metadata.input_shape != profile.input_shape ||
+        metadata.output_shape != profile.output_shape) {
+        error = "metadata tensor contract does not match policy profile";
+        return false;
+    }
+    if (metadata.joint_order.size() != profile.joint_order.size() ||
+        !std::equal(metadata.joint_order.begin(),
+                    metadata.joint_order.end(),
+                    profile.joint_order.begin())) {
+        error = "metadata joint_order does not match policy profile";
+        return false;
+    }
+    if (metadata.action_scale.size() != profile.action_scale.size() ||
+        !std::equal(metadata.action_scale.begin(),
+                    metadata.action_scale.end(),
+                    profile.action_scale.begin())) {
+        error = "metadata action_scale does not match policy profile";
+        return false;
     }
     return true;
 }
@@ -969,7 +932,7 @@ public:
 
 #endif
 
-}  // namespace
+}  // 命名空间结束。
 
 std::unique_ptr<IPolicyBackend> makeDefaultPolicyBackend()
 {
@@ -1076,23 +1039,8 @@ bool RknnPolicyRunner::validateContract(const ModelTensorContract& contract,
 
 bool RknnPolicyRunner::load(const std::string& model_path,
                             const std::string& metadata_path,
-                            std::string* error)
-{
-    return loadImpl(model_path, metadata_path, nullptr, error);
-}
-
-bool RknnPolicyRunner::load(const std::string& model_path,
-                            const std::string& metadata_path,
                             const PolicyProfile& profile,
                             std::string* error)
-{
-    return loadImpl(model_path, metadata_path, &profile, error);
-}
-
-bool RknnPolicyRunner::loadImpl(const std::string& model_path,
-                                const std::string& metadata_path,
-                                const PolicyProfile* profile,
-                                std::string* error)
 {
     ready_ = false;
     contract_ = ModelTensorContract{};
@@ -1124,9 +1072,7 @@ bool RknnPolicyRunner::loadImpl(const std::string& model_path,
 
     std::string contract_error;
     const bool valid_contract =
-        profile == nullptr ? validateContract(contract_, &contract_error)
-                           : validateContract(contract_, *profile,
-                                              &contract_error);
+        validateContract(contract_, profile, &contract_error);
     if (!valid_contract) {
         last_error_ = contract_error;
         backend_->unload();
@@ -1145,8 +1091,7 @@ bool RknnPolicyRunner::loadImpl(const std::string& model_path,
         }
     }
 
-    // Computed unconditionally, not only when metadata pins the hash, so the
-    // loaded policy identity is always available to runtime diagnostics.
+    // 无论元数据是否固定哈希，都计算文件哈希，使运行时诊断始终可以获取已加载策略的身份。
     std::string hash_error;
     if (!fileSha256(model_path, model_sha256_, hash_error)) {
         last_error_ = hash_error.empty() ? "policy hash failed" : hash_error;
@@ -1211,4 +1156,4 @@ Action RknnPolicyRunner::infer(const PolicyInput& input)
     return action;
 }
 
-}  // namespace quadruped_policy
+}  // 命名空间结束：quadruped_policy

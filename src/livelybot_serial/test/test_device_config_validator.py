@@ -22,12 +22,12 @@ def valid_document() -> dict:
                 {
                     "serial_id": 3,
                     "role": "RL",
-                    "port": "/dev/serial/by-id/htdw-rl",
+                    "port": "/dev/serial/by-id/ri-rl",
                 },
                 {
                     "serial_id": 1,
                     "role": "FL",
-                    "port": "/dev/serial/by-id/htdw-fl",
+                    "port": "/dev/serial/by-id/ri-fl",
                 },
                 {
                     "serial_id": 4,
@@ -37,7 +37,7 @@ def valid_document() -> dict:
                 {
                     "serial_id": 2,
                     "role": "FR",
-                    "port": "/dev/serial/by-id/htdw-fr",
+                    "port": "/dev/serial/by-id/ri-fr",
                 },
             ]
         },
@@ -51,9 +51,9 @@ def identity_resolver(path: str, _label: str) -> str:
 
 def test_motor_bindings_are_returned_in_serial_id_order() -> None:
     assert validator.validate_motor_ports(valid_document(), identity_resolver) == [
-        "/dev/serial/by-id/htdw-fl",
-        "/dev/serial/by-id/htdw-fr",
-        "/dev/serial/by-id/htdw-rl",
+        "/dev/serial/by-id/ri-fl",
+        "/dev/serial/by-id/ri-fr",
+        "/dev/serial/by-id/ri-rl",
         "/dev/serial/by-path/pci-rr",
     ]
 
@@ -62,9 +62,9 @@ def test_motor_bindings_are_returned_in_serial_id_order() -> None:
     "invalid_path",
     (
         "/dev/ttyACM0",
-        "/dev/serial/by-id/CONFIGURE_HTDW_FL_CONTROLLER",
+        "/dev/serial/by-id/CONFIGURE_RI_FL_CONTROLLER",
         "/dev/serial/by-id/../ttyACM0",
-        "/dev/serial/by-id/htdw-*",
+        "/dev/serial/by-id/ri-*",
     ),
 )
 def test_motor_binding_rejects_unstable_or_placeholder_path(
@@ -78,7 +78,7 @@ def test_motor_binding_rejects_unstable_or_placeholder_path(
 
 def test_motor_binding_rejects_resolved_device_ambiguity() -> None:
     def ambiguous_resolver(path: str, _label: str) -> str:
-        if path.endswith(("htdw-fl", "htdw-fr")):
+        if path.endswith(("ri-fl", "ri-fr")):
             return "/dev/ttyACM0"
         return path
 

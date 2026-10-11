@@ -82,7 +82,7 @@ timespec
 MillisecondTimer::timespec_now ()
 {
   timespec time;
-# ifdef __MACH__ // OS X does not have clock_gettime, use clock_get_time
+# ifdef __MACH__ // OS X 没有 clock_gettime，改用 clock_get_time。
   clock_serv_t cclock;
   mach_timespec_t mts;
   host_get_clock_service(mach_host_self(), SYSTEM_CLOCK, &cclock);
@@ -141,7 +141,7 @@ Serial::SerialImpl::open ()
   if (fd_ == -1) {
     switch (errno) {
     case EINTR:
-      // Recurse because this is a recoverable error.
+      // 这是可恢复错误，因此递归重试。
       open ();
       return;
     case ENFILE:
@@ -160,20 +160,21 @@ void
 Serial::SerialImpl::reconfigurePort ()
 {
   if (fd_ == -1) {
-    // Can only operate on a valid file descriptor
+    // 只能操作有效的文件描述符。
     THROW (IOException, "Invalid file descriptor, is the serial port open?");
   }
 
-  struct termios options; // The options for the file descriptor
+  struct termios options; // 文件描述符选项。
 
   if (tcgetattr(fd_, &options) == -1) {
     THROW (IOException, "::tcgetattr");
   }
 
-  // set up raw mode / no echo / binary
+  // 设置原始模式：不回显，按二进制处理。
   options.c_cflag |= (tcflag_t)  (CLOCAL | CREAD);
   options.c_lflag &= (tcflag_t) ~(ICANON | ECHO | ECHOE | ECHOK | ECHONL |
-                                       ISIG | IEXTEN); //|ECHOPRT
+                                       ISIG | IEXTEN); // 保留的代码示例（当前未启用）：
+// |ECHOPRT
 
   options.c_oflag &= (tcflag_t) ~(OPOST);
   options.c_iflag &= (tcflag_t) ~(INLCR | IGNCR | ICRNL | IGNBRK);
@@ -184,7 +185,7 @@ Serial::SerialImpl::reconfigurePort ()
   options.c_iflag &= (tcflag_t) ~PARMRK;
 #endif
 
-  // setup baud rate
+  // 设置波特率。
   bool custom_baud = false;
   speed_t baud;
   switch (baudrate_) {
@@ -314,7 +315,7 @@ Serial::SerialImpl::reconfigurePort ()
 #endif
   }
 
-  // setup char len
+  // 设置数据位长度。
   options.c_cflag &= (tcflag_t) ~CSIZE;
   if (bytesize_ == eightbits)
     options.c_cflag |= CS8;
@@ -326,17 +327,17 @@ Serial::SerialImpl::reconfigurePort ()
     options.c_cflag |= CS5;
   else
     throw invalid_argument ("invalid char len");
-  // setup stopbits
+  // 设置停止位。
   if (stopbits_ == stopbits_one)
     options.c_cflag &= (tcflag_t) ~(CSTOPB);
   else if (stopbits_ == stopbits_one_point_five)
-    // ONE POINT FIVE same as TWO.. there is no POSIX support for 1.5
+    // POSIX 不支持 1.5 个停止位，因此按两个停止位处理。
     options.c_cflag |=  (CSTOPB);
   else if (stopbits_ == stopbits_two)
     options.c_cflag |=  (CSTOPB);
   else
     throw invalid_argument ("invalid stop bit");
-  // setup parity
+  // 设置奇偶校验。
   options.c_iflag &= (tcflag_t) ~(INPCK | ISTRIP);
   if (parity_ == parity_none) {
     options.c_cflag &= (tcflag_t) ~(PARENB | PARODD);
@@ -355,15 +356,15 @@ Serial::SerialImpl::reconfigurePort ()
     options.c_cflag &= (tcflag_t) ~(PARODD);
   }
 #else
-  // CMSPAR is not defined on OSX. So do not support mark or space parity.
+  // OS X 未定义 CMSPAR，因此不支持标记或空格校验。
   else if (parity_ == parity_mark || parity_ == parity_space) {
     throw invalid_argument ("OS does not support mark or space parity");
   }
-#endif  // ifdef CMSPAR
+#endif  // 条件编译分支结束：ifdef CMSPAR。
   else {
     throw invalid_argument ("invalid parity");
   }
-  // setup flow control
+  // 设置流控。
   if (flowcontrol_ == flowcontrol_none) {
     xonxoff_ = false;
     rtscts_ = false;
@@ -376,10 +377,11 @@ Serial::SerialImpl::reconfigurePort ()
     xonxoff_ = false;
     rtscts_ = true;
   }
-  // xonxoff
+  // 软件流控 xonxoff。
 #ifdef IXANY
   if (xonxoff_)
-    options.c_iflag |=  (IXON | IXOFF); //|IXANY)
+    options.c_iflag |=  (IXON | IXOFF); // 保留的代码示例（当前未启用）：
+// |IXANY)
   else
     options.c_iflag &= (tcflag_t) ~(IXON | IXOFF | IXANY);
 #else
@@ -388,7 +390,7 @@ Serial::SerialImpl::reconfigurePort ()
   else
     options.c_iflag &= (tcflag_t) ~(IXON | IXOFF);
 #endif
-  // rtscts
+  // 硬件流控 rtscts。
 #ifdef CRTSCTS
   if (rtscts_)
     options.c_cflag |=  (CRTSCTS);
@@ -403,30 +405,24 @@ Serial::SerialImpl::reconfigurePort ()
 #error "OS Support seems wrong."
 #endif
 
-  // http://www.unixwiz.net/techtips/termios-vmin-vtime.html
-  // this basically sets the read call up to be a polling read,
-  // but we are using select to ensure there is data available
-  // to read before each call, so we should never needlessly poll
+  // 参考 http://www.unixwiz.net/techtips/termios-vmin-vtime.html 。此设置使 read 成为轮询读取，但每次调用前会先通过 select 确认数据可读，因此不会无意义地轮询。
   options.c_cc[VMIN] = 0;
   options.c_cc[VTIME] = 0;
 
-  // activate settings
+  // 应用设置。
   ::tcsetattr (fd_, TCSANOW, &options);
 
-  // apply custom baud rate, if any
+  // 如果指定了自定义波特率，则应用它。
   if (custom_baud == true) {
-    // OS X support
+    // OS X 平台支持。
 #if defined(MAC_OS_X_VERSION_10_4) && (MAC_OS_X_VERSION_MIN_REQUIRED >= MAC_OS_X_VERSION_10_4)
-    // Starting with Tiger, the IOSSIOSPEED ioctl can be used to set arbitrary baud rates
-    // other than those specified by POSIX. The driver for the underlying serial hardware
-    // ultimately determines which baud rates can be used. This ioctl sets both the input
-    // and output speed.
+    // 从 Tiger 开始，IOSSIOSPEED ioctl 可设置 POSIX 列表之外的任意波特率；实际可用值最终由串口硬件驱动决定。此调用同时设置输入和输出速度。
     speed_t new_baud = static_cast<speed_t> (baudrate_);
-    // PySerial uses IOSSIOSPEED=0x80045402
+    // PySerial 使用 IOSSIOSPEED=0x80045402。
     if (-1 == ioctl (fd_, IOSSIOSPEED, &new_baud, 1)) {
       THROW (IOException, errno);
     }
-    // Linux Support
+    // Linux 平台支持。
 #elif defined(__linux__) && defined (TIOCSSERIAL)
     struct serial_struct ser;
 
@@ -434,9 +430,9 @@ Serial::SerialImpl::reconfigurePort ()
       THROW (IOException, errno);
     }
 
-    // set custom divisor
+    // 设置自定义分频系数。
     ser.custom_divisor = ser.baud_base / static_cast<int> (baudrate_);
-    // update flags
+    // 更新标志位。
     ser.flags &= ~ASYNC_SPD_MASK;
     ser.flags |= ASYNC_SPD_CUST;
 
@@ -448,12 +444,11 @@ Serial::SerialImpl::reconfigurePort ()
 #endif
   }
 
-  // Update byte_time_ based on the new settings.
+  // 根据新设置更新 byte_time_。
   uint32_t bit_time_ns = 1e9 / baudrate_;
   byte_time_ns_ = bit_time_ns * (1 + bytesize_ + parity_ + stopbits_);
 
-  // Compensate for the stopbits_one_point_five enum being equal to int 3,
-  // and not 1.5.
+  // 修正 stopbits_one_point_five 枚举值为整数 3、而不是 1.5 的情况。
   if (stopbits_ == stopbits_one_point_five) {
     byte_time_ns_ += ((1.5 - stopbits_one_point_five) * bit_time_ns);
   }
@@ -499,7 +494,7 @@ Serial::SerialImpl::available ()
 bool
 Serial::SerialImpl::waitReadable (uint32_t timeout)
 {
-  // Setup a select call to block for serial data or a timeout
+  // 通过 select 阻塞等待串口数据或超时。
   fd_set readfds;
   FD_ZERO (&readfds);
   FD_SET (fd_, &readfds);
@@ -507,23 +502,23 @@ Serial::SerialImpl::waitReadable (uint32_t timeout)
   int r = pselect (fd_ + 1, &readfds, NULL, NULL, &timeout_ts, NULL);
 
   if (r < 0) {
-    // Select was interrupted
+    // select 被中断。
     if (errno == EINTR) {
       return false;
     }
-    // Otherwise there was some error
+    // 否则发生了其他错误。
     THROW (IOException, errno);
   }
-  // Timeout occurred
+  // 发生超时。
   if (r == 0) {
     return false;
   }
-  // This shouldn't happen, if r > 0 our fd has to be in the list!
+  // 不应出现这种情况：r > 0 时，文件描述符必须在就绪列表中。
   if (!FD_ISSET (fd_, &readfds)) {
     THROW (IOException, "select reports ready to read, but our fd isn't"
            " in the list, this shouldn't happen!");
   }
-  // Data available to read.
+  // 有数据可读。
   return true;
 }
 
@@ -537,18 +532,18 @@ Serial::SerialImpl::waitByteTimes (size_t count)
 size_t
 Serial::SerialImpl::read (uint8_t *buf, size_t size)
 {
-  // If the port is not open, throw
+  // 端口未打开时抛出异常。
   if (!is_open_) {
     throw PortNotOpenedException ("Serial::read");
   }
   size_t bytes_read = 0;
 
-  // Calculate total timeout in milliseconds t_c + (t_m * N)
+  // 计算总超时毫秒数：t_c + (t_m * N)。
   long total_timeout_ms = timeout_.read_timeout_constant;
   total_timeout_ms += timeout_.read_timeout_multiplier * static_cast<long> (size);
   MillisecondTimer total_timeout(total_timeout_ms);
 
-  // Pre-fill buffer with available bytes
+  // 先将当前可读字节填入缓冲区。
   {
     ssize_t bytes_read_now = ::read (fd_, buf, size);
     if (bytes_read_now > 0) {
@@ -559,48 +554,41 @@ Serial::SerialImpl::read (uint8_t *buf, size_t size)
   while (bytes_read < size) {
     int64_t timeout_remaining_ms = total_timeout.remaining();
     if (timeout_remaining_ms <= 0) {
-      // Timed out
+      // 已超时。
       break;
     }
-    // Timeout for the next select is whichever is less of the remaining
-    // total read timeout and the inter-byte timeout.
+    // 下一次 select 的超时取剩余总读取超时与字节间超时的较小值。
     uint32_t timeout = std::min(static_cast<uint32_t> (timeout_remaining_ms),
                                 timeout_.inter_byte_timeout);
-    // Wait for the device to be readable, and then attempt to read.
+    // 等待设备可读，然后尝试读取。
     if (waitReadable(timeout)) {
-      // If it's a fixed-length multi-byte read, insert a wait here so that
-      // we can attempt to grab the whole thing in a single IO call. Skip
-      // this wait if a non-max inter_byte_timeout is specified.
+      // 定长多字节读取时，在此等待，以便一次 I/O 取齐数据。若指定了非最大值的 inter_byte_timeout，则跳过此等待。
       if (size > 1 && timeout_.inter_byte_timeout == Timeout::max()) {
         size_t bytes_available = available();
         if (bytes_available + bytes_read < size) {
           waitByteTimes(size - (bytes_available + bytes_read));
         }
       }
-      // This should be non-blocking returning only what is available now
-      //  Then returning so that select can block again.
+      // 此调用应为非阻塞，只返回当前可用数据，随后让 select 再次阻塞等待。
       ssize_t bytes_read_now =
         ::read (fd_, buf + bytes_read, size - bytes_read);
-      // read should always return some data as select reported it was
-      // ready to read when we get to this point.
+      // select 已报告可读，因此 read 此时应返回一些数据。
       if (bytes_read_now < 1) {
-        // Disconnected devices, at least on Linux, show the
-        // behavior that they are always ready to read immediately
-        // but reading returns nothing.
+        // 至少在 Linux 上，断开的设备会表现为始终立即可读，但实际读取不到数据。
         throw SerialException ("device reports readiness to read but "
                                "returned no data (device disconnected?)");
       }
-      // Update bytes_read
+      // 更新 bytes_read。
       bytes_read += static_cast<size_t> (bytes_read_now);
-      // If bytes_read == size then we have read everything we need
+      // bytes_read == size 表示已读完全部所需数据。
       if (bytes_read == size) {
         break;
       }
-      // If bytes_read < size then we have more to read
+      // bytes_read < size 表示仍有数据需要读取。
       if (bytes_read < size) {
         continue;
       }
-      // If bytes_read > size then we have over read, which shouldn't happen
+      // bytes_read > size 表示读取超量，此情况不应发生。
       if (bytes_read > size) {
         throw SerialException ("read over read, too many bytes where "
                                "read, this shouldn't happen, might be "
@@ -620,7 +608,7 @@ Serial::SerialImpl::write (const uint8_t *data, size_t length)
   fd_set writefds;
   size_t bytes_written = 0;
 
-  // Calculate total timeout in milliseconds t_c + (t_m * N)
+  // 计算总超时毫秒数：t_c + (t_m * N)。
   long total_timeout_ms = timeout_.write_timeout_constant;
   total_timeout_ms += timeout_.write_timeout_multiplier * static_cast<long> (length);
   MillisecondTimer total_timeout(total_timeout_ms);
@@ -628,10 +616,9 @@ Serial::SerialImpl::write (const uint8_t *data, size_t length)
   bool first_iteration = true;
   while (bytes_written < length) {
     int64_t timeout_remaining_ms = total_timeout.remaining();
-    // Only consider the timeout if it's not the first iteration of the loop
-    // otherwise a timeout of 0 won't be allowed through
+    // 仅在非首次循环时检查超时，否则零超时配置将无法执行首次操作。
     if (!first_iteration && (timeout_remaining_ms <= 0)) {
-      // Timed out
+      // 已超时。
       break;
     }
     first_iteration = false;
@@ -641,43 +628,39 @@ Serial::SerialImpl::write (const uint8_t *data, size_t length)
     FD_ZERO (&writefds);
     FD_SET (fd_, &writefds);
 
-    // Do the select
+    // 执行 select。
     int r = pselect (fd_ + 1, NULL, &writefds, NULL, &timeout, NULL);
 
-    // Figure out what happened by looking at select's response 'r'
-    /** Error **/
+    // 通过 select 返回值 r 判断发生了什么。
+    /** 错误处理。 */
     if (r < 0) {
-      // Select was interrupted, try again
+      // select 被中断，重新尝试。
       if (errno == EINTR) {
         continue;
       }
-      // Otherwise there was some error
+      // 否则发生了其他错误。
       THROW (IOException, errno);
     }
-    /** Timeout **/
+    /** 超时处理。 */
     if (r == 0) {
       break;
     }
-    /** Port ready to write **/
+    /** 端口已可写。 */
     if (r > 0) {
-      // Make sure our file descriptor is in the ready to write list
+      // 确认文件描述符位于可写就绪列表中。
       if (FD_ISSET (fd_, &writefds)) {
-        // This will write some
+        // 写入部分数据。
         ssize_t bytes_written_now =
           ::write (fd_, data + bytes_written, length - bytes_written);
 
-        // even though pselect returned readiness the call might still be 
-        // interrupted. In that case simply retry.
+        // 即使 pselect 已报告就绪，调用仍可能被中断；此时直接重试。
         if (bytes_written_now == -1 && errno == EINTR) {
           continue;
         }
 
-        // write should always return some data as select reported it was
-        // ready to write when we get to this point.
+        // select 已报告可写，因此 write 此时应写入一些数据。
         if (bytes_written_now < 1) {
-          // Disconnected devices, at least on Linux, show the
-          // behavior that they are always ready to write immediately
-          // but writing returns nothing.
+          // 至少在 Linux 上，断开的设备会表现为始终立即可写，但实际写入零字节。
           std::stringstream strs;
           strs << "device reports readiness to write but "
             "returned no data (device disconnected?)";
@@ -687,24 +670,24 @@ Serial::SerialImpl::write (const uint8_t *data, size_t length)
           strs << " length=" << length;
           throw SerialException(strs.str().c_str());
         }
-        // Update bytes_written
+        // 更新 bytes_written。
         bytes_written += static_cast<size_t> (bytes_written_now);
-        // If bytes_written == size then we have written everything we need to
+        // bytes_written == size 表示已写完全部所需数据。
         if (bytes_written == length) {
           break;
         }
-        // If bytes_written < size then we have more to write
+        // bytes_written < size 表示仍有数据需要写入。
         if (bytes_written < length) {
           continue;
         }
-        // If bytes_written > size then we have over written, which shouldn't happen
+        // bytes_written > size 表示写入超量，此情况不应发生。
         if (bytes_written > length) {
           throw SerialException ("write over wrote, too many bytes where "
                                  "written, this shouldn't happen, might be "
                                  "a logical error!");
         }
       }
-      // This shouldn't happen, if r > 0 our fd has to be in the list!
+      // 不应出现这种情况：r > 0 时，文件描述符必须在就绪列表中。
       THROW (IOException, "select reports ready to write, but our fd isn't"
                           " in the list, this shouldn't happen!");
     }
@@ -1081,4 +1064,4 @@ Serial::SerialImpl::writeUnlock ()
   }
 }
 
-#endif // !defined(_WIN32)
+#endif // 条件编译分支结束：!defined(_WIN32)。

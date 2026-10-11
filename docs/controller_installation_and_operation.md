@@ -8,7 +8,7 @@
 - ARM64（`aarch64`）；
 - 板厂提供、保留 RKNPU2 内核驱动的 Ubuntu 20.04；
 - ROS1 Noetic 原生运行；
-- 参考项目的 `/dev/ttyACM*` 电机串口发现、Yesense `/dev/ttyS7`、显式 `/dev/input/by-id` F710 手柄。
+- 参考项目的 `/dev/ttyACM*` 电机串口发现、Yesense `/dev/ttyS7`、显式 `/dev/input/by-id` 手柄 手柄。
 
 如果实际板型、系统版本、设备路径或 NPU 驱动不同，应停在对应确认步骤，先形成该板卡的适配方案。不要把本文中的假设直接套到未知硬件上。
 
@@ -32,7 +32,7 @@
 执行器 gate（命令协议、反馈 mode、力矩限制、watchdog）和 RL gate（板端 RKNN、控制增益）
 默认均为 `false`；这是当前预期的 fail-closed 状态。安全监视循环配置为 50 Hz。
 
-相关实现见 [robot_backend.cpp](../src/quadruped_deploy/src/robot_backend.cpp)、[robot.h](../src/livelybot_serial/include/livelybot_serial/hardware/robot.h)、[HIM profile](../policy/himloco/config.yaml) 和 [硬件参数](../policy/htdw_4438_hardware.yaml)。
+相关实现见 [robot_backend.cpp](../src/quadruped_deploy/src/robot_backend.cpp)、[robot.h](../src/livelybot_serial/include/livelybot_serial/hardware/robot.h)、[HIM profile](../policy/himloco/config.yaml) 和 [硬件参数](../policy/ri_4438_hardware.yaml)。
 
 ## 1. 全流程与职责划分
 
@@ -57,7 +57,6 @@ flowchart LR
 | 导出完整 HIM ONNX | 训练开发机 | 静态 `float32 [1,282] -> [1,12]` |
 | ONNX 合同检查、RKNN 转换 | 安装兼容 Toolkit2 的 PC | `.rknn` 和 `metadata.yaml` |
 | ROS 节点、RKNN Runtime、设备驱动 | RK3588/S 主控板 | ARM64 原生可执行程序 |
-| Docker Noetic 构建 | Ubuntu 22.04 开发机，可选 | 只证明容器编译路线，不证明板端 NPU/串口/实时运行 |
 
 各阶段的总门槛如下：
 
@@ -234,15 +233,6 @@ sudo apt install --no-install-recommends -y \
   ros-noetic-visualization-msgs
 ```
 
-仓库的 [Noetic Dockerfile](../docker/Dockerfile.noetic) 还安装了 `libeigen3-dev`、`libopencv-dev` 和 `libpcl-dev`。当前部署源码和 CMake 没有直接查找或链接它们，因此板端最小部署可先不装；如果需要与容器构建环境完全对齐，可另行安装：
-
-```bash
-sudo apt install --no-install-recommends -y \
-  libeigen3-dev \
-  libopencv-dev \
-  libpcl-dev
-```
-
 不要为了部署本项目盲目执行 `apt upgrade` 或 `full-upgrade`，因为板厂内核和 NPU 驱动可能与普通 Ubuntu 包不同步。
 
 ### 4.2 初始化 rosdep
@@ -305,7 +295,8 @@ sudo cat /sys/kernel/debug/rknpu/version
 dmesg | grep -i rknpu
 ```
 
-仓库当前 runtime 是 ARM64 `1.6.0 (585b3edcf@2023-12-11T15:30:19)`。这只是项目现有基线，不代表它与任意板厂驱动都兼容。
+仓库当前 runtime 是 ARM64 `2.3.2 (429f97ae6b@2025-04-09)`，当前板端驱动为 `0.9.8`。
+该组合已通过 1206 帧无动力回放；来源、哈希及验证记录见 `rknn/runtime_version.json`。
 
 最可靠的运行时成对版本应在成功加载模型后通过 `rknn_query(..., RKNN_QUERY_SDK_VERSION, ...)` 取得；官方示例见 [rknn_create_mem_demo.cpp](https://github.com/airockchip/rknn-toolkit2/blob/master/rknpu2/examples/rknn_api_demo/src/rknn_create_mem_demo.cpp)。如果当前程序没有输出这项信息，应在验收工具或日志中补齐后再认定版本闭环。
 
@@ -313,13 +304,13 @@ Rockchip 没有在公开资料中给出覆盖所有 RK3588 板卡的完整 drive
 
 ### 5.2 准备 PC 端转换环境
 
-先以 Toolkit2 1.6.0 作为与仓库 runtime 相同的基线。它只用于减少变量，仍需在实际板端验证 driver/runtime/toolkit 是否兼容。
+先以 Toolkit2 2.3.2 作为与仓库 runtime 相同的基线。它只用于减少变量，仍需在实际板端验证 driver/runtime/toolkit 是否兼容。
 
-从官方 SDK 获取与转换 PC 的系统和 Python 版本匹配的 1.6.0 wheel，然后在转换 PC 创建独立环境：
+从官方 SDK 获取与转换 PC 的系统和 Python 版本匹配的 2.3.2 wheel，然后在转换 PC 创建独立环境：
 
 ```bash
 export RKNN_VENV=/tmp/sim2real-rknn-venv
-export RKNN_WHEEL=/path/to/vendor/rknn_toolkit2-1.6.0-*.whl
+export RKNN_WHEEL=/path/to/vendor/rknn_toolkit2-2.3.2-*.whl
 python3 -m venv "$RKNN_VENV"
 source "$RKNN_VENV/bin/activate"
 python -m pip install --upgrade pip
@@ -340,19 +331,20 @@ cd "$SIM2REAL_WS"
 file rknn/librknnrt.so
 ```
 
-推荐显式使用原生模式：
+使用原生 Noetic 编译：
 
 ```bash
-./scripts/build_noetic.sh --native
+./scripts/build_noetic.sh
 ```
 
 也可以使用根目录包装脚本：
 
 ```bash
-./build.sh --native
+./build.sh
 ```
 
-不要在板端依赖无参数脚本的自动判断；当 ROS 或 `catkin` 缺失时，根 [build.sh](../build.sh) 会转入 Docker 路径，而无参数 [build_noetic.sh](../scripts/build_noetic.sh) 默认也是容器模式。Ubuntu 22.04 的 Docker 路线只用于构建，不证明主控板上的 NPU、串口和控制周期可用。
+两个入口均先加载 `/opt/ros/noetic/setup.bash`，然后在工程根目录调用 `catkin build`。
+缺少 Noetic 或 catkin 时直接报错。可先执行 `./build.sh --dry-run` 预览命令。
 
 构建成功后：
 
@@ -486,7 +478,7 @@ sha256sum policy/himloco/policy.rknn
 sha256sum policy/himloco/metadata.yaml
 ```
 
-两端哈希必须一致。主 launch 的默认路径见 [deploy_htdw_4438.launch](../src/quadruped_deploy/launch/deploy_htdw_4438.launch)。在板端加载成功、查询 SDK 版本并完成已知输入的推理验证之前，不能进入 `RL_ACTIVE`。
+两端哈希必须一致。主 launch 的默认路径见 [deploy_ri_4438.launch](../src/quadruped_deploy/launch/deploy_ri_4438.launch)。在板端加载成功、查询 SDK 版本并完成已知输入的推理验证之前，不能进入 `RL_ACTIVE`。
 
 ## 8. 设备接入与权限
 
@@ -508,9 +500,9 @@ id
 | --- | --- | --- |
 | `/dev/ttyACM*` | 4 个支持的控制器，配置 4 Mbps | 四组电机/CAN 端口；按 `serial_id` 映射 |
 | `/dev/ttyS7` | 1 路，460800 baud | Yesense IMU |
-| `/dev/input/by-id/...-joystick` | 1 个唯一路径 | F710 手柄 |
+| `/dev/input/by-id/...-joystick` | 1 个唯一路径 | 手柄 手柄 |
 
-先确认 `policy/htdw_4438_hardware.yaml` 中的 `Serial_Type` 和四个 `serial_id` 与实机一致，
+先确认 `policy/ri_4438_hardware.yaml` 中的 `Serial_Type` 和四个 `serial_id` 与实机一致，
 再将 `policy/devices.yaml` 中的手柄 `CONFIGURE_*` 占位值替换为实机路径。数量不符、路径重复/歧义
 或串口被其他进程占用时，校验器会 fail closed，不得继续。
 
@@ -604,7 +596,7 @@ source "$SIM2REAL_WS/devel/setup.bash"
 q_joint = q_raw * direction + motor_zero_angles
 ```
 
-方向和零位定义见 [htdw_4438_hardware.yaml](../policy/htdw_4438_hardware.yaml)。因此 `/error_joint_states` 的原始反馈不能与 `/qd_motor_state` 逐项按相同数值比较。
+方向和零位定义见 [ri_4438_hardware.yaml](../policy/ri_4438_hardware.yaml)。因此 `/error_joint_states` 的原始反馈不能与 `/qd_motor_state` 逐项按相同数值比较。
 
 ### 10.3 摆好机械姿态
 
@@ -674,7 +666,7 @@ q_joint = q_raw * direction + motor_zero_angles
 
 1. 机器人保持趴卧并由机械支撑保护。
 2. 操作者确认实际物理急停/驱动断能可用。
-3. F710 速度摇杆回中，手柄电量和接收器正常。
+3. 手柄 速度摇杆回中，手柄电量和接收器正常。
 4. 没有反馈、校零或第二个部署进程占用串口。
 5. IMU、模型和电机健康门槛均已通过。
 
@@ -694,45 +686,55 @@ source "$SIM2REAL_WS/devel/setup.bash"
 
 ### 12.2 FSM 操作顺序
 
-| 当前状态 | F710 操作 | 预期状态 | 说明 |
+| 当前状态 | 手柄 操作 | 预期状态 | 说明 |
 | --- | --- | --- | --- |
-| `IDLE` | LT、RT 均按下到 `< -0.5`，同时保持 Start `> 0.5` | `STAND_TRANSITION`，约 3 秒后 `STAND` | 只有执行器 gate、电机反馈和 IMU 健康才接受 |
+| `IDLE` | LT、RT 均按下到 `> 0.5`，同时保持 Start `> 0.5` | `STAND_TRANSITION`，约 3 秒后 `STAND` | 只有执行器 gate、电机反馈和 IMU 健康才接受 |
 | `STAND` | LT、RT 均按下并保持 LB `> 0.5` | `RUN` | 模型和 RL gate 必须有效；LB 释放后才能再次切换 |
 | `RUN` | LT、RT 均按下并保持 LB `> 0.5` | `STAND_TRANSITION`，约 3 秒后 `STAND` | 退出策略运行并重置策略历史 |
 | 任意非故障状态 | LT、RT 均按下并保持 RB `> 0.5` | `SIT_TRANSITION`，约 3 秒后 `SIT` | 参考项目的趴下命令 |
 | 任意运行状态 | Back 或 Center | `IDLE` | 软件停止辅助，不等于硬件物理断能保证 |
 | 故障 | 自动进入 | `FAULT_STOP` | 状态锁存；排故后重启，不在原进程继续尝试 |
 
-Start、RB、LB 的模式命令必须同时按住两只扳机；Center 是保持型停止命令。先在部署节点未运行的独立手柄检查中确认实际 F710 映射，部署运行时不要为了“看日志”随意逐键测试。
+Start、RB、LB 的模式命令必须同时按住两只扳机；Center 是保持型停止命令。先在部署节点未运行的独立手柄检查中确认实际 手柄 映射，部署运行时不要为了“看日志”随意逐键测试。
 
-### 12.3 F710 控件映射
+### 12.3 不同模式下的统一手柄映射
 
-主部署 launch 已经启动 `joy_node` 和 `joy_teleop`，部署运行时不要再启动第二套手柄节点。
-当前映射如下：
+部署 launch 启动一个 `joystick_adapter.py` 节点（ROS 名称 `/joy_teleop`），直接只读采集
+Linux 输入事件。它按设备身份、轴及按键码识别北通 BFM/DInput 与 XInput，使用驱动报告的
+实际量程将扳机统一为松开 0、按到底 1，将摇杆统一为向前/向左为正。
+切换模式或拔插后自动重开设备、重新选择映射，无需手动修改 `joy.yaml`。
+断开时停止发布控制消息，由现有状态机执行回到 SIT 的逻辑。
 
-| 控件 | 当前功能 |
+| 实体控件 | 功能（各模式相同） |
 | --- | --- |
-| LT、RT | 安全组合键；按下时对应轴值应小于 `-0.5` |
-| Start | 在 `IDLE` 请求站立；需与 LT+RT 同时保持 |
-| LB | 在 `STAND` 和 `RUN` 之间切换；需与 LT+RT 同时保持，松开后才能再次切换 |
-| RB | 请求趴下；需与 LT+RT 同时保持 |
-| 左摇杆上下 | `linear.x`，前后速度 |
-| 左摇杆左右 | `linear.y`，横向速度 |
-| 右摇杆左右 | `angular.z`，偏航速度 |
-| Back | 软件停止并回到 `IDLE` |
-| Center | 保持型软件停止 |
-| A/B/X/Y、十字键、L/R | 当前不参与模式切换 |
+| LT + RT + Start | 起立 |
+| LT + RT + LB | STAND / RUN 切换 |
+| LT + RT + RB | 趴下 |
+| RUN 中 LT + RT + Y/X/B/A | 前/左/右/后空翻；前空翻默认仍禁用 |
+| 左摇杆上下 / 左右 | 前后 / 横向速度 |
+| 右摇杆左右 | 转向速度 |
+| Home / Back / 右摇杆点击 | 软件停止并回到 IDLE |
 
-可在部署运行时只读确认映射：
+读取 `/joystick_mode` 可查看当前选中的模式，`/joy_msg` 是统一后的输入，`/joy` 是用于诊断的
+设备输入（其编号随模式变化）。部署运行时不要启动另一套手柄发布节点。
 
 ```bash
+rostopic echo /joystick_mode
 rostopic echo /joy_msg
-rostopic echo /cmd_vel
 ```
 
-如果日志出现 `hardware actuation verification gate is closed`，说明当前配置仍处于诊断模式；
-手柄话题可以正常输出，但 Start、LB、RB 不会使电机进入带动力状态。不要只为绕过该提示而
-修改 gate，必须先完成电机反馈 mode、命令协议、力矩限制、watchdog 和策略运行时验证。
+如果设备使用未收录的蓝牙、有线或其他布局，程序会明确提示校准，不猜测实体按键。
+在部署进程停止后运行以下命令，按终端提示逐个按住实体控件，再按回车。
+校准只读取手柄，不发布控制话题；结果按设备签名保存到
+`~/.config/sim2real/joystick_profiles.json`，该模式以后自动加载。
+
+```bash
+python3 src/quadruped_deploy/scripts/joystick_adapter.py --inspect
+python3 src/quadruped_deploy/scripts/joystick_adapter.py --calibrate
+```
+
+自定义布局须暴露独立的双扳机、双摇杆、十字轴，以及 A/B/X/Y、LB/RB、Back/Start、Home
+和摇杆点击。若某模式根本不向主机报告某个控件，软件无法补出该输入。
 
 ## 13. 正常停机
 
@@ -776,7 +778,7 @@ STOP ACK，所以脚本成功退出仍不构成电机已物理停止的证明。
 | `/dev/rknpu*` 或驱动版本缺失 | 回到板厂 BSP/镜像，不替换未知驱动 | 否 |
 | ROS apt SHA256 不通过 | 删除下载文件，核对官方发布页和网络后重下 | 否 |
 | `rosdep` 忽略 Noetic | 使用 `--include-eol-distros --rosdistro noetic` | 解决后继续 |
-| 根构建脚本进入 Docker | 在板端显式使用 `--native`，检查 Noetic/catkin | 否 |
+| 构建脚本提示缺少 Noetic/catkin | 安装原生 ROS Noetic 和 `python3-catkin-tools` | 否 |
 | ONNX 实际哈希与 metadata 不一致 | 从该 ONNX 重新转换并生成匹配 metadata，不手改哈希 | 否 |
 | `policy.rknn` 或 `policy_compatible.onnx` 缺失 | 在受支持 Toolkit2 环境重新生成并完成板端校验 | 否 |
 | `librknnrt.so` 或 driver 版本不明 | 记录 toolkit/runtime/driver，并在板端 query | 否 |

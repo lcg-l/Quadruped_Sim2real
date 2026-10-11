@@ -61,6 +61,7 @@ target_link_libraries(quadruped_deploy_node
 )
 
 if(CATKIN_ENABLE_TESTING)
+  catkin_add_nosetests(test/joystick_adapter_test.py)
   find_package(GTest REQUIRED)
   catkin_add_gtest(quadruped_deploy_tests
     test/command_limiter_test.cpp
@@ -72,6 +73,9 @@ if(CATKIN_ENABLE_TESTING)
   )
   if(TARGET quadruped_deploy_tests)
     target_compile_features(quadruped_deploy_tests PRIVATE cxx_std_17)
+    target_compile_definitions(quadruped_deploy_tests PRIVATE
+      QUADRUPED_DEPLOY_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
+    )
     target_include_directories(quadruped_deploy_tests PRIVATE include)
     target_link_libraries(quadruped_deploy_tests
       quadruped_deploy_support
@@ -110,4 +114,9 @@ install(DIRECTORY launch/
 )
 install(DIRECTORY "${SIM2REAL_POLICY_SOURCE_DIR}/"
   DESTINATION ${CATKIN_PACKAGE_SHARE_DESTINATION}/policy
+)
+
+# 同时支持源码、devel 和 install 空间中的手柄节点。
+catkin_install_python(PROGRAMS scripts/joystick_adapter.py
+  DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}
 )

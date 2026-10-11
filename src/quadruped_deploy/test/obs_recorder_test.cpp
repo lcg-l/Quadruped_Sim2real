@@ -20,7 +20,7 @@ using quadruped_deploy::ObsRecord;
 using quadruped_deploy::ObsRecorder;
 using quadruped_deploy::kObsRecordBytes;
 
-// Creates a unique directory below /tmp and removes it on scope exit.
+// 在 /tmp 下创建唯一目录，并在作用域结束时删除。
 class TempDir
 {
 public:
@@ -133,8 +133,7 @@ float readF32(const std::string& blob, std::size_t offset)
     return value;
 }
 
-// Parses the on-disk layout the same way the Python reader does, so a format
-// change breaks this test rather than silently corrupting recorded runs.
+// 按 Python 读取器相同方式解析磁盘布局，使格式变化触发测试失败，而不是悄悄破坏运行记录。
 struct ParsedLog
 {
     std::string header;
@@ -178,7 +177,7 @@ ParsedLog parseLog(const std::string& blob)
                                  (parsed.record_count - 1U) * kObsRecordBytes;
         parsed.last_index = readU64(blob, last);
         parsed.last_generation = readU64(blob, last + sizeof(std::uint64_t));
-        // policy_input begins after 4 scalar fields (32 bytes) plus one double.
+        // policy_input 位于四个标量字段（32 字节）和一个 double 之后。
         const std::size_t input_offset =
             last + sizeof(std::uint64_t) * 2U + sizeof(std::uint32_t) * 2U +
             sizeof(double) * 3U;
@@ -202,7 +201,7 @@ TEST(ObsRecorderTest, DisabledConfigCreatesNoFile)
     EXPECT_FALSE(recorder.started());
     EXPECT_TRUE(recorder.files().empty());
 
-    // Recording while disabled must be a harmless no-op.
+    // 禁用时调用记录操作必须无副作用。
     recorder.record(sampleRecord(1U, 1.0));
     recorder.stop();
     EXPECT_EQ(recorder.stats().written, 0U);
@@ -247,11 +246,11 @@ TEST(ObsRecorderTest, WritesSelfDescribingHeaderAndAllRecords)
     EXPECT_EQ(parsed.first_index, 0U);
     EXPECT_EQ(parsed.last_index, kCount - 1U);
     EXPECT_EQ(parsed.last_generation, 3U);
-    // Last record has seed kCount-1, so the final input element is seed + 281.
+    // 最后一条记录的种子为 kCount-1，因此最后一个输入元素为种子加 281。
     EXPECT_FLOAT_EQ(parsed.last_policy_input_tail,
                     static_cast<float>(kCount - 1U) + 281.0F);
 
-    // Provenance must be embedded so a log is interpretable on its own.
+    // 必须嵌入来源信息，使日志可独立解释。
     EXPECT_NE(parsed.header.find("\"policy_name\":\"testpol\""),
               std::string::npos);
     EXPECT_NE(parsed.header.find("\"model_sha256\":\"deadbeef\""),
@@ -275,7 +274,7 @@ TEST(ObsRecorderTest, AssignsMonotonicRecordIndicesAcrossInterleavedFlushes)
     ASSERT_TRUE(recorder.start(configFor(dir.path()), provenanceFor(), &error))
         << error;
 
-    // Exercise both the batch trigger and the timed flush path.
+    // 同时覆盖批量触发和定时刷新路径。
     for (std::size_t i = 0U; i < 97U; ++i) {
         recorder.record(sampleRecord(1U, static_cast<double>(i)));
         if (i % 10U == 0U) {
@@ -295,7 +294,7 @@ TEST(ObsRecorderTest, CountsDropsInsteadOfBlockingWhenQueueIsFull)
     TempDir dir;
     ObsRecorder recorder;
     ObsRecorder::Config config = configFor(dir.path());
-    // Nothing can be flushed while the caller hammers record().
+    // 调用者密集执行 record() 时，不应发生刷新。
     config.queue_capacity = 4U;
     config.batch_size = 64U;
     config.flush_interval_seconds = 30.0;
@@ -309,7 +308,7 @@ TEST(ObsRecorderTest, CountsDropsInsteadOfBlockingWhenQueueIsFull)
     const ObsRecorder::Stats during = recorder.stats();
     EXPECT_GT(during.dropped, 0U);
     EXPECT_LE(during.queue_high_water, config.queue_capacity);
-    // record() must stay far below one 20 ms policy period.
+    // record() 耗时必须远低于 20 ms 策略周期。
     EXPECT_LT(during.enqueue_ns_max, 20000000U);
 
     recorder.stop();
@@ -322,7 +321,7 @@ TEST(ObsRecorderTest, RollsToANewFileWhenTheSizeLimitIsReached)
     TempDir dir;
     ObsRecorder recorder;
     ObsRecorder::Config config = configFor(dir.path());
-    // Roughly one record per file, forcing a roll almost immediately.
+    // 每个文件约一条记录，几乎立即触发分卷。
     config.max_file_gb = 1.0e-6;
 
     std::string error;
@@ -338,7 +337,7 @@ TEST(ObsRecorderTest, RollsToANewFileWhenTheSizeLimitIsReached)
     EXPECT_EQ(files.front().find(".part"), std::string::npos);
     EXPECT_NE(files.back().find(".part"), std::string::npos);
 
-    // Every part keeps its own header and the total record count is preserved.
+    // 每个分卷保留自己的文件头，总记录数保持不变。
     std::size_t total = 0U;
     for (const std::string& path : files) {
         const ParsedLog parsed = parseLog(readFile(path));
@@ -355,7 +354,7 @@ TEST(ObsRecorderTest, RewritingASessionKeepsOnlyTheNewestFiles)
 {
     TempDir dir;
     ObsRecorder::Config config = configFor(dir.path());
-    config.max_storage_gb = 1.0e-7;  // ~107 bytes, forces pruning
+    config.max_storage_gb = 1.0e-7;  // 约 107 字节，强制触发旧日志清理。
 
     {
         ObsRecorder first;
@@ -371,8 +370,7 @@ TEST(ObsRecorderTest, RewritingASessionKeepsOnlyTheNewestFiles)
     second.record(sampleRecord(1U, 2.0));
     second.stop();
 
-    // The new session survives; the budget is small enough that the older one
-    // is pruned rather than accumulating without bound.
+    // 新会话保留；容量预算足够小，使旧会话被清理，避免无限累积。
     const ParsedLog parsed = parseLog(readFile(second.path()));
     EXPECT_NE(parsed.header.find("\"policy_name\":\"second\""),
               std::string::npos);
@@ -383,21 +381,20 @@ TEST(ObsRecorderTest, AcceptsOnlyStrictlyIncreasingRecordIndices)
     bool have_last = false;
     std::uint64_t last = 0U;
 
-    // The first record is always accepted, including index zero.
+    // 第一条记录始终接受，包括索引零。
     EXPECT_TRUE(ObsRecorder::acceptRecordIndex(have_last, last, 0U));
     EXPECT_TRUE(ObsRecorder::acceptRecordIndex(have_last, last, 1U));
     EXPECT_TRUE(ObsRecorder::acceptRecordIndex(have_last, last, 2U));
 
-    // A drained ring slot reports index zero again and must be refused, as must
-    // any other repeat or regression.
+    // 已取出并清空的槽位会再次出现零索引，必须拒绝；其他重复或倒退索引也必须拒绝。
     EXPECT_FALSE(ObsRecorder::acceptRecordIndex(have_last, last, 0U));
     EXPECT_FALSE(ObsRecorder::acceptRecordIndex(have_last, last, 2U));
     EXPECT_FALSE(ObsRecorder::acceptRecordIndex(have_last, last, 1U));
-    // A refused candidate must not disturb the gate state.
+    // 被拒绝的记录不得改变门控状态。
     EXPECT_EQ(last, 2U);
     EXPECT_TRUE(ObsRecorder::acceptRecordIndex(have_last, last, 3U));
 
-    // Records dropped because the ring was full leave legal gaps.
+    // 缓冲区满导致丢弃记录所留下的序号空洞是合法的。
     EXPECT_TRUE(ObsRecorder::acceptRecordIndex(have_last, last, 900U));
     EXPECT_FALSE(ObsRecorder::acceptRecordIndex(have_last, last, 899U));
 }
@@ -420,4 +417,4 @@ TEST(ObsRecorderTest, ReportsNoIntegrityRejectionsInNormalOperation)
     EXPECT_EQ(recorder.stats().written, 300U);
 }
 
-}  // namespace
+}  // 命名空间结束。

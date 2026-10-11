@@ -1,14 +1,9 @@
 #!/usr/bin/env python3
-"""Regenerate golden/himloco_golden.json for the currently pinned policy.onnx.
-
-The fixture locks the CPU (ONNX Runtime) outputs of the deployed model for the
-deterministic inputs produced by ``model_contract.golden_inputs()``. It must be
-regenerated whenever the pinned ONNX legitimately changes.
-
-Usage:
-    python3 refresh_golden.py                # rewrite the fixture in place
-    python3 refresh_golden.py --check        # verify the existing fixture only
-"""
+"""为当前固定版本的 policy.onnx 重新生成 golden/himloco_golden.json。
+基准文件记录已部署模型对 model_contract.golden_inputs() 生成的确定性输入的 CPU（ONNX Runtime）输出。固定 ONNX 经正式更新后，必须重新生成基准。
+用法：
+    python3 refresh_golden.py          # 原地重写基准文件
+    python3 refresh_golden.py --check  # 仅验证现有基准"""
 from __future__ import annotations
 
 import argparse
@@ -29,7 +24,7 @@ POLICY_DIRECTORY = (REPOSITORY_ROOT / "policy" / "himloco").resolve()
 ONNX_PATH = POLICY_DIRECTORY / "policy.onnx"
 GOLDEN_PATH = SCRIPT_DIR / "golden" / "himloco_golden.json"
 
-# Frames listed current -> oldest, matching the exported ABI.
+# 按当前帧到最旧帧排列，与导出 ABI 一致。
 FRAME_SENTINELS_CURRENT_TO_OLDEST = [0.10, 0.08, 0.06, 0.04, 0.02, 0.0]
 
 

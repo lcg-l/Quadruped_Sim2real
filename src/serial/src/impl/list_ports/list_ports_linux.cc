@@ -179,7 +179,7 @@ get_sysfs_info(const string& device_path)
     }
     else
     {
-        // Try to read ID string of PCI device
+        // 尝试读取 PCI 设备身份字符串。
 
         string sys_id_path = sys_device_path + "/id";
 
@@ -245,7 +245,7 @@ format(const char* format, ...)
         }
         else if( return_value >= buffer_size_bytes )
         {
-            // Realloc and try again.
+            // 重新分配后重试。
 
             buffer_size_bytes = return_value + 1;
 
@@ -333,4 +333,4 @@ serial::list_ports()
     return results;
 }
 
-#endif // defined(__linux__)
+#endif // 条件编译分支结束：defined(__linux__)。

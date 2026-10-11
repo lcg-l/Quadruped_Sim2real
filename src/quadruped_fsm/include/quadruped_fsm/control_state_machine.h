@@ -8,11 +8,11 @@ namespace quadruped_fsm
 
 struct StateMachineConfig
 {
-    // Motor feedback is always required before accepting a powered operator
-    // request. IMU health is required as well when this option is enabled.
+    // 接受带电操作请求前始终要求电机反馈健康。启用此选项时，还要求 IMU 健康。
     bool require_healthy_imu_for_enable{false};
     bool require_fresh_joystick_for_enable{false};
-    bool stop_on_joystick_loss{false};
+    // 手柄流丢失时，完成正在执行的空翻，再回到 SIT。
+    bool sit_on_joystick_loss{false};
 };
 
 class ControlStateMachine
@@ -20,21 +20,14 @@ class ControlStateMachine
 public:
     explicit ControlStateMachine(const StateMachineConfig& config = StateMachineConfig{}) noexcept;
 
-    // Handle a discrete operator event. The input is sampled at the same
-    // control instant and is also used for powered-transition/fault gating.
+    // 处理离散操作事件。输入来自同一控制时刻的采样，也用于带电切换和故障门控。
     FsmOutput handle(ControlEvent event, const FsmInput& input = FsmInput{}) noexcept;
 
-    // Advance completion and health-dependent transitions. In particular,
-    // STANDING_UP -> STAND_HOLD and LYING_DOWN -> PRONE_ENABLED happen only
-    // when interpolation_finished is true.
+    // 推进完成事件和健康状态相关切换。仅当 interpolation_finished 为 true 时，才执行 STANDING_UP → STAND_HOLD 或 LYING_DOWN → PRONE_ENABLED。
     FsmOutput update(const FsmInput& input = FsmInput{}) noexcept;
 
     ControlState state() const noexcept { return state_; }
     std::uint64_t generation() const noexcept { return generation_; }
-    bool joystickRearmRequired() const noexcept
-    {
-        return joystick_rearm_required_;
-    }
     const StateMachineConfig& config() const noexcept { return config_; }
 
 private:
@@ -42,18 +35,17 @@ private:
     FsmOutput transitionTo(ControlState next) noexcept;
     FsmOutput stopToDisabled() noexcept;
     FsmOutput stopToFault() noexcept;
-    FsmOutput stopForJoystickLoss() noexcept;
+    FsmOutput sitForJoystickLoss() noexcept;
     bool shouldFault(const FsmInput& input) const noexcept;
-    bool shouldStopForJoystickLoss(const FsmInput& input) const noexcept;
+    bool shouldSitForJoystickLoss(const FsmInput& input) const noexcept;
     bool poweredTransitionPermitted(const FsmInput& input) const noexcept;
-    void updateJoystickRearm(const FsmInput& input) noexcept;
 
     StateMachineConfig config_{};
     ControlState state_{ControlState::PRONE_DISABLED};
     std::uint64_t generation_{1U};
-    bool joystick_rearm_required_{false};
+    bool sit_after_flip_{false};
 };
 
-}  // namespace quadruped_fsm
+}  // 命名空间结束：quadruped_fsm
 
-#endif  // QUADRUPED_FSM_CONTROL_STATE_MACHINE_H
+#endif  // 头文件保护结束：QUADRUPED_FSM_CONTROL_STATE_MACHINE_H。

@@ -118,7 +118,7 @@ TEST(ObservationSynchronizerTest, StartupWaitsForEnclosingSamples)
     imu(sync, 0.99);
     imu(sync, 1.01);
     Sync::Frame frame;
-    // Joint 11 has no sample at or before joint 0's latest receive time.
+    // 关节 11 在关节 0 最新接收时间及之前没有样本。
     EXPECT_FALSE(sync.sample(1.015, 0.0, 0.15, frame));
     joints(sync, 1.02, 2U, 0.0002);
     EXPECT_TRUE(sync.sample(1.025, 0.0, 0.15, frame));
@@ -141,7 +141,7 @@ TEST(ObservationSynchronizerTest, RejectsOldLowerInterpolationEndpoint)
     joints(sync, 1.3, 2U);
     imu(sync, 1.29);
     Sync::Frame frame;
-    // The common time is fresh, but the motor gap cannot be interpolated safely.
+    // 公共时间仍新鲜，但电机样本间隔无法安全插值。
     EXPECT_FALSE(sync.sample(1.31, 0.0, 0.15, frame));
 }
 
@@ -159,7 +159,7 @@ TEST(ObservationSynchronizerTest, ReconnectionCannotMixOldAndNewMotorObjects)
     EXPECT_EQ(frame.topology_generation, 2U);
     EXPECT_DOUBLE_EQ(frame.time, 1.06);
     EXPECT_GT(frame.oldest_source_time, 1.04);
-    // A capture started before reconnect may finish after the PD producer.
+    // 重连前开始的采集可能晚于 PD 生产者完成。
     joints(sync, 1.08, 100U, 0.0, 1U);
     ASSERT_TRUE(sync.sample(1.085, 0.0, 0.15, frame));
     EXPECT_EQ(frame.topology_generation, 2U);
@@ -251,4 +251,4 @@ TEST(ObservationSynchronizerTest, LongRunningBuffersRetainRecentBrackets)
     EXPECT_NEAR(frame.position[11], 17.0, 1.0e-12);
 }
 
-}  // namespace
+}  // 命名空间结束。

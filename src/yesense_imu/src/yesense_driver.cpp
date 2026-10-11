@@ -34,6 +34,7 @@ YesenseDriver::YesenseDriver(ros::NodeHandle& nh, ros::NodeHandle& nh_private)
 	nh_private_.param<double>("angular_velocity_stddev", angular_velocity_stddev_, 0.0);
 	nh_private_.param<double>("orientation_stddev", orientation_stddev_, 0.0);
 
+    // 保留的代码示例（当前未启用）：
     // sensor_msgs::Imu g_imu;
 	g_imu_.header.frame_id = frame_id_;
 
@@ -57,7 +58,7 @@ YesenseDriver::YesenseDriver(ros::NodeHandle& nh, ros::NodeHandle& nh_private)
     mode_     = 0;
     bytes_    = 0;
     checksum_ = 0;
-    
+
 
     initSerial();
 
@@ -90,8 +91,9 @@ YesenseDriver::YesenseDriver(ros::NodeHandle& nh, ros::NodeHandle& nh_private)
 
     sub_gyro_bias_estimate_ = nh_.subscribe<std_msgs::String>("yesense/gyro_bias_estimate", 1, &YesenseDriver::on_gyro_bias_estimate,this);
 
-    // data subscribe
+    // 订阅数据。
     imu_pub_        = nh_.advertise<sensor_msgs::Imu>("imu/data", 2);
+    // 保留的代码示例（当前未启用）：
     // imu_pub_        = nh_.advertise<sensor_msgs::Imu>("imu/data", 100);
 
     imu_pose_pub_   = nh_.advertise<geometry_msgs::PoseStamped>("pose", 100);
@@ -106,6 +108,7 @@ YesenseDriver::YesenseDriver(ros::NodeHandle& nh, ros::NodeHandle& nh_private)
     imu_sensor_data_pub_ = nh_.advertise<yesense_imu::YesenseImuSensorData>("yesense/sensor_data", 100);
     pub_cmd_exec_resp_ = nh_.advertise<yesense_imu::YesenseImuCmdResp>("yesense/command_resp", 100);
 
+    // 保留的代码示例（当前未启用）：
     // initSerial();
 
     deseralize_thread_ = boost::thread(boost::bind(&YesenseDriver::_spin,this));
@@ -125,40 +128,41 @@ YesenseDriver::~YesenseDriver()
 }
 
 void YesenseDriver::run()
-{   
-    try 
+{
+    try
     {
         ros::Rate rate(100000);
 
         while(ros::ok())
         {
-            //read data from serial
+            // 从串口读取数据。
             if (serial_.available())
             {
                 data_ = serial_.read(serial_.available());
+                // 保留的代码示例（当前未启用）：
                 // ROS_INFO("Read data size: %ld",data_.length());
-                
+
                 {
-                    boost::mutex::scoped_lock lock(m_mutex_);  
-                
+                    boost::mutex::scoped_lock lock(m_mutex_);
+
                     for(int i=0;i<data_.length();i++)
                     {
                         data_buffer_ptr_->push_back(data_[i]);
                     }
                 }
-            
+
             }
 
-            ros::spinOnce();  
+            ros::spinOnce();
             rate.sleep();
         }
 
         ROS_WARN("ROS Exited !");
-    } 
-    catch (std::exception &err) 
+    }
+    catch (std::exception &err)
     {
         ROS_ERROR("error in 'run' function, msg: %s", err.what());
-    }    
+    }
 }
 
 int YesenseDriver::serial_pid_vid(const char *name)
@@ -166,20 +170,21 @@ int YesenseDriver::serial_pid_vid(const char *name)
     int pid, vid;
     int r = 0;
     struct sp_port *port;
-    
+
     sp_get_port_by_name(name, &port);
     sp_open(port, SP_MODE_READ);
-    if (sp_get_port_usb_vid_pid(port, &vid, &pid) != SP_OK) 
+    if (sp_get_port_usb_vid_pid(port, &vid, &pid) != SP_OK)
     {
         r = -1;
-    } 
-    else 
+    }
+    else
     {
         if (pid == 0x5543 && vid == 0x5953)
         {
             r = 1;
         }
     }
+    // 保留的代码示例（当前未启用）：
     // std::cout << "Port: " << name << ", PID: 0x" << std::hex << pid << ", VID: 0x" << vid << std::dec << std::endl;
 
     // 关闭端口
@@ -189,7 +194,7 @@ int YesenseDriver::serial_pid_vid(const char *name)
     return r;
 }
 
-std::vector<std::string> list_serial_ports(const std::string& full_prefix) 
+std::vector<std::string> list_serial_ports(const std::string& full_prefix)
 {
     std::string base_path = full_prefix.substr(0, full_prefix.rfind('/') + 1);
     std::string prefix = full_prefix.substr(full_prefix.rfind('/') + 1);
@@ -201,21 +206,21 @@ std::vector<std::string> list_serial_ports(const std::string& full_prefix)
     if (!directory)
     {
         std::cerr << "Could not open the directory " << base_path << std::endl;
-        return serial_ports; // Return an empty vector if cannot open directory
+        return serial_ports; // 无法打开目录时返回空向量。
     }
 
     while ((entry = readdir(directory)) != NULL)
     {
         std::string entryName = entry->d_name;
         if (entryName.find(prefix) == 0)
-        { // Check if the entry name starts with the given prefix
+        { // 检查条目名称是否以给定前缀开头。
             serial_ports.push_back(base_path + entryName);
         }
     }
 
     closedir(directory);
 
-    // Sort the vector in ascending order
+    // 按升序排列向量。
     std::sort(serial_ports.begin(), serial_ports.end());
 
     return serial_ports;
@@ -227,10 +232,12 @@ void YesenseDriver::initSerial()
     {
         try
         {
+            // 保留的代码示例（当前未启用）：
             // bool flag = false;
 
+            // 保留的代码示例（当前未启用）：
             // std::vector<std::string> ports = list_serial_ports(port_);
-            // for (const std::string& port : ports) 
+            // for (const std::string& port : ports)
             // {
             //     if (serial_pid_vid(port.c_str()) > 0)
             //     {
@@ -258,7 +265,7 @@ void YesenseDriver::initSerial()
             ros::Duration(5).sleep();
         }
     }
-    
+
     if (serial_.isOpen())
     {
         ROS_INFO("Serial port: %s initialized and opened.", serial_.getPort().c_str());
@@ -272,14 +279,14 @@ void YesenseDriver::onProductionInformationQuery(const std_msgs::Int8::ConstPtr&
     boost::shared_array<uint8_t> buffer = boost::shared_array<uint8_t>(new uint8_t[64]);
     if(msg->data == 1) //查询软件版本信息
     {
-        //header
+        // 帧头。
         buffer[0] = 0x59;
         buffer[1] = 0x53;
 
-        //class
+        // 类别。
         buffer[2]    = PORDUCTION_INFO;
-        
-        // id & length
+
+        // 标识和长度。
         unsigned short id_length = 0;
 
         //设置id 为 0
@@ -291,16 +298,16 @@ void YesenseDriver::onProductionInformationQuery(const std_msgs::Int8::ConstPtr&
         buffer[3] = id_length & 0xff;
 		buffer[4] = id_length >> 8 & 0xff;
 
-        //data
+        // 数据。
         buffer[5] = 0x02;
 
-        //crc check
+        // CRC 校验。
         uint8_t ck1=0, ck2=0;
         for(int i=0;i<4;i++)
         {
             ck1 += buffer[2+i];
             ck2 += ck1;
-        } 
+        }
 
         buffer[6] = ck1;
         buffer[7] = ck2;
@@ -312,10 +319,10 @@ void YesenseDriver::onProductionInformationQuery(const std_msgs::Int8::ConstPtr&
         buffer[0] = 0x59;
         buffer[1] = 0x53;
 
-        //class
+        // 类别。
         buffer[2]    = PORDUCTION_INFO;
 
-        // id & length
+        // 标识和长度。
         unsigned short id_length = 0;
 
         //长度设置
@@ -324,16 +331,16 @@ void YesenseDriver::onProductionInformationQuery(const std_msgs::Int8::ConstPtr&
         buffer[3] = id_length & 0xff;
 		buffer[4] = id_length >> 8 & 0xff;
 
-        //data
+        // 数据。
         buffer[5] = 0x04;
 
-        //crc check
+        // CRC 校验。
         uint8_t ck1=0, ck2=0;
         for(int i=0;i<4;i++)
         {
             ck1 += buffer[2+i];
             ck2 += ck1;
-        } 
+        }
 
         buffer[6] = ck1;
         buffer[7] = ck2;
@@ -373,14 +380,14 @@ void YesenseDriver::onBaudrateQuery(const std_msgs::Empty::ConstPtr& msg)
 {
     boost::shared_array<uint8_t> buffer = boost::shared_array<uint8_t>(new uint8_t[64]);
 
-    //header
+    // 帧头。
     buffer[0] = 0x59;
     buffer[1] = 0x53;
 
-    //class
+    // 类别。
     buffer[2]    = BAUDRATE;
-    
-    // id & length
+
+    // 标识和长度。
     unsigned short id_length = 0;
 
     //设置id 为 0（查询）
@@ -392,13 +399,13 @@ void YesenseDriver::onBaudrateQuery(const std_msgs::Empty::ConstPtr& msg)
     buffer[3] = id_length & 0xff;
     buffer[4] = id_length >> 8 & 0xff;
 
-    //crc check
+    // CRC 校验。
     uint8_t ck1=0, ck2=0;
     for(int i=0;i<3;i++)
     {
         ck1 += buffer[2+i];
         ck2 += ck1;
-    } 
+    }
 
     buffer[5] = ck1;
     buffer[6] = ck2;
@@ -414,7 +421,7 @@ void YesenseDriver::onBaudrateQuery(const std_msgs::Empty::ConstPtr& msg)
     if(serial_.isOpen())
     {
         int size = serial_.write(buffer.get(),7);
-        
+
         if(size == 7)
         {
             {
@@ -436,14 +443,14 @@ void YesenseDriver::onBaudrateSetting(const std_msgs::UInt8::ConstPtr& msg)
 {
     boost::shared_array<uint8_t> buffer = boost::shared_array<uint8_t>(new uint8_t[64]);
 
-    //header
+    // 帧头。
     buffer[0] = 0x59;
     buffer[1] = 0x53;
 
-    //class
+    // 类别。
     buffer[2]    = BAUDRATE;
-    
-    // id & length
+
+    // 标识和长度。
     unsigned short id_length = 0;
 
     //设置id  (最高位表示写入到内存或者flash)
@@ -454,23 +461,23 @@ void YesenseDriver::onBaudrateSetting(const std_msgs::UInt8::ConstPtr& msg)
 
     //长度设置为1
     id_length |= (1 << 3);
-    
+
 
     buffer[3] = id_length & 0xff;
     buffer[4] = id_length >> 8 & 0xff;
 
-    //data
+    // 数据。
     buffer[5] = (msg->data) & 0x0f;
 
-    //crc check
+    // CRC 校验。
     uint8_t ck1=0, ck2=0;
     for(int i=0;i<4;i++)
     {
         ck1 += buffer[2+i];
         ck2 += ck1;
-    } 
+    }
 
-    // crc
+    // CRC 校验值。
     buffer[6] = ck1;
     buffer[7] = ck2;
 
@@ -507,14 +514,14 @@ void YesenseDriver::onFrequencyQuery(const std_msgs::Empty::ConstPtr& msg)
 {
     boost::shared_array<uint8_t> buffer = boost::shared_array<uint8_t>(new uint8_t[64]);
 
-    //header
+    // 帧头。
     buffer[0] = 0x59;
     buffer[1] = 0x53;
 
-    //class
+    // 类别。
     buffer[2]    = OUTPUT_FREEQUENCY;
-    
-    // id & length
+
+    // 标识和长度。
     unsigned short id_length = 0;
 
     //设置id 为 0（查询）
@@ -526,13 +533,13 @@ void YesenseDriver::onFrequencyQuery(const std_msgs::Empty::ConstPtr& msg)
     buffer[3] = id_length & 0xff;
     buffer[4] = id_length >> 8 & 0xff;
 
-    //crc check
+    // CRC 校验。
     uint8_t ck1=0, ck2=0;
     for(int i=0;i<3;i++)
     {
         ck1 += buffer[2+i];
         ck2 += ck1;
-    } 
+    }
 
     buffer[5] = ck1;
     buffer[6] = ck2;
@@ -571,20 +578,20 @@ void YesenseDriver::onFrequencySetting(const std_msgs::UInt8::ConstPtr& msg)
 {
     boost::shared_array<uint8_t> buffer = boost::shared_array<uint8_t>(new uint8_t[64]);
 
-    //header
+    // 帧头。
     buffer[0] = 0x59;
     buffer[1] = 0x53;
 
-    //class
+    // 类别。
     buffer[2]    = OUTPUT_FREEQUENCY;
-    
-    // id & length
+
+    // 标识和长度。
     unsigned short id_length = 0;
 
-    //设置id 
+    //设置id
     if(msg->data >> 7 & 0x01 )
         id_length |= 1 << 0;     //设置到memery    id设置为0
-    else 
+    else
         id_length |= 1 << 1;     //设置到flash     id设置为1
 
     //长度设置为1
@@ -596,13 +603,13 @@ void YesenseDriver::onFrequencySetting(const std_msgs::UInt8::ConstPtr& msg)
     //低4位为参数值
     buffer[5] = (msg->data) & 0x0f;
 
-    //crc check
+    // CRC 校验。
     uint8_t ck1=0, ck2=0;
     for(int i=0;i<4;i++)
     {
         ck1 += buffer[2+i];
         ck2 += ck1;
-    } 
+    }
 
     buffer[6] = ck1;
     buffer[7] = ck2;
@@ -640,14 +647,14 @@ void YesenseDriver::onOutputContentQuery(const std_msgs::Empty::ConstPtr& msg)
 {
     boost::shared_array<uint8_t> buffer = boost::shared_array<uint8_t>(new uint8_t[64]);
 
-    //header
+    // 帧头。
     buffer[0] = 0x59;
     buffer[1] = 0x53;
 
-    //class
+    // 类别。
     buffer[2]    = OUTPUT_CONTENT;
 
-    // id & length
+    // 标识和长度。
     unsigned short id_length = 0;
 
     //设置id 为 0（查询）
@@ -659,13 +666,13 @@ void YesenseDriver::onOutputContentQuery(const std_msgs::Empty::ConstPtr& msg)
     buffer[3] = id_length & 0xff;
     buffer[4] = id_length >> 8 & 0xff;
 
-    //crc check
+    // CRC 校验。
     uint8_t ck1=0, ck2=0;
     for(int i=0;i<3;i++)
     {
         ck1 += buffer[2+i];
         ck2 += ck1;
-    } 
+    }
 
     buffer[5] = ck1;
     buffer[6] = ck2;
@@ -704,20 +711,20 @@ void YesenseDriver::onOutputContentSetting(const std_msgs::UInt8::ConstPtr& msg)
 {
     boost::shared_array<uint8_t> buffer = boost::shared_array<uint8_t>(new uint8_t[64]);
 
-    //header
+    // 帧头。
     buffer[0] = 0x59;
     buffer[1] = 0x53;
 
-    //class
+    // 类别。
     buffer[2]    = OUTPUT_CONTENT;
 
-    // id & length
+    // 标识和长度。
     unsigned short id_length = 0;
 
-     //设置id 
+     //设置id
     if(msg->data >> 7 & 0x01 )
         id_length |= 1 << 0;     //设置到memery    id设置为0
-    else 
+    else
         id_length |= 1 << 1;     //设置到flash     id设置为1
 
     //长度设置为2
@@ -747,13 +754,13 @@ void YesenseDriver::onOutputContentSetting(const std_msgs::UInt8::ConstPtr& msg)
         buffer[6] = 0x00;
     }
 
-    //crc check
+    // CRC 校验。
     uint8_t ck1=0, ck2=0;
     for(int i=0;i<5;i++)
     {
         ck1 += buffer[2+i];
         ck2 += ck1;
-    } 
+    }
 
     buffer[7] = ck1;
     buffer[8] = ck2;
@@ -790,14 +797,14 @@ void YesenseDriver::onStandardParamQuery(const std_msgs::UInt8::ConstPtr& msg)
 {
     boost::shared_array<uint8_t> buffer = boost::shared_array<uint8_t>(new uint8_t[64]);
 
-    //header
+    // 帧头。
     buffer[0] = 0x59;
     buffer[1] = 0x53;
 
-    //class
+    // 类别。
     buffer[2]    = STANDARD_PARAM;
 
-    // id & length
+    // 标识和长度。
     unsigned short id_length = 0;
 
     //设置id 为 0（查询）
@@ -814,14 +821,14 @@ void YesenseDriver::onStandardParamQuery(const std_msgs::UInt8::ConstPtr& msg)
     else if(msg->data ==2)
         buffer[5] = 0x81;    //读静态阈值
 
-    //crc check
+    // CRC 校验。
     uint8_t ck1=0, ck2=0;
     for(int i=0;i<4;i++)
     {
         ck1 += buffer[2+i];
         ck2 += ck1;
-    } 
-    
+    }
+
     buffer[6] = ck1;
     buffer[7] = ck2;
 
@@ -858,21 +865,21 @@ void YesenseDriver::onStandardParamSetting(const std_msgs::UInt8::ConstPtr& msg)
     boost::shared_array<uint8_t> buffer = boost::shared_array<uint8_t>(new uint8_t[64]);
 
     int pkg_length = 0;
-    
-    //header
+
+    // 帧头。
     buffer[0] = 0x59;
     buffer[1] = 0x53;
 
-    //class
+    // 类别。
     buffer[2]    = STANDARD_PARAM;
 
-    // id & length
+    // 标识和长度。
     unsigned short id_length = 0;
 
-    //设置id 
+    //设置id
     if(msg->data >> 7 & 0x01 )
     {
-        //设置到memery 
+        //设置到memery
         buffer[3]    = 0x71;
         buffer[4]    = 0x00;
 
@@ -880,19 +887,19 @@ void YesenseDriver::onStandardParamSetting(const std_msgs::UInt8::ConstPtr& msg)
         buffer[11]    = 0x00;   buffer[12]   = 0x00;    buffer[13]    = 0x00;    buffer[14]    = 0x00;    buffer[15]    = 0x00;   buffer[16]    = 0x00;
         buffer[17]    = 0x00;   buffer[18]   = 0x00;
 
-        //crc check
+        // CRC 校验。
         uint8_t ck1=0, ck2=0;
         for(int i=0;i<17;i++)
         {
             ck1 += buffer[2+i];
             ck2 += ck1;
-        } 
+        }
         buffer[19]   = ck1;
         buffer[20]   = ck2;
 
         pkg_length = 21;
     }
-    else 
+    else
     {
         //设置到flash     id设置为2
         uint8_t mode = msg->data & 0x0f;
@@ -903,14 +910,14 @@ void YesenseDriver::onStandardParamSetting(const std_msgs::UInt8::ConstPtr& msg)
             buffer[4]    = 0x00;
 
             buffer[5]     = 0x11;   buffer[6]    = 0x04;    buffer[7]     = 0x00;    buffer[8]     = 0x00;    buffer[9]     = 0x00;   buffer[10]    = 0x00;
-           
-            //crc check
+
+            // CRC 校验。
             uint8_t ck1=0, ck2=0;
             for(int i=0;i<9;i++)
             {
                 ck1 += buffer[2+i];
                 ck2 += ck1;
-            } 
+            }
             buffer[11]   = ck1;
             buffer[12]   = ck2;
 
@@ -923,14 +930,14 @@ void YesenseDriver::onStandardParamSetting(const std_msgs::UInt8::ConstPtr& msg)
             buffer[4]    = 0x00;
 
             buffer[5]     = 0x12;   buffer[6]    = 0x02;    buffer[7]     = 0x00;    buffer[8]     = 0x00;
-           
-            //crc check
+
+            // CRC 校验。
             uint8_t ck1=0, ck2=0;
             for(int i=0;i<7;i++)
             {
                 ck1 += buffer[2+i];
                 ck2 += ck1;
-            } 
+            }
             buffer[9]   = ck1;
             buffer[10]   = ck2;
 
@@ -943,16 +950,16 @@ void YesenseDriver::onStandardParamSetting(const std_msgs::UInt8::ConstPtr& msg)
             buffer[4]    = 0x00;
 
             buffer[5]    = 0x03;  buffer[6]     = 0x0C;  buffer[7]     = 0x00;  buffer[8]     = 0x00;   buffer[9]    = 0x00;
-            buffer[10]   = 0x00;  buffer[11]    = 0x00;  buffer[12]    = 0x00;  buffer[13]    = 0x00;   buffer[14]   = 0x00;   
-            buffer[15]   = 0x00;  buffer[16]    = 0x00;  buffer[17]    = 0x00;  buffer[18]    = 0x00;   
-           
-            //crc check
+            buffer[10]   = 0x00;  buffer[11]    = 0x00;  buffer[12]    = 0x00;  buffer[13]    = 0x00;   buffer[14]   = 0x00;
+            buffer[15]   = 0x00;  buffer[16]    = 0x00;  buffer[17]    = 0x00;  buffer[18]    = 0x00;
+
+            // CRC 校验。
             uint8_t ck1=0, ck2=0;
             for(int i=0;i<17;i++)
             {
                 ck1 += buffer[2+i];
                 ck2 += ck1;
-            } 
+            }
             buffer[19]   = ck1;
             buffer[20]   = ck2;
 
@@ -971,7 +978,7 @@ void YesenseDriver::onStandardParamSetting(const std_msgs::UInt8::ConstPtr& msg)
     if(serial_.isOpen())
     {
         int size = serial_.write(buffer.get(),pkg_length);
-        
+
         if(size == pkg_length)
         {
             {
@@ -993,14 +1000,14 @@ void YesenseDriver::onModeSettingQuery(const std_msgs::UInt8::ConstPtr& msg)
 {
     boost::shared_array<uint8_t> buffer = boost::shared_array<uint8_t>(new uint8_t[64]);
 
-    //header
+    // 帧头。
     buffer[0] = 0x59;
     buffer[1] = 0x53;
 
-    //class
+    // 类别。
     buffer[2]    = MODE_SETTING;
 
-    // id & length
+    // 标识和长度。
     unsigned short id_length = 0;
 
     //长度设置为1
@@ -1016,14 +1023,14 @@ void YesenseDriver::onModeSettingQuery(const std_msgs::UInt8::ConstPtr& msg)
     else if(msg->data ==3)
         buffer[5] = 0x4f;
 
-    //crc check
+    // CRC 校验。
     uint8_t ck1=0, ck2=0;
     for(int i=0;i<4;i++)
     {
         ck1 += buffer[2+i];
         ck2 += ck1;
-    } 
-    
+    }
+
     buffer[6] = ck1;
     buffer[7] = ck2;
 
@@ -1059,20 +1066,20 @@ void YesenseDriver::onModeSettingSetting(const std_msgs::UInt8::ConstPtr& msg)
 {
     boost::shared_array<uint8_t> buffer = boost::shared_array<uint8_t>(new uint8_t[64]);
 
-    //header
+    // 帧头。
     buffer[0] = 0x59;
     buffer[1] = 0x53;
 
-    //class
+    // 类别。
     buffer[2]    = MODE_SETTING;
 
-    // id & length
+    // 标识和长度。
     unsigned short id_length = 0;
-    
-    //设置id 
+
+    //设置id
     if(msg->data >> 7 & 0x01 )
         id_length |= 1 << 0;     //设置到memery    id设置为0
-    else 
+    else
         id_length |= 1 << 1;     //设置到flash     id设置为1
 
     //长度设置为2
@@ -1084,75 +1091,75 @@ void YesenseDriver::onModeSettingSetting(const std_msgs::UInt8::ConstPtr& msg)
     uint8_t mode = msg->data & 0x0f;
     if(mode == 1)
     {
-        //AHRS
+        // 航姿参考系统 AHRS。
         buffer[5] = 0x02;
         buffer[6] = 0x01;
-    }    
+    }
     else if(mode ==2)
     {
-        //VRU
+        // 垂直参考单元 VRU。
         buffer[5] = 0x02;
         buffer[6] = 0x02;
-    }    
+    }
     else if(mode ==3)
     {
-        //IMU
+        // 惯性测量单元 IMU。
         buffer[5] = 0x02;
         buffer[6] = 0x03;
-    }   
+    }
     else if(mode ==4)
     {
-        //GenerPOS
+        // 通用定位模式 GenerPOS。
         buffer[5] = 0x02;
         buffer[6] = 0x04;
     }
     else if(mode ==5)
     {
-        //AutoMative
+        // 车载模式 AutoMative。
         buffer[5] = 0x02;
         buffer[6] = 0x05;
     }
     else if(mode ==6)
     {
-        //Data Ready
+        // 数据就绪。
         buffer[5] = 0x4f;
         buffer[6] = 0x01;
-    } 
+    }
     else if(mode ==7)
     {
-        //PPS
+        // 秒脉冲 PPS。
         buffer[5] = 0x4f;
         buffer[6] = 0x02;
-    } 
+    }
     else if(mode == 8)
     {
-        //general mode
+        // 通用模式。
         buffer[5] = 0x20;
         buffer[6] = 0x01;
-    } 
+    }
      else if(mode == 9)
     {
-        //quadruped robot mode
+        // 四足机器人模式。
         buffer[5] = 0x20;
         buffer[6] = 0x02;
-    } 
+    }
      else if(mode == 10)
     {
         //
         buffer[5] = 0x50;
         buffer[6] = 0x01;
-    } 
+    }
     else
         return;
 
-    //crc check
+    // CRC 校验。
     uint8_t ck1=0, ck2=0;
     for(int i=0;i<5;i++)
     {
         ck1 += buffer[2+i];
         ck2 += ck1;
-    } 
-    
+    }
+
     buffer[7] = ck1;
     buffer[8] = ck2;
 
@@ -1185,13 +1192,13 @@ void YesenseDriver::onModeSettingSetting(const std_msgs::UInt8::ConstPtr& msg)
 // NMEA输出设置相关0x4E
 void YesenseDriver::onNmeaQuery(const std_msgs::Empty::ConstPtr& msg)
 {
-    
+
 }
 
 
 void YesenseDriver::onNmeaSetting(const std_msgs::UInt8::ConstPtr& msg)
 {
-    
+
 }
 
 
@@ -1210,28 +1217,28 @@ void YesenseDriver::on_gyro_bias_estimate(const std_msgs::String::ConstPtr& msg)
     param_prev_topic_id_  = "yesense/gyro_bias_estimate";
     param_prev_topic_cmd_ = cmd;
 
-    if (cmd == "enable") 
+    if (cmd == "enable")
     {
         ys_cmd = (uint8_t *)BIAS_EST_ON;
         ys_cmd_len = sizeof(BIAS_EST_ON);
-    } 
-    else if (cmd == "disable") 
+    }
+    else if (cmd == "disable")
     {
         ys_cmd = (uint8_t *)BIAS_EST_OFF;
         ys_cmd_len = sizeof(BIAS_EST_OFF);
     }
-    else if (cmd == "query") 
+    else if (cmd == "query")
     {
         ys_cmd = (uint8_t *)BIAS_EST_GET;
         ys_cmd_len = sizeof(BIAS_EST_GET);
     }
-    else 
+    else
     {
         err_msg = "Invalid command: '" + cmd + "'";
         goto fail;
     }
 
-    if(!serial_.isOpen()) 
+    if(!serial_.isOpen())
     {
         err_msg = "serial port is not opened !";
         goto fail;
@@ -1245,7 +1252,7 @@ void YesenseDriver::on_gyro_bias_estimate(const std_msgs::String::ConstPtr& msg)
             err_msg = "serial write failed !, req_size != writed_size !";
             goto fail;
         }
-        
+
         {
             boost::mutex::scoped_lock lock(m_response_mutex_);
             wait_response_flag_ = true;
@@ -1265,57 +1272,58 @@ fail:
     pub_cmd_exec_resp_.publish(resp_msg);
 }
 
-// run any ys command
-/*void YesenseDriver::onExecYesenseCmd(const std_msgs::String::ConstPtr& msg)
+// 执行任意 Yesense 命令。
+/* 保留的代码示例（当前未启用）：
+ * void YesenseDriver::onExecYesenseCmd(const std_msgs::String::ConstPtr& msg)
+ * {
+ *     std::vector<std::string> sList;
+ *
+ *     boost::split(sList, msg.get()->data, boost::is_any_of(" "), boost::token_compress_on);
+ *
+ *     if (sList.size() == 0)
+ *         return;
+ *
+ *     size_t bufferSize = sList.size();
+ *     boost::shared_array<uint8_t> buffer = boost::shared_array<uint8_t>(new uint8_t[bufferSize]);
+ *
+ *     for (int i = 0; i < bufferSize; i++)
+ *     {
+ *         const char *str = sList[i].c_str();
+ *         char *endPtr = NULL;
+ *         buffer[i] = (uint8_t)strtol(str, &endPtr, 16);
+ *     }
+ *
+ *     std::cout << "tx -> '";
+ *     for(int i = 0; i < bufferSize; i++) printf("%02X ", buffer[i]);
+ *     std::cout << "'" << std::endl;
+ *
+ *     if(serial_.isOpen())
+ *     {
+ *         int size = serial_.write(buffer.get(), bufferSize);
+ *
+ *         if (size == bufferSize)
+ *         {
+ *             {
+ *                 boost::mutex::scoped_lock lock(m_response_mutex_);
+ *                 wait_response_flag_ = true;
+ *
+ *                 param_class_ = buffer[2];
+ *                 param_id_    = (buffer[3] & 0x07);
+ *             }
+ *         }
+ *     }
+ * } */
+
+void YesenseDriver::_spin()
 {
-    std::vector<std::string> sList;
-
-    boost::split(sList, msg.get()->data, boost::is_any_of(" "), boost::token_compress_on);
-
-    if (sList.size() == 0) 
-        return;
-
-    size_t bufferSize = sList.size();
-    boost::shared_array<uint8_t> buffer = boost::shared_array<uint8_t>(new uint8_t[bufferSize]);
-
-    for (int i = 0; i < bufferSize; i++)
-    {
-        const char *str = sList[i].c_str();
-        char *endPtr = NULL;
-        buffer[i] = (uint8_t)strtol(str, &endPtr, 16);
-    }
-
-    std::cout << "tx -> '";
-    for(int i = 0; i < bufferSize; i++) printf("%02X ", buffer[i]);
-    std::cout << "'" << std::endl;
-
-    if(serial_.isOpen())
-    {
-        int size = serial_.write(buffer.get(), bufferSize);
-
-        if (size == bufferSize)
-        {
-            {
-                boost::mutex::scoped_lock lock(m_response_mutex_);
-                wait_response_flag_ = true;
-
-                param_class_ = buffer[2];
-                param_id_    = (buffer[3] & 0x07);
-            }
-        }
-    }
-}*/
-
-void YesenseDriver::_spin() 
-{
-    try 
+    try
     {
         this->spin();
-    } 
+    }
     catch (std::exception &err)
     {
         ROS_ERROR("error in 'spin', msg: %s", err.what());
-    }    
+    }
 }
 
 void YesenseDriver::spin()
@@ -1334,31 +1342,34 @@ void YesenseDriver::spin()
     {
         while(!data_buffer_ptr_->empty())
         {
+            // 保留的代码示例（当前未启用）：
             // ROS_INFO("Buffer remain size: %d",data_buffer_ptr_->size());
-            
+
             {
-                boost::mutex::scoped_lock lock(m_mutex_);  
+                boost::mutex::scoped_lock lock(m_mutex_);
                 data = uint8_t(data_buffer_ptr_->front());
                 data_buffer_ptr_->pop_front();
             }
-            
-            if (mode_ == MODE_MESSAGE)            /* message data being recieved */
+
+            if (mode_ == MODE_MESSAGE)            /* 正在接收消息数据。 */
             {
                 ck1_ += data;
                 ck2_ += ck1_;
 
+                // 保留的代码示例（当前未启用）：
                 // ROS_INFO("ck_1: 0x%02x, ck_2: 0x%02x", ck1_, ck2_);
-                /* if (prev_data == 0x59 && data == 0x53) 
-                {
-                    ROS_WARN("Found '0x59 0x53' header in message !, TID: %d", tid);
-                } */
+                /* 保留的代码示例（当前未启用）：
+                 * if (prev_data == 0x59 && data == 0x53)
+                 *                 {
+                 *                     ROS_WARN("Found '0x59 0x53' header in message !, TID: %d", tid);
+                 *                 } */
 
-                prev_data = data; // save prev data
-                
+                prev_data = data; // 保存上一个数据字节。
+
                 ROS_ASSERT_MSG(index_ < DATA_BUF_SIZE, "'index_=%d' out of range !", index_);
                 message_in_[index_++] = data;
                 bytes_--;
-                if (bytes_ == 0)                  /* is message complete? if so, checksum */
+                if (bytes_ == 0)                  /* 检查消息是否完整；完整时执行校验。 */
                     mode_ = MODE_CHECKSUM_L;
             }
             else if (mode_ == MODE_HEADER1)
@@ -1366,9 +1377,10 @@ void YesenseDriver::spin()
                 if (data == 0x59)
                 {
                     mode_++;
+                    // 保留的代码示例（当前未启用）：
                     // last_msg_timeout_time = c_time + SERIAL_MSG_TIMEOUT;
                 }
-                else if(data == '$') /* is GPS msg ? */ 
+                else if(data == '$') /* 是否为 GPS 消息？ */
                 {
                     mode_ = MODE_GPS_RAW;
                     gps_buf_index = 0;
@@ -1376,10 +1388,10 @@ void YesenseDriver::spin()
                     gps_buf[gps_buf_index++] = data;
                 }
             }
-            else if(mode_ == MODE_GPS_RAW) 
+            else if(mode_ == MODE_GPS_RAW)
             {
                 ROS_ASSERT_MSG(gps_buf_index < DATA_BUF_SIZE, "'gps_buf_index=%d' out of range !", gps_buf_index);
-                
+
                 gps_buf[gps_buf_index++] = data;
 
                 if (isgraph(data) || data == '\r' || data == '\n')
@@ -1392,7 +1404,7 @@ void YesenseDriver::spin()
                             mode_ = MODE_HEADER1;
                     }
 
-                    if (data == '\r') /* frame end, exit */
+                    if (data == '\r') /* 帧结束，退出。 */
                     {
                         mode_ = MODE_HEADER1;
                         gps_buf[gps_buf_index - 1] = '\0';
@@ -1408,11 +1420,12 @@ void YesenseDriver::spin()
             {
                 if(data == 0x53)
                 {
+                    // 保留的代码示例（当前未启用）：
                     // ROS_ERROR("*************           New frame begin            **************");
                     ck1_ = 0;
                     ck2_ = 0;
                     index_ = 0;
-                    
+
                     mode_++;
                 }
                 else
@@ -1425,7 +1438,7 @@ void YesenseDriver::spin()
                 ck1_ += data;
                 ck2_ += ck1_;
 
-                // set tid low
+                // 设置 tid 低字节。
                 tid = data;
 
                 //判断是否为参数的返回值
@@ -1433,7 +1446,7 @@ void YesenseDriver::spin()
                     boost::mutex::scoped_lock lock(m_response_mutex_);
                     if(wait_response_flag_)
                     {
-                        //maybe this byte is class id
+                        // 此字节可能是类别标识。
                         if(param_class_ == data)
                         {
                             ROS_INFO("Almost param response");
@@ -1446,7 +1459,7 @@ void YesenseDriver::spin()
                             check_respose_flag_ = false;
                             error_respose_cnt_++;
 
-                            if (error_respose_cnt_ > 10) 
+                            if (error_respose_cnt_ > 10)
                             {
                                 wait_response_flag_ = false;
                                 error_respose_cnt_  = 0;
@@ -1464,7 +1477,7 @@ void YesenseDriver::spin()
 
                 tid |= ((uint16_t)data) << 8;
 
-                if(prev_tid != 0 && tid > prev_tid && prev_tid != tid - 1) 
+                if(prev_tid != 0 && tid > prev_tid && prev_tid != tid - 1)
                 {
                     ROS_INFO("Frame losed: prev_TID: %d, cur_TID: %d", prev_tid, tid);
                 }
@@ -1477,7 +1490,7 @@ void YesenseDriver::spin()
                     boost::mutex::scoped_lock lock(m_response_mutex_);
                     if(wait_response_flag_)
                     {
-                        //maybe this byte is class id
+                        // 此字节可能是类别标识。
                         uint8_t id = data & 0x07;
                         length_low_ = data;
                         if(param_id_ == id)
@@ -1509,10 +1522,11 @@ void YesenseDriver::spin()
                 {
                     bytes_ = data;
                 }
-                
+
+                // 保留的代码示例（当前未启用）：
                 // ROS_ASSERT_MSG(bytes_ != 0, "package size is 0 !");
-                
-                if(bytes_ == 0) // package length is 0, reset all and exit loop
+
+                if(bytes_ == 0) // 数据包长度为零，重置全部状态并退出循环。
                 {
                     ck1_ = 0;
                     ck2_ = 0;
@@ -1526,6 +1540,7 @@ void YesenseDriver::spin()
             }
             else if(mode_ == MODE_CHECKSUM_L)
             {
+                // 保留的代码示例（当前未启用）：
                 // ROS_INFO("*********    ck1: %02X, ck2: %02X   ************",ck1_,ck2_);
                 if(ck1_ == data)
                 {
@@ -1533,9 +1548,10 @@ void YesenseDriver::spin()
                 }
                 else
                 {
+                    // 保留的代码示例（当前未启用）：
                     // ROS_WARN("Error checksum L, ck_1: 0x%02x, data: 0x%02x", ck1_, data);
 
-                    //crc check error
+                    // CRC 校验错误。
                     ck1_ = 0;
                     ck2_ = 0;
                     index_ = 0;
@@ -1549,7 +1565,7 @@ void YesenseDriver::spin()
                 //检查是否为参数设置的返回值
                 if(wait_response_flag_ && check_respose_flag_)
                 {
-                    // log Response
+                    // 记录响应日志。
                     {
                         std::cout<<"Response: "<<std::endl;
 
@@ -1557,22 +1573,22 @@ void YesenseDriver::spin()
                         {
                             printf("%02X ", message_in_[i]);
                         }
-                        
+
                         std::cout<<std::endl;
                     }
 
-                    // publish response
+                    // 发布响应。
                     {
                         yesense_imu::YesenseImuCmdResp msg;
 
                         msg.id  = param_prev_topic_id_;
                         msg.cmd = param_prev_topic_cmd_;
-                        
+
                         for (int i = 0; i < index_; i++)
                         {
                             msg.data.push_back(message_in_[i]);
                         }
-                        
+
                         msg.success = index_ > 0 ? (index_ == 1 ? (message_in_[0] == 0) : true) : false;
                         msg.msg = msg.success ? "ok" : "fail";
 
@@ -1585,13 +1601,14 @@ void YesenseDriver::spin()
                         check_respose_flag_ = false;
                         error_respose_cnt_  = 0;
                     }
-                    
+
                     continue;
                 }
 
 
                 if(ck2_ == data)
                 {
+                    // 保留的代码示例（当前未启用）：
                     // ROS_WARN("We Received A Vaild Data Pack !");
 
                     // 解析数据
@@ -1603,18 +1620,18 @@ void YesenseDriver::spin()
                     while(payload_len > 0)
                     {
                         payload = (payload_data_t *)(message_in_ + pos);
-                        
-                        // payload is invalid 
+
+                        // 负载无效。
                         ROS_ASSERT_MSG(pos < DATA_BUF_SIZE, "message_in_ 'pos' out of range, payload size: %d !", payload_len);
-                        
+
                         ret = parse_data_by_id(payload->data_id, payload->data_len, (unsigned char *)payload + 2);
 
-                        if((unsigned char)0x01 == ret) // check done !
+                        if((unsigned char)0x01 == ret) // 校验完成。
                         {
                             pos += payload->data_len + sizeof(payload_data_t);
                             payload_len -= payload->data_len + sizeof(payload_data_t);
                         }
-                        else // check failed
+                        else // 校验失败。
                         {
                             pos++;
                             payload_len--;
@@ -1625,7 +1642,7 @@ void YesenseDriver::spin()
                 }
                 else
                 {
-                    //crc check error
+                    // CRC 校验错误。
                     ROS_WARN("Error checksum H !, TID: %d", tid);
                 }
 
@@ -1634,9 +1651,9 @@ void YesenseDriver::spin()
                 index_ = 0;
                 mode_ = 0;
                 bytes_ = 0;
-            }   
+            }
         }
-        
+
         rate.sleep();
     }
 }
@@ -1644,49 +1661,49 @@ void YesenseDriver::spin()
 #define EARTH_RADIUS 6378.137 //地球半径
 #define Angle_To_Rad(x) (((x) * 3.141592653589793) / 180.0)
 
-void YesenseDriver::update_position_by_gps(const protocol_info_t &imu_data, geometry_msgs::PoseStamped &pose) 
+void YesenseDriver::update_position_by_gps(const protocol_info_t &imu_data, geometry_msgs::PoseStamped &pose)
 {
-    // initial gps location
+    // 初始 GPS 位置。
     static double initial_lon, initial_lat, initial_alt;
-    
-    // update initial gps location at first invoke
-    if(initial_lon == 0 || initial_lat == 0 || initial_alt == 0) 
+
+    // 首次调用时更新初始 GPS 位置。
+    if(initial_lon == 0 || initial_lat == 0 || initial_alt == 0)
     {
         ROS_INFO("update initial gps location !");
-        
+
         initial_lon = imu_data.longtidue;
         initial_lat = imu_data.latitude;
         initial_alt = imu_data.altidue;
-        
+
         pose.pose.position.x = 0.0;
         pose.pose.position.y = 0.0;
         pose.pose.position.z = 0.0;
-        return; // exit
+        return; // 退出。
     }
-    
-    // calcu relative location
+
+    // 计算相对位置。
     double radLat1 ,radLat2, radLong1, radLong2, delta_lat, delta_long;
-    
+
     radLat1 = Angle_To_Rad(initial_lat);
     radLong1 = Angle_To_Rad(initial_lon);
     radLat2 = Angle_To_Rad(imu_data.latitude);
     radLong2 = Angle_To_Rad(imu_data.longtidue);
-    
-    // calcu x
+
+    // 计算 x 坐标。
 	delta_lat = radLat2 - radLat1;
     delta_long = 0;
     double x = 2*asin( sqrt( pow( sin( delta_lat/2 ),2) + cos( radLat1 )*cos( radLat2)*pow( sin( delta_long/2 ),2 ) ));
     x = x*EARTH_RADIUS*1000;
 
-    // calcu y
+    // 计算 y 坐标。
     delta_lat = 0;
     delta_long = radLong1  - radLong2;
     double y = 2*asin( sqrt( pow( sin( delta_lat/2 ),2) + cos( radLat2 )*cos( radLat2)*pow( sin( delta_long/2 ),2 ) ) );
     y = y*EARTH_RADIUS*1000;
 
-    // calcu z
+    // 计算 z 坐标。
     double z = imu_data.altidue - initial_alt;
-    
+
     pose.pose.position.x = x;
     pose.pose.position.y = y;
     pose.pose.position.z = z;
@@ -1707,8 +1724,7 @@ void YesenseDriver::publish_imu(const protocol_info_t &imu_data)
         tf::Matrix3x3 r_base_from_imu;
     };
 
-    // The node creates one YesenseDriver instance. Cache its fixed mounting
-    // transform on the first sample so parameters are not queried per frame.
+    // 节点创建一个 YesenseDriver 实例。首个样本到来时缓存固定安装变换，避免逐帧查询参数。
     static const ImuToBaseTransform imu_to_base = [this]() {
         double roll_deg = 90.0;
         double pitch_deg = 0.0;
@@ -1736,11 +1752,10 @@ void YesenseDriver::publish_imu(const protocol_info_t &imu_data)
         return ImuToBaseTransform(q_base_from_imu);
     }();
 
-    // publish imu message
+    // 发布 IMU 消息。
     g_imu_.header.stamp = ros::Time::now();
 
-    // The vendor quaternion is world<-imu, stored as q0=w, q1=x, q2=y,
-    // q3=z. Fall back to the vendor Euler angles when it is unavailable.
+    // 厂商四元数表示世界坐标系 ← IMU，存储顺序为 q0=w、q1=x、q2=y、q3=z。不可用时回退到厂商欧拉角。
     tf::Quaternion q_world_from_imu(
         imu_data.quaternion_data1,
         imu_data.quaternion_data2,
@@ -1788,8 +1803,8 @@ void YesenseDriver::publish_imu(const protocol_info_t &imu_data)
     g_imu_.linear_acceleration.z = linear_acceleration_base.z();
 
     imu_pub_.publish(g_imu_);
-    
-    // update imu pose
+
+    // 更新 IMU 姿态。
     geometry_msgs::PoseStamped pose;
     pose.header.frame_id = frame_id_;
     pose.header.stamp = g_imu_.header.stamp;
@@ -1800,26 +1815,27 @@ void YesenseDriver::publish_imu(const protocol_info_t &imu_data)
     pose.pose.orientation.x = g_imu_.orientation.x;
     pose.pose.orientation.y = g_imu_.orientation.y;
     pose.pose.orientation.z = g_imu_.orientation.z;
-    
+
+    // 保留的代码示例（当前未启用）：
     // update_position_by_gps(imu_data, pose);
     imu_pose_pub_.publish(pose);
-    
-    // update imu marker
+
+    // 更新 IMU 可视化标记。
     visualization_msgs::Marker marker_info;
     marker_info.header.frame_id = frame_id_;
     marker_info.header.stamp = ros::Time::now();
 
-    // set namespace and id
+    // 设置命名空间和编号。
     marker_info.ns = "basic_shapes";
     marker_info.id = 0;
 
-    // set marker's shape
+    // 设置标记形状。
     marker_info.type = visualization_msgs::Marker::CUBE;
 
-    // set action: ADD
+    // 设置动作为 ADD（添加）。
     marker_info.action = visualization_msgs::Marker::ADD;
 
-    // set imu pose
+    // 设置 IMU 姿态。
     marker_info.pose.position.x = pose.pose.position.x;
     marker_info.pose.position.y = pose.pose.position.y;
     marker_info.pose.position.z = pose.pose.position.z;
@@ -1828,26 +1844,26 @@ void YesenseDriver::publish_imu(const protocol_info_t &imu_data)
     marker_info.pose.orientation.z = g_imu_.orientation.z;
     marker_info.pose.orientation.w = g_imu_.orientation.w;
 
-    // set scale, unit: m
+    // 设置尺寸，单位为米。
     marker_info.scale.x = 4.0;
     marker_info.scale.y = 4.0;
     marker_info.scale.z = 3.0;
 
-    // set color
+    // 设置颜色。
     marker_info.color.r = 0.2f;
     marker_info.color.g = 0.2f;
     marker_info.color.b = 0.2f;
     marker_info.color.a = 1.0;
 
     marker_info.lifetime = ros::Duration();
-    
+
     imu_marker_pub_.publish(marker_info);
-    
-    // publish original sensor data
+
+    // 发布原始传感器数据。
     yesense_imu::YesenseImuAllData raw_data;
 
     raw_data.temperature = imu_data.imu_temp;
-    
+
     raw_data.accel.linear.x = imu_data.accel_x;
     raw_data.accel.linear.y = imu_data.accel_y;
     raw_data.accel.linear.z = imu_data.accel_z;
@@ -1855,11 +1871,11 @@ void YesenseDriver::publish_imu(const protocol_info_t &imu_data)
     raw_data.accel.angular.x = imu_data.angle_x;
     raw_data.accel.angular.y = imu_data.angle_y;
     raw_data.accel.angular.z = imu_data.angle_z;
-    
+
     raw_data.eulerAngle.roll = imu_data.roll;
     raw_data.eulerAngle.pitch = imu_data.pitch;
     raw_data.eulerAngle.yaw = imu_data.yaw;
-    
+
     raw_data.quaternion.q0 = imu_data.quaternion_data0;
     raw_data.quaternion.q1 = imu_data.quaternion_data1;
     raw_data.quaternion.q2 = imu_data.quaternion_data2;
@@ -1869,11 +1885,12 @@ void YesenseDriver::publish_imu(const protocol_info_t &imu_data)
     raw_data.location.latitude = imu_data.latitude;
     raw_data.location.altidue = imu_data.altidue;
 
+    // 保留的代码示例（当前未启用）：
     // raw_data.status.raw_code = imu_data.status;
     raw_data.status.fusion_status = imu_data.status & 0x0f;
     raw_data.status.gnss_status = (imu_data.status >> 4) & 0x0f;
 
-    // gnss data
+    // GNSS 数据。
     raw_data.gnss.master.utc_time.year = imu_data.gnss.utc_time.year;
     raw_data.gnss.master.utc_time.month = imu_data.gnss.utc_time.month;
     raw_data.gnss.master.utc_time.date = imu_data.gnss.utc_time.date;
@@ -1889,7 +1906,7 @@ void YesenseDriver::publish_imu(const protocol_info_t &imu_data)
     raw_data.gnss.master.location_error.longtidue = imu_data.gnss.location_error.lon;
     raw_data.gnss.master.location_error.latitude = imu_data.gnss.location_error.lat;
     raw_data.gnss.master.location_error.altidue = imu_data.gnss.location_error.alt;
-    
+
     raw_data.gnss.master.speed = imu_data.gnss.speed;
     raw_data.gnss.master.yaw = imu_data.gnss.yaw;
     raw_data.gnss.master.status = imu_data.gnss.status;
@@ -1902,7 +1919,7 @@ void YesenseDriver::publish_imu(const protocol_info_t &imu_data)
     raw_data.gnss.slave.dual_ant_baseline_len = imu_data.gnss_slave.dual_ant_baseline_len;
 
     for (std::map<uint32_t, std::string>::iterator inter = gsp_raw.begin();
-         inter != gsp_raw.end(); 
+         inter != gsp_raw.end();
          inter++)
     {
         raw_data.gps.raw_data.push_back(inter->second);
@@ -1915,8 +1932,8 @@ void YesenseDriver::publish_imu(const protocol_info_t &imu_data)
     imu_gps_data_pub_.publish(raw_data.gps);
     imu_gnss_data_pub_.publish(raw_data.gnss);
     imu_status_pub_.publish(raw_data.status);
-    
-    // publish paths
+
+    // 发布路径。
     static nav_msgs::Path paths;
     paths.header.frame_id = frame_id_;
     paths.header.stamp = ros::Time::now();

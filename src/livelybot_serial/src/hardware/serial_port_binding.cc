@@ -29,7 +29,7 @@ bool isPersistentSerialPath(const std::string& path)
            path.find_first_of("*?[") == std::string::npos;
 }
 
-}  // namespace
+}  // 命名空间结束。
 
 bool normalizeSerialPortBindings(
     const std::vector<SerialPortBinding>& configured,
@@ -127,5 +127,5 @@ bool validateResolvedSerialTargets(
     return true;
 }
 
-}  // namespace hardware
-}  // namespace livelybot_serial
+}  // 命名空间结束：hardware
+}  // 命名空间结束：livelybot_serial

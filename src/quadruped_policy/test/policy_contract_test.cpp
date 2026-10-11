@@ -1,9 +1,12 @@
 #include <cstdio>
+#include <unistd.h>
 #include <filesystem>
 #include <fstream>
 #include <limits>
 #include <memory>
 #include <string>
+#include <sstream>
+#include <stdexcept>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -55,7 +58,8 @@ PolicyProfile validProfile()
         "RR_hip_joint", "RR_thigh_joint", "RR_calf_joint",
     }};
     profile.default_joint_position = kDefaultJointPosition;
-    profile.action_scale = kActionScale;
+    profile.action_scale = {0.25F, 0.5F, 0.5F, 0.25F, 0.5F, 0.5F,
+                            0.25F, 0.5F, 0.5F, 0.25F, 0.5F, 0.5F};
     profile.phase_period_seconds = kPhasePeriodSeconds;
     profile.moving_command_threshold = kMovingCommandThreshold;
     return profile;
@@ -87,10 +91,44 @@ void writeStrictMetadata(const std::string& path,
            "FR_hip_joint, FR_thigh_joint, FR_calf_joint, RL_hip_joint, "
            "RL_thigh_joint, RL_calf_joint, RR_hip_joint, RR_thigh_joint, "
            "RR_calf_joint]\n"
-        << "action_scale: [0.125, 0.5, 0.5, 0.125, 0.5, 0.5, 0.125, "
-           "0.5, 0.5, 0.125, 0.5, 0.5]\n"
+        << "action_scale: [0.25, 0.5, 0.5, 0.25, 0.5, 0.5, 0.25, "
+           "0.5, 0.5, 0.25, 0.5, 0.5]\n"
         << "model_sha256: "
            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\n";
+}
+
+struct FakeModel {
+    std::string path;
+    FakeModel() {
+        char name[] = "/tmp/quadruped_policy_fake_XXXXXX";
+        int fd = mkstemp(name);
+        if (fd < 0) throw std::runtime_error("cannot create fake model fixture");
+        close(fd);
+        path = name;
+    }
+    ~FakeModel() { std::remove(path.c_str()); }
+};
+const std::string& fakeModelPath() {
+    static const FakeModel model;
+    return model.path;
+}
+void writeMetadataOverride(const std::string& path, const std::string& changes) {
+    writeStrictMetadata(path, "float32", "float32", "float16", "float16");
+    std::ifstream source(path);
+    std::string content((std::istreambuf_iterator<char>(source)), {});
+    source.close();
+    std::istringstream overrides(changes);
+    std::string line;
+    while (std::getline(overrides, line)) {
+        auto colon = line.find(':');
+        if (colon == std::string::npos) continue;
+        auto start = content.find(line.substr(0, colon + 1));
+        if (start == std::string::npos) throw std::runtime_error("unknown test metadata key");
+        auto end = content.find('\n', start);
+        content.replace(start, end - start, line);
+    }
+    std::ofstream target(path);
+    target << content;
 }
 
 class FakeBackend final : public IPolicyBackend
@@ -144,14 +182,14 @@ std::filesystem::path repositoryPolicyConfig()
 {
     const std::filesystem::path source_path =
         std::filesystem::absolute(std::filesystem::path(__FILE__));
-    return source_path.parent_path()       // test
-        .parent_path()                     // quadruped_policy
-        .parent_path()                     // src
-        .parent_path()                     // repository root
+    return source_path.parent_path()       // 测试目录。
+        .parent_path()                     // quadruped_policy 包目录。
+        .parent_path()                     // 源码目录。
+        .parent_path()                     // 仓库根目录。
         / "policy" / "himloco" / "config.yaml";
 }
 
-}  // namespace
+}  // 命名空间结束。
 
 TEST(PolicyProfileTest, LoadsTheRepositoryProfileAndPinsEveryRuntimeField)
 {
@@ -173,7 +211,7 @@ TEST(PolicyProfileTest, LoadsTheRepositoryProfileAndPinsEveryRuntimeField)
     EXPECT_EQ(profile.action_size, kActionSize);
     EXPECT_EQ(profile.history_order, HistoryOrder::FrameMajorCurrentFirst);
     EXPECT_EQ(profile.default_joint_position, kDefaultJointPosition);
-    EXPECT_EQ(profile.action_scale, kActionScale);
+    EXPECT_EQ(profile.action_scale, validProfile().action_scale);
     EXPECT_FLOAT_EQ(profile.phase_period_seconds, kPhasePeriodSeconds);
     EXPECT_FLOAT_EQ(profile.moving_command_threshold,
                     kMovingCommandThreshold);
@@ -199,7 +237,7 @@ TEST(PolicyContractTest, AcceptsFloat16RknnContractAndUsesRuntimeConversion)
     RknnPolicyRunner runner(
         std::make_unique<FakeBackend>(validContract()));
     std::string error;
-    EXPECT_TRUE(runner.load("fake.rknn", std::string(), &error)) << error;
+    EXPECT_TRUE(runner.load(fakeModelPath(), std::string(), validProfile(), &error)) << error;
     EXPECT_TRUE(runner.ready());
     EXPECT_EQ(runner.contract().input.dimensions,
               (std::vector<std::uint32_t>{1U, 282U}));
@@ -220,7 +258,7 @@ TEST(PolicyContractTest, RejectsWrongTensorCountShapeAndType)
         RknnPolicyRunner runner(
             std::make_unique<FakeBackend>(std::move(contract)));
         std::string error;
-        EXPECT_FALSE(runner.load("fake.rknn", std::string(), &error));
+        EXPECT_FALSE(runner.load(fakeModelPath(), std::string(), validProfile(), &error));
         EXPECT_FALSE(runner.ready());
         EXPECT_FALSE(error.empty());
     };
@@ -279,16 +317,12 @@ TEST(PolicyContractTest, RejectsEveryMetadataDtypeMismatch)
         const std::string path =
             "/tmp/quadruped_policy_dtype_mismatch_" +
             std::to_string(index) + ".yaml";
-        {
-            std::ofstream metadata(path);
-            ASSERT_TRUE(metadata.good()) << path;
-            metadata << mismatched_metadata[index];
-        }
+        writeMetadataOverride(path, mismatched_metadata[index]);
 
         RknnPolicyRunner runner(
             std::make_unique<FakeBackend>(validContract()));
         std::string error;
-        EXPECT_FALSE(runner.load("fake.rknn", path, &error))
+        EXPECT_FALSE(runner.load(fakeModelPath(), path, validProfile(), &error))
             << "metadata dtype case " << index;
         EXPECT_FALSE(runner.ready()) << "metadata dtype case " << index;
         EXPECT_NE(error.find("dtype"), std::string::npos)
@@ -304,7 +338,7 @@ TEST(PolicyContractTest, RejectsUnexpectedTensorNames)
     RknnPolicyRunner input_name_runner(
         std::make_unique<FakeBackend>(input_name_contract));
     std::string error;
-    EXPECT_FALSE(input_name_runner.load("fake.rknn", std::string(), &error));
+    EXPECT_FALSE(input_name_runner.load(fakeModelPath(), std::string(), validProfile(), &error));
     EXPECT_FALSE(input_name_runner.ready());
     EXPECT_NE(error.find("name"), std::string::npos);
 
@@ -313,7 +347,7 @@ TEST(PolicyContractTest, RejectsUnexpectedTensorNames)
     RknnPolicyRunner output_name_runner(
         std::make_unique<FakeBackend>(output_name_contract));
     error.clear();
-    EXPECT_FALSE(output_name_runner.load("fake.rknn", std::string(), &error));
+    EXPECT_FALSE(output_name_runner.load(fakeModelPath(), std::string(), validProfile(), &error));
     EXPECT_FALSE(output_name_runner.ready());
     EXPECT_NE(error.find("name"), std::string::npos);
 }
@@ -322,7 +356,7 @@ TEST(PolicyContractTest, RejectsNonFiniteInputAndOutput)
 {
     RknnPolicyRunner input_runner(
         std::make_unique<FakeBackend>(validContract()));
-    ASSERT_TRUE(input_runner.load("fake.rknn"));
+    ASSERT_TRUE(input_runner.load(fakeModelPath(), std::string(), validProfile()));
     PolicyInput input = finiteInput();
     input[10] = std::numeric_limits<float>::infinity();
     Action action{};
@@ -332,45 +366,19 @@ TEST(PolicyContractTest, RejectsNonFiniteInputAndOutput)
 
     RknnPolicyRunner output_runner(
         std::make_unique<FakeBackend>(validContract(), false));
-    ASSERT_TRUE(output_runner.load("fake.rknn"));
+    ASSERT_TRUE(output_runner.load(fakeModelPath(), std::string(), validProfile()));
     EXPECT_FALSE(output_runner.tryInfer(finiteInput(), action, &error));
     EXPECT_NE(error.find("non-finite"), std::string::npos);
 }
 
-TEST(PolicyContractTest, ValidatesOptionalMetadataContractFields)
-{
-    const std::string metadata_path =
-        "/tmp/quadruped_policy_contract_test.yaml";
-    {
-        std::ofstream metadata(metadata_path);
-        ASSERT_TRUE(metadata.good());
-        metadata << "contract_version: 1\n"
-                 << "input_name: obs_history\n"
-                 << "output_name: actions\n"
-                 << "input_shape: [1, 282]\n"
-                 << "output_shape: [1, 12]\n"
-                 << "single_observation_size: 47\n"
-                 << "history_length: 6\n"
-                 << "history_order: current_first\n"
-                 << "action_size: 12\n";
-    }
-
+TEST(PolicyContractTest, RejectsIncompleteMetadata) {
+    const std::string path = "/tmp/quadruped_policy_incomplete.yaml";
+    { std::ofstream metadata(path); metadata << "input_shape: [1, 282]\n"; }
     RknnPolicyRunner runner(std::make_unique<FakeBackend>(validContract()));
     std::string error;
-    EXPECT_TRUE(runner.load("fake.rknn", metadata_path, &error)) << error;
-    std::remove(metadata_path.c_str());
-
-    const std::string bad_metadata_path =
-        "/tmp/quadruped_policy_bad_contract_test.yaml";
-    {
-        std::ofstream metadata(bad_metadata_path);
-        ASSERT_TRUE(metadata.good());
-        metadata << "input_shape: [1, 270]\n";
-    }
-    RknnPolicyRunner bad_runner(
-        std::make_unique<FakeBackend>(validContract()));
-    EXPECT_FALSE(bad_runner.load("fake.rknn", bad_metadata_path, &error));
-    std::remove(bad_metadata_path.c_str());
+    EXPECT_FALSE(runner.load(fakeModelPath(), path, validProfile(), &error));
+    EXPECT_NE(error.find("missing"), std::string::npos);
+    std::remove(path.c_str());
 }
 
 TEST(PolicyContractTest, RejectsEveryKnownMetadataContractMismatch)
@@ -390,16 +398,12 @@ TEST(PolicyContractTest, RejectsEveryKnownMetadataContractMismatch)
         const std::string path =
             "/tmp/quadruped_policy_metadata_mismatch_" +
             std::to_string(index) + ".yaml";
-        {
-            std::ofstream metadata(path);
-            ASSERT_TRUE(metadata.good()) << path;
-            metadata << mismatched_metadata[index];
-        }
+        writeMetadataOverride(path, mismatched_metadata[index]);
 
         RknnPolicyRunner runner(
             std::make_unique<FakeBackend>(validContract()));
         std::string error;
-        EXPECT_FALSE(runner.load("fake.rknn", path, &error))
+        EXPECT_FALSE(runner.load(fakeModelPath(), path, validProfile(), &error))
             << "metadata case " << index;
         EXPECT_FALSE(runner.ready()) << "metadata case " << index;
         EXPECT_NE(error.find("metadata"), std::string::npos)
@@ -424,16 +428,12 @@ TEST(PolicyContractTest, RejectsMetadataJointOrderAndActionScaleMismatch)
         const std::string path =
             "/tmp/quadruped_policy_metadata_semantic_mismatch_" +
             std::to_string(index) + ".yaml";
-        {
-            std::ofstream metadata(path);
-            ASSERT_TRUE(metadata.good()) << path;
-            metadata << mismatched_metadata[index];
-        }
+        writeMetadataOverride(path, mismatched_metadata[index]);
 
         RknnPolicyRunner runner(
             std::make_unique<FakeBackend>(validContract()));
         std::string error;
-        EXPECT_FALSE(runner.load("fake.rknn", path, &error))
+        EXPECT_FALSE(runner.load(fakeModelPath(), path, validProfile(), &error))
             << "metadata case " << index;
         EXPECT_FALSE(runner.ready()) << "metadata case " << index;
         std::remove(path.c_str());
@@ -449,18 +449,12 @@ TEST(PolicyContractTest, RejectsMetadataModelHashMismatch)
         ASSERT_TRUE(model.good());
         model << "test model bytes";
     }
-    {
-        std::ofstream metadata(metadata_path);
-        ASSERT_TRUE(metadata.good());
-        metadata << "model_sha256: "
-                 << "0000000000000000000000000000000000000000000000000000000000000000\n"
-                 << "input_shape: [1, 282]\n"
-                 << "output_shape: [1, 12]\n";
-    }
+    writeMetadataOverride(metadata_path,
+        "model_sha256: 0000000000000000000000000000000000000000000000000000000000000000\n");
 
     RknnPolicyRunner runner(std::make_unique<FakeBackend>(validContract()));
     std::string error;
-    EXPECT_FALSE(runner.load(model_path, metadata_path, &error));
+    EXPECT_FALSE(runner.load(model_path, metadata_path, validProfile(), &error));
     EXPECT_FALSE(runner.ready());
     EXPECT_NE(error.find("hash"), std::string::npos);
 
@@ -472,8 +466,9 @@ TEST(PolicyContractTest, UsesPerJointActionScaleWithoutNormalization)
 {
     Action action{};
     action.fill(1.0F);
-    const JointArray target = actionToJointPosition(action);
-    EXPECT_FLOAT_EQ(target[0], 0.125F);
+    const JointArray target = actionToJointPosition(action, validProfile().default_joint_position,
+                                                     validProfile().action_scale);
+    EXPECT_FLOAT_EQ(target[0], 0.25F);
     EXPECT_FLOAT_EQ(target[1], 1.4F);
     EXPECT_FLOAT_EQ(target[2], -1.3F);
     EXPECT_FLOAT_EQ(target[11], -1.3F);
@@ -486,9 +481,9 @@ TEST(PolicyContractTest, DefaultBackendIsExplicitlyUnavailableWithoutRknn)
 #else
     RknnPolicyRunner runner;
     std::string error;
-    EXPECT_FALSE(runner.load("missing.rknn", std::string(), &error));
+    EXPECT_FALSE(runner.load("missing.rknn", std::string(), validProfile(), &error));
     EXPECT_NE(error.find("RKNN"), std::string::npos);
 #endif
 }
 
-}  // namespace quadruped_policy
+}  // 命名空间结束：quadruped_policy

@@ -48,7 +48,7 @@ JointArray PoseInterpolator::sample(const double elapsed_sec) const noexcept
     }
 
     const double normalized = std::max(0.0, std::min(1.0, elapsed_sec / duration_sec_));
-    // Cubic smoothstep has zero first derivative at both endpoints.
+    // 三次平滑插值在两个端点处的一阶导数均为零。
     const double blend = normalized * normalized * (3.0 - 2.0 * normalized);
     JointArray result{};
     for (std::size_t index = 0U; index < kNumJoints; ++index) {
@@ -65,4 +65,4 @@ bool PoseInterpolator::finished(const double elapsed_sec) const noexcept
     return duration_sec_ <= 0.0 || (std::isfinite(elapsed_sec) && elapsed_sec >= duration_sec_);
 }
 
-}  // namespace quadruped_fsm
+}  // 命名空间结束：quadruped_fsm

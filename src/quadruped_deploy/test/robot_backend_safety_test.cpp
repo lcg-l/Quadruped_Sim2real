@@ -34,4 +34,4 @@ TEST(RobotBackendSafetyTest, RejectsFaultAndSdkLimitLatches)
         7U, 0U, -1, 0, true, allowed_modes));
 }
 
-}  // namespace
+}  // 命名空间结束。

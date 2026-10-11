@@ -1,5 +1,4 @@
-// This header is from the v8 google project:
-// http://code.google.com/p/v8/source/browse/trunk/include/v8stdint.h
+// 此头文件来自 Google V8 项目：http://code.google.com/p/v8/source/browse/trunk/include/v8stdint.h
 
 // Copyright 2012 the V8 project authors. All rights reserved.
 // Redistribution and use in source and binary forms, with or without
@@ -28,7 +27,7 @@
 // (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-// Load definitions of standard types.
+// 加载标准类型定义。
 
 #ifndef V8STDINT_H_
 #define V8STDINT_H_
@@ -46,7 +45,7 @@ typedef int int32_t;
 typedef unsigned int uint32_t;
 typedef __int64 int64_t;
 typedef unsigned __int64 uint64_t;
-// intptr_t and friends are defined in crtdefs.h through stdio.h.
+// intptr_t 等类型由 stdio.h 间接包含的 crtdefs.h 定义。
 
 #else
 
@@ -54,4 +53,4 @@ typedef unsigned __int64 uint64_t;
 
 #endif
 
-#endif  // V8STDINT_H_
+#endif  // 头文件保护结束：V8STDINT_H_。

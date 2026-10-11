@@ -64,6 +64,7 @@ const std::unordered_map<std::string, motor_type> motor_type2 =  // 注释掉的
     {"4538_19", motor_type::m4538_19},
     {"5046_20", motor_type::m5046_20},
     {"5047_9", motor_type::m5047_09},
+    // 保留的代码示例（当前未启用）：
     // {"5047_19", motor_type::m5047_19},
     // {"5047_20", motor_type::m5047_20},
     // {"5047_30", motor_type::m5047_30},
@@ -72,14 +73,18 @@ const std::unordered_map<std::string, motor_type> motor_type2 =  // 注释掉的
     // {"4438_16", motor_type::m4438_16},
     {"4438_30", motor_type::m4438_30},
     {"4438_32", motor_type::m4438_32},
+    // 保留的代码示例（当前未启用）：
     // {"7136_7", motor_type::m7136_07},
     // {"7233_8", motor_type::m7233_08},
     // {"6056_8", motor_type::m6056_08},
     {"6056_36", motor_type::m6056_36},
+    // 保留的代码示例（当前未启用）：
     // {"3536_32", motor_type::m3536_32},
     {"5043_20", motor_type::m5043_20},
+    // 保留的代码示例（当前未启用）：
     // {"5043_35", motor_type::m5043_35},
     {"7256_35", motor_type::m7256_35},
+    // 保留的代码示例（当前未启用）：
     // {"6057_36", motor_type::m6057_36},
     {"60SG_35", motor_type::m60sg_35},
     {"60BM_35", motor_type::m60bm_35},
@@ -126,14 +131,13 @@ private:
     ros::Publisher _motor_pub;
     livelybot_msg::MotorState p_msg;
     mutable std::mutex state_mutex_;
-    // Host-side metadata only; do not change the packed wire structures.
+    // 仅供主机使用的元数据，不得修改紧凑排列的通信结构体。
     std::uint64_t receive_sequence_ = 0U;
     double received_monotonic_seconds_ = 0.0;
     std::string motor_name;
     std::atomic<motor_type> type_{motor_type::null};
     cdc_tr_message_s *p_cdc_tx_message = NULL;
-    // Shared by all motors on one CAN port.  It protects the port command
-    // buffer while a motor fills its slot or the port serializes the frame.
+    // 同一 CAN 端口上的所有电机共享此锁；电机填充自己的命令槽位或端口序列化帧时，用它保护端口命令缓冲区。
     std::mutex *p_command_mutex = nullptr;
     int id_max = 0;
     int control_type = 0;
@@ -150,8 +154,7 @@ private:
 
 public:
     motor_pos_val_tqe_rpd_s cmd_int16_5param;
-    // Atomic for compatibility with legacy limit checks.  New code should
-    // use the value-copy snapshot returned by get_feedback_snapshot().
+    // 原子限位标志包含在机器人反馈快照中。
     std::atomic<int> pos_limit_flag{0}; // 0 正常，1 上限，-1 下限
     std::atomic<int> tor_limit_flag{0}; // 0 正常，1 上限，-1 下限
     motor(int _motor_num, int _CANport_num, int _CANboard_num,
@@ -195,8 +198,7 @@ public:
     void send_state_cmd();
 
     void fresh_data(uint8_t mode, uint8_t fault, int16_t position, int16_t velocity, int16_t torque);
-    // Thread-safe value-copy API.  The returned object is independent of the
-    // motor lifetime and can be retained by callers across reconnects.
+    // 线程安全的值拷贝接口。返回对象独立于电机生命周期，调用者可在重连期间保留它。
     motor_back_t get_feedback_snapshot(
         std::uint64_t* receive_sequence = nullptr,
         double* received_monotonic_seconds = nullptr) const;
@@ -212,13 +214,7 @@ public:
     int get_motor_belong_canboard();
     motor_pos_val_tqe_rpd_s *return_pos_val_tqe_rpd_p();
     size_t return_size_motor_pos_val_tqe_rpd_s();
-    // Legacy API: returns a thread-local copy, never the internal state
-    // address.  Prefer get_feedback_snapshot() in new code.
-    motor_back_t *get_current_motor_state();
     std::string get_motor_name();
-    // Legacy API: returns a thread-local copy, never a reference to internal
-    // mutable version state.  Prefer get_version_snapshot().
-    cdc_rx_motor_version_s& get_version();
     void set_version(cdc_rx_motor_version_s &v);
     void print_version();
     void set_type(motor_type t);

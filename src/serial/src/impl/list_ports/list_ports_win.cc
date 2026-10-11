@@ -23,7 +23,7 @@ static const DWORD port_name_max_length = 256;
 static const DWORD friendly_name_max_length = 256;
 static const DWORD hardware_id_max_length = 256;
 
-// Convert a wide Unicode string to an UTF8 string
+// 将宽字符 Unicode 字符串转换为 UTF-8 字符串。
 std::string utf8_encode(const std::wstring &wstr)
 {
 	int size_needed = WideCharToMultiByte(CP_UTF8, 0, &wstr[0], (int)wstr.size(), NULL, 0, NULL, NULL);
@@ -52,7 +52,7 @@ serial::list_ports()
 	{
 		device_info_set_index++;
 
-		// Get port name
+		// 获取端口名称。
 
 		HKEY hkey = SetupDiOpenDevRegKey(
 			device_info_set,
@@ -83,12 +83,12 @@ serial::list_ports()
 		else
 			port_name[0] = '\0';
 
-		// Ignore parallel ports
+		// 忽略并行端口。
 
 		if(_tcsstr(port_name, _T("LPT")) != NULL)
 			continue;
 
-		// Get port friendly name
+		// 获取端口友好名称。
 
 		TCHAR friendly_name[friendly_name_max_length];
 		DWORD friendly_name_actual_length = 0;
@@ -107,7 +107,7 @@ serial::list_ports()
 		else
 			friendly_name[0] = '\0';
 
-		// Get hardware ID
+		// 获取硬件编号。
 
 		TCHAR hardware_id[hardware_id_max_length];
 		DWORD hardware_id_actual_length = 0;
@@ -149,4 +149,4 @@ serial::list_ports()
 	return devices_found;
 }
 
-#endif // #if defined(_WIN32)
+#endif // 条件编译分支结束：#if defined(_WIN32)。

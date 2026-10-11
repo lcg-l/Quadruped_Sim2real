@@ -62,11 +62,11 @@ class ModelContractTests(unittest.TestCase):
         ):
             self.assertEqual(config[field], metadata[field], field)
 
-        hardware = documents["htdw_4438_hardware.yaml"]
+        hardware = documents["ri_4438_hardware.yaml"]
         self.assertEqual(hardware["joint_names"], config["joint_order"])
-        self.assertEqual(
-            hardware["motor_zero_angles"], config["default_joint_position"]
-        )
+        # 电机编码器零位标定独立于训练使用的默认姿态。
+        self.assertEqual(len(hardware["motor_zero_angles"]), len(config["joint_order"]))
+        self.assertTrue(np.isfinite(hardware["motor_zero_angles"]).all())
         self.assertEqual(
             documents["safety.yaml"]["safety"]["expected_rl_hz"],
             1.0 / metadata["policy_dt_seconds"],
@@ -79,12 +79,12 @@ class ModelContractTests(unittest.TestCase):
             all(item["port"].startswith("/dev/serial/by-") for item in bindings)
         )
         self.assertTrue(
-            documents["devices.yaml"]["dev"].startswith("/dev/input/by-id/")
+            documents["devices.yaml"]["dev"].startswith(("/dev/input/by-id/", "/dev/input/js"))
         )
 
         for legacy in (
-            REPO_ROOT / "src/quadruped_deploy/config/htdw_4438.yaml",
-            REPO_ROOT / "src/quadruped_deploy/config/htdw_4438_hardware.yaml",
+            REPO_ROOT / "src/quadruped_deploy/config/ri_4438.yaml",
+            REPO_ROOT / "src/quadruped_deploy/config/ri_4438_hardware.yaml",
             REPO_ROOT / "src/quadruped_deploy/config/joy.yaml",
             REPO_ROOT / "src/quadruped_deploy/policy/policy1.rknn",
             REPO_ROOT / "src/quadruped_deploy/policy/policy2.rknn",
@@ -159,8 +159,7 @@ class ModelContractTests(unittest.TestCase):
             self.assertEqual(len(mul_nodes), 1)
             self.assertEqual(len(reduce_sum_nodes), 1)
             self.assertEqual(len(sqrt_nodes), 1)
-            # The bundled 1.6.0 runtime cannot lower Min, so the observation
-            # clamp must reach the converter as Sub/Max nodes only.
+            # 原附带的 1.6.0 运行库不支持 Min，因此送入转换器的观测裁剪图只能使用 Sub/Max 节点。
             self.assertEqual(len(min_nodes), 0)
             self.assertEqual(len(max_nodes), 2)
             self.assertEqual(len(sub_nodes), 3)

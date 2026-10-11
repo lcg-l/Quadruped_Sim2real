@@ -6,6 +6,7 @@
 #include <quadruped_policy/observation_builder.h>
 #include <quadruped_policy/observation_history.h>
 #include <quadruped_policy/policy_types.h>
+#include <quadruped_policy/policy_profile.h>
 
 #include "mock_robot_backend.h"
 
@@ -37,13 +38,7 @@ TEST(DeployFsmIntegrationTest, OperatorSequenceMatchesRealRobotFlow)
     quadruped_deploy_test::MockRobotBackend backend;
     quadruped_fsm::ControlStateMachine machine;
 
-    FsmOutput output = machine.handle(ControlEvent::ENABLE_REQUEST, healthy());
-    ASSERT_EQ(output.state, ControlState::PRONE_ENABLED);
-    EXPECT_TRUE(output.request_hardware_enable);
-    EXPECT_TRUE(output.capture_current_pose);
-    EXPECT_FALSE(output.accept_policy_action);
-
-    output = machine.handle(ControlEvent::TOGGLE_STAND_REQUEST, healthy());
+    FsmOutput output = machine.handle(ControlEvent::STAND_REQUEST, healthy());
     ASSERT_EQ(output.state, ControlState::STANDING_UP);
     EXPECT_TRUE(output.start_pose_interpolation);
 
@@ -51,16 +46,16 @@ TEST(DeployFsmIntegrationTest, OperatorSequenceMatchesRealRobotFlow)
     ASSERT_EQ(output.state, ControlState::STAND_HOLD);
     EXPECT_FALSE(output.accept_policy_action);
 
-    output = machine.handle(ControlEvent::TOGGLE_RL_REQUEST, healthy());
+    output = machine.handle(ControlEvent::TOGGLE_RUN_REQUEST, healthy());
     ASSERT_EQ(output.state, ControlState::RL_ACTIVE);
     EXPECT_TRUE(output.accept_policy_action);
     EXPECT_TRUE(output.reset_policy_context);
 
-    output = machine.handle(ControlEvent::TOGGLE_RL_REQUEST, healthy());
-    ASSERT_EQ(output.state, ControlState::STAND_HOLD);
+    output = machine.handle(ControlEvent::TOGGLE_RUN_REQUEST, healthy());
+    ASSERT_EQ(output.state, ControlState::STANDING_UP);
     EXPECT_FALSE(output.accept_policy_action);
 
-    output = machine.handle(ControlEvent::TOGGLE_STAND_REQUEST, healthy());
+    output = machine.handle(ControlEvent::SIT_REQUEST, healthy());
     ASSERT_EQ(output.state, ControlState::LYING_DOWN);
     output = machine.update(FsmInput{true, true, true});
     ASSERT_EQ(output.state, ControlState::PRONE_ENABLED);
@@ -114,12 +109,11 @@ TEST(DeployFsmIntegrationTest, ReferenceJoystickButtonsDriveReferenceTransitions
 TEST(DeployFsmIntegrationTest, BackInvalidatesGenerationFromRl)
 {
     quadruped_fsm::ControlStateMachine machine;
-    machine.handle(ControlEvent::ENABLE_REQUEST, healthy());
-    machine.handle(ControlEvent::TOGGLE_STAND_REQUEST, healthy());
+    machine.handle(ControlEvent::STAND_REQUEST, healthy());
     machine.update(FsmInput{true, true, true});
 
     const std::uint64_t stand_generation = machine.generation();
-    FsmOutput output = machine.handle(ControlEvent::TOGGLE_RL_REQUEST, healthy());
+    FsmOutput output = machine.handle(ControlEvent::TOGGLE_RUN_REQUEST, healthy());
     ASSERT_EQ(output.state, ControlState::RL_ACTIVE);
     const std::uint64_t rl_generation = output.generation;
     EXPECT_GT(rl_generation, stand_generation);
@@ -128,7 +122,7 @@ TEST(DeployFsmIntegrationTest, BackInvalidatesGenerationFromRl)
     EXPECT_EQ(output.state, ControlState::PRONE_DISABLED);
     EXPECT_GT(output.generation, rl_generation);
     EXPECT_TRUE(output.reset_policy_context);
-    EXPECT_TRUE(output.request_hardware_stop);
+    EXPECT_TRUE(output.request_stop);
 }
 
 TEST(DeployFsmIntegrationTest, DisableStopFailureLatchesFaultStop)
@@ -136,8 +130,8 @@ TEST(DeployFsmIntegrationTest, DisableStopFailureLatchesFaultStop)
     quadruped_deploy_test::MockRobotBackend backend;
     backend.stop_ok = false;
     quadruped_fsm::ControlStateMachine machine;
-    ASSERT_EQ(machine.handle(ControlEvent::ENABLE_REQUEST, healthy()).state,
-              ControlState::PRONE_ENABLED);
+    ASSERT_EQ(machine.handle(ControlEvent::STAND_REQUEST, healthy()).state,
+              ControlState::STANDING_UP);
 
     FsmOutput output = machine.handle(ControlEvent::DISABLE_REQUEST, healthy());
     ASSERT_EQ(output.state, ControlState::PRONE_DISABLED);
@@ -145,7 +139,7 @@ TEST(DeployFsmIntegrationTest, DisableStopFailureLatchesFaultStop)
     EXPECT_EQ(output.state, ControlState::FAULT_STOP);
     EXPECT_TRUE(output.request_stop);
     EXPECT_EQ(backend.stop_calls, 1U);
-    EXPECT_EQ(machine.handle(ControlEvent::ENABLE_REQUEST, healthy()).state,
+    EXPECT_EQ(machine.handle(ControlEvent::STAND_REQUEST, healthy()).state,
               ControlState::FAULT_STOP);
 }
 
@@ -154,46 +148,36 @@ TEST(DeployFsmIntegrationTest, EmergencyStopFailureLatchesFaultStop)
     quadruped_deploy_test::MockRobotBackend backend;
     backend.stop_ok = false;
     quadruped_fsm::ControlStateMachine machine;
-    ASSERT_EQ(machine.handle(ControlEvent::ENABLE_REQUEST, healthy()).state,
-              ControlState::PRONE_ENABLED);
+    ASSERT_EQ(machine.handle(ControlEvent::STAND_REQUEST, healthy()).state,
+              ControlState::STANDING_UP);
 
     FsmOutput output = machine.handle(ControlEvent::EMERGENCY_STOP, healthy());
     ASSERT_EQ(output.state, ControlState::PRONE_DISABLED);
     output = applyStopResult(machine, backend, output);
     EXPECT_EQ(output.state, ControlState::FAULT_STOP);
     EXPECT_TRUE(output.request_stop);
-    EXPECT_EQ(machine.handle(ControlEvent::ENABLE_REQUEST, healthy()).state,
+    EXPECT_EQ(machine.handle(ControlEvent::STAND_REQUEST, healthy()).state,
               ControlState::FAULT_STOP);
 }
 
-TEST(DeployFsmIntegrationTest, JoystickTimeoutStopFailureCannotNeutralRearm)
+TEST(DeployFsmIntegrationTest, HomeStopFailureLatchesFaultDuringDisconnectSit)
 {
     quadruped_deploy_test::MockRobotBackend backend;
     backend.stop_ok = false;
     quadruped_fsm::StateMachineConfig config{};
     config.require_fresh_joystick_for_enable = true;
-    config.stop_on_joystick_loss = true;
+    config.sit_on_joystick_loss = true;
     quadruped_fsm::ControlStateMachine machine(config);
     FsmInput input = healthy();
-    input.joystick_fresh = true;
-    input.joystick_neutral = true;
-    machine.handle(ControlEvent::NONE, input);
-    ASSERT_EQ(machine.handle(ControlEvent::ENABLE_REQUEST, input).state,
-              ControlState::PRONE_ENABLED);
-
+    machine.handle(ControlEvent::STAND_REQUEST, input);
     input.joystick_fresh = false;
-    input.joystick_neutral = false;
-    FsmOutput output = machine.update(input);
-    ASSERT_EQ(output.state, ControlState::PRONE_DISABLED);
-    ASSERT_TRUE(output.joystick_rearm_required);
+    ASSERT_EQ(machine.update(input).state, ControlState::LYING_DOWN);
+    auto output = machine.handle(ControlEvent::EMERGENCY_STOP, input);
+    ASSERT_TRUE(output.request_stop);
     output = applyStopResult(machine, backend, output);
-    ASSERT_EQ(output.state, ControlState::FAULT_STOP);
-
+    EXPECT_EQ(output.state, ControlState::FAULT_STOP);
     input.joystick_fresh = true;
-    input.joystick_neutral = true;
-    EXPECT_EQ(machine.update(input).state, ControlState::FAULT_STOP);
-    EXPECT_EQ(machine.handle(ControlEvent::ENABLE_REQUEST, input).state,
-              ControlState::FAULT_STOP);
+    EXPECT_EQ(machine.handle(ControlEvent::STAND_REQUEST, input).state, ControlState::FAULT_STOP);
 }
 
 TEST(DeployFsmIntegrationTest, PolicyHistoryAndActionScaleRemainContractCompatible)
@@ -219,10 +203,15 @@ TEST(DeployFsmIntegrationTest, PolicyHistoryAndActionScaleRemainContractCompatib
 
     quadruped_policy::Action action{};
     action.fill(1.0F);
-    const auto target = quadruped_policy::actionToJointPosition(action);
-    EXPECT_FLOAT_EQ(target[0], 0.125F);
+    quadruped_policy::PolicyProfile profile;
+    std::string error;
+    ASSERT_TRUE(quadruped_policy::PolicyProfile::load(
+        QUADRUPED_DEPLOY_SOURCE_DIR "/../../policy/himloco/config.yaml", "himloco", profile, &error)) << error;
+    const auto target = quadruped_policy::actionToJointPosition(
+        action, profile.default_joint_position, profile.action_scale);
+    EXPECT_FLOAT_EQ(target[0], 0.25F);
     EXPECT_FLOAT_EQ(target[1], 1.4F);
     EXPECT_FLOAT_EQ(target[2], -1.3F);
 }
 
-}  // namespace
+}  // 命名空间结束。

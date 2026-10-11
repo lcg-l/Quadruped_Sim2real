@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate and convert the pinned RI-4438 HIM ONNX policy to RKNN."""
+"""验证已固定版本的 RI-4438 HIM ONNX 策略，并转换为 RKNN。"""
 
 from __future__ import annotations
 
@@ -47,7 +47,7 @@ DEFAULT_MAX_ABS_TOLERANCE = 0.02
 DEFAULT_MEAN_ABS_TOLERANCE = 0.01
 COMPATIBILITY_MAX_ABS_TOLERANCE = 2.0e-6
 COMPATIBILITY_MEAN_ABS_TOLERANCE = 1.0e-6
-BUNDLED_RUNTIME_VERSION = "1.6.0"
+BUNDLED_RUNTIME_VERSION = "2.3.2"
 
 
 def parse_args() -> argparse.Namespace:
@@ -248,7 +248,7 @@ def _rknn_simulator_outputs(rknn: Any, inputs: Mapping[str, Any]) -> Dict[str, A
 
 
 def _validate_compiled_io_contract(rknn_path: Path) -> Mapping[str, str]:
-    """Read Toolkit2's embedded I/O descriptors from the compiled artifact."""
+    """从编译产物读取 Toolkit2 内嵌的输入和输出描述。"""
 
     payload = rknn_path.read_bytes()
     expected = {

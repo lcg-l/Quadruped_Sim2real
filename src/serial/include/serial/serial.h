@@ -30,7 +30,7 @@
  *
  * \section DESCRIPTION
  *
- * This provides a cross platform interface for interacting with Serial Ports.
+ * 此文件提供与串口交互的跨平台接口。
  */
 
 #ifndef SERIAL_H
@@ -50,9 +50,7 @@ __LINE__, (message) )
 
 namespace serial {
 
-/*!
- * Enumeration defines the possible bytesizes for the serial port.
- */
+/*! 定义串口支持的数据位数枚举。 */
 typedef enum {
   fivebits = 5,
   sixbits = 6,
@@ -60,9 +58,7 @@ typedef enum {
   eightbits = 8
 } bytesize_t;
 
-/*!
- * Enumeration defines the possible parity types for the serial port.
- */
+/*! 定义串口支持的奇偶校验类型枚举。 */
 typedef enum {
   parity_none = 0,
   parity_odd = 1,
@@ -71,61 +67,42 @@ typedef enum {
   parity_space = 4
 } parity_t;
 
-/*!
- * Enumeration defines the possible stopbit types for the serial port.
- */
+/*! 定义串口支持的停止位类型枚举。 */
 typedef enum {
   stopbits_one = 1,
   stopbits_two = 2,
   stopbits_one_point_five
 } stopbits_t;
 
-/*!
- * Enumeration defines the possible flowcontrol types for the serial port.
- */
+/*! 定义串口支持的流控类型枚举。 */
 typedef enum {
   flowcontrol_none = 0,
   flowcontrol_software,
   flowcontrol_hardware
 } flowcontrol_t;
 
-/*!
- * Structure for setting the timeout of the serial port, times are
- * in milliseconds.
- *
- * In order to disable the interbyte timeout, set it to Timeout::max().
- */
+/*! 串口超时配置结构体，时间单位为毫秒。将字节间超时设为 Timeout::max() 可禁用该超时。 */
 struct Timeout {
 #ifdef max
 # undef max
 #endif
   static uint32_t max() {return std::numeric_limits<uint32_t>::max();}
-  /*!
-   * Convenience function to generate Timeout structs using a
-   * single absolute timeout.
-   *
-   * \param timeout A long that defines the time in milliseconds until a
-   * timeout occurs after a call to read or write is made.
-   *
-   * \return Timeout struct that represents this simple timeout provided.
-   */
+  /*! 根据单一绝对超时时间生成 Timeout 结构体的便捷函数。
+   * \param timeout 调用读写操作后允许等待的毫秒数。
+   * \return 表示该简单超时配置的 Timeout 结构体。 */
   static Timeout simpleTimeout(uint32_t timeout) {
     return Timeout(max(), timeout, 0, timeout, 0);
   }
 
-  /*! Number of milliseconds between bytes received to timeout on. */
+  /*! 相邻接收字节之间允许等待的毫秒数。 */
   uint32_t inter_byte_timeout;
-  /*! A constant number of milliseconds to wait after calling read. */
+  /*! 调用 read 后允许等待的固定毫秒数。 */
   uint32_t read_timeout_constant;
-  /*! A multiplier against the number of requested bytes to wait after
-   *  calling read.
-   */
+  /*! 调用 read 后，按请求字节数计算等待时间的乘数。 */
   uint32_t read_timeout_multiplier;
-  /*! A constant number of milliseconds to wait after calling write. */
+  /*! 调用 write 后允许等待的固定毫秒数。 */
   uint32_t write_timeout_constant;
-  /*! A multiplier against the number of requested bytes to wait after
-   *  calling write.
-   */
+  /*! 调用 write 后，按请求字节数计算等待时间的乘数。 */
   uint32_t write_timeout_multiplier;
 
   explicit Timeout (uint32_t inter_byte_timeout_=0,
@@ -141,42 +118,20 @@ struct Timeout {
   {}
 };
 
-/*!
- * Class that provides a portable serial port interface.
- */
+/*! 提供可移植串口接口的类。 */
 class Serial {
 public:
-  /*!
-   * Creates a Serial object and opens the port if a port is specified,
-   * otherwise it remains closed until serial::Serial::open is called.
-   *
-   * \param port A std::string containing the address of the serial port,
-   *        which would be something like 'COM1' on Windows and '/dev/ttyS0'
-   *        on Linux.
-   *
-   * \param baudrate An unsigned 32-bit integer that represents the baudrate
-   *
-   * \param timeout A serial::Timeout struct that defines the timeout
-   * conditions for the serial port. \see serial::Timeout
-   *
-   * \param bytesize Size of each byte in the serial transmission of data,
-   * default is eightbits, possible values are: fivebits, sixbits, sevenbits,
-   * eightbits
-   *
-   * \param parity Method of parity, default is parity_none, possible values
-   * are: parity_none, parity_odd, parity_even
-   *
-   * \param stopbits Number of stop bits used, default is stopbits_one,
-   * possible values are: stopbits_one, stopbits_one_point_five, stopbits_two
-   *
-   * \param flowcontrol Type of flowcontrol used, default is
-   * flowcontrol_none, possible values are: flowcontrol_none,
-   * flowcontrol_software, flowcontrol_hardware
-   *
+  /*! 创建 Serial 对象。指定端口时立即打开，否则保持关闭，直到调用 serial::Serial::open。
+   * \param port 串口地址字符串，例如 Windows 的 COM1 或 Linux 的 /dev/ttyS0。
+   * \param baudrate 表示波特率的无符号 32 位整数。
+   * \param timeout 定义超时条件的 serial::Timeout 结构体。
+   * \param bytesize 每次传输的数据位数，默认 eightbits，可选 fivebits、sixbits、sevenbits、eightbits。
+   * \param parity 奇偶校验，默认 parity_none，可选 parity_none、parity_odd、parity_even。
+   * \param stopbits 停止位数，默认 stopbits_one，可选 stopbits_one、stopbits_one_point_five、stopbits_two。
+   * \param flowcontrol 流控，默认 flowcontrol_none，可选 flowcontrol_none、flowcontrol_software、flowcontrol_hardware。
    * \throw serial::PortNotOpenedException
    * \throw serial::IOException
-   * \throw std::invalid_argument
-   */
+   * \throw std::invalid_argument */
   Serial (const std::string &port = "",
           uint32_t baudrate = 9600,
           Timeout timeout = Timeout(),
@@ -185,282 +140,148 @@ public:
           stopbits_t stopbits = stopbits_one,
           flowcontrol_t flowcontrol = flowcontrol_none);
 
-  /*! Destructor */
+  /*! 析构函数。 */
   virtual ~Serial ();
 
-  /*!
-   * Opens the serial port as long as the port is set and the port isn't
-   * already open.
-   *
-   * If the port is provided to the constructor then an explicit call to open
-   * is not needed.
-   *
+  /*! 端口已设置且尚未打开时打开串口。构造时已提供端口则无需显式调用 open。
    * \see Serial::Serial
-   *
    * \throw std::invalid_argument
    * \throw serial::SerialException
-   * \throw serial::IOException
-   */
+   * \throw serial::IOException */
   void
   open ();
 
-  /*! Gets the open status of the serial port.
-   *
-   * \return Returns true if the port is open, false otherwise.
-   */
+  /*! 获取串口打开状态。
+   * \return 已打开返回 true，否则返回 false。 */
   bool
   isOpen () const;
 
-  /*! Closes the serial port. */
+  /*! 关闭串口。 */
   void
   close ();
 
-  /*! Return the number of characters in the buffer. */
+  /*! 返回缓冲区中的字符数量。 */
   size_t
   available ();
 
-  /*! Block until there is serial data to read or read_timeout_constant
-   * number of milliseconds have elapsed. The return value is true when
-   * the function exits with the port in a readable state, false otherwise
-   * (due to timeout or select interruption). */
+  /*! 阻塞到串口可读，或经过 read_timeout_constant 毫秒。返回时端口可读则为 true，否则因超时或 select 中断返回 false。 */
   bool
   waitReadable ();
 
-  /*! Block for a period of time corresponding to the transmission time of
-   * count characters at present serial settings. This may be used in con-
-   * junction with waitReadable to read larger blocks of data from the
-   * port. */
+  /*! 按当前串口设置阻塞相当于传输 count 个字符的时间。可配合 waitReadable 从端口读取较大的数据块。 */
   void
   waitByteTimes (size_t count);
 
-  /*! Read a given amount of bytes from the serial port into a given buffer.
-   *
-   * The read function will return in one of three cases:
-   *  * The number of requested bytes was read.
-   *    * In this case the number of bytes requested will match the size_t
-   *      returned by read.
-   *  * A timeout occurred, in this case the number of bytes read will not
-   *    match the amount requested, but no exception will be thrown.  One of
-   *    two possible timeouts occurred:
-   *    * The inter byte timeout expired, this means that number of
-   *      milliseconds elapsed between receiving bytes from the serial port
-   *      exceeded the inter byte timeout.
-   *    * The total timeout expired, which is calculated by multiplying the
-   *      read timeout multiplier by the number of requested bytes and then
-   *      added to the read timeout constant.  If that total number of
-   *      milliseconds elapses after the initial call to read a timeout will
-   *      occur.
-   *  * An exception occurred, in this case an actual exception will be thrown.
-   *
-   * \param buffer An uint8_t array of at least the requested size.
-   * \param size A size_t defining how many bytes to be read.
-   *
-   * \return A size_t representing the number of bytes read as a result of the
-   *         call to read.
-   *
+  /*! 从串口读取指定字节数到给定缓冲区。满足请求字节数、发生超时或出现异常时返回。正常读满时返回值等于请求大小；超时时返回已读字节数而不抛异常。超时分为字节间超时和总超时：前者限制相邻接收字节的间隔，后者等于读取超时乘数乘请求字节数再加固定超时，计时从本次 read 开始。其他异常会直接抛出。
+   * \param buffer 至少具有请求大小的 uint8_t 数组。
+   * \param size 请求读取的字节数。
+   * \return 实际读取字节数。
    * \throw serial::PortNotOpenedException
-   * \throw serial::SerialException
-   */
+   * \throw serial::SerialException */
   size_t
   read (uint8_t *buffer, size_t size);
 
-  /*! Read a given amount of bytes from the serial port into a give buffer.
-   *
-   * \param buffer A reference to a std::vector of uint8_t.
-   * \param size A size_t defining how many bytes to be read.
-   *
-   * \return A size_t representing the number of bytes read as a result of the
-   *         call to read.
-   *
+  /*! 从串口读取指定字节数到缓冲区。
+   * \param buffer uint8_t 向量的引用。
+   * \param size 请求读取的字节数。
+   * \return 实际读取字节数。
    * \throw serial::PortNotOpenedException
-   * \throw serial::SerialException
-   */
+   * \throw serial::SerialException */
   size_t
   read (std::vector<uint8_t> &buffer, size_t size = 1);
 
-  /*! Read a given amount of bytes from the serial port into a give buffer.
-   *
-   * \param buffer A reference to a std::string.
-   * \param size A size_t defining how many bytes to be read.
-   *
-   * \return A size_t representing the number of bytes read as a result of the
-   *         call to read.
-   *
+  /*! 从串口读取指定字节数到缓冲区。
+   * \param buffer 字符串引用。
+   * \param size 请求读取的字节数。
+   * \return 实际读取字节数。
    * \throw serial::PortNotOpenedException
-   * \throw serial::SerialException
-   */
+   * \throw serial::SerialException */
   size_t
   read (std::string &buffer, size_t size = 1);
 
-  /*! Read a given amount of bytes from the serial port and return a string
-   *  containing the data.
-   *
-   * \param size A size_t defining how many bytes to be read.
-   *
-   * \return A std::string containing the data read from the port.
-   *
+  /*! 从串口读取指定字节数，并返回包含数据的字符串。
+   * \param size 请求读取的字节数。
+   * \return 从端口读取的数据字符串。
    * \throw serial::PortNotOpenedException
-   * \throw serial::SerialException
-   */
+   * \throw serial::SerialException */
   std::string
   read (size_t size = 1);
 
-  /*! Reads in a line or until a given delimiter has been processed.
-   *
-   * Reads from the serial port until a single line has been read.
-   *
-   * \param buffer A std::string reference used to store the data.
-   * \param size A maximum length of a line, defaults to 65536 (2^16)
-   * \param eol A string to match against for the EOL.
-   *
-   * \return A size_t representing the number of bytes read.
-   *
+  /*! 从串口读取一行，或读到指定分隔符为止。
+   * \param buffer 保存数据的字符串引用。
+   * \param size 单行最大长度，默认 65536（2^16）。
+   * \param eol 行结束匹配字符串。
+   * \return 实际读取字节数。
    * \throw serial::PortNotOpenedException
-   * \throw serial::SerialException
-   */
+   * \throw serial::SerialException */
   size_t
   readline (std::string &buffer, size_t size = 65536, std::string eol = "\n");
 
-  /*! Reads in a line or until a given delimiter has been processed.
-   *
-   * Reads from the serial port until a single line has been read.
-   *
-   * \param size A maximum length of a line, defaults to 65536 (2^16)
-   * \param eol A string to match against for the EOL.
-   *
-   * \return A std::string containing the line.
-   *
+  /*! 从串口读取一行，或读到指定分隔符为止。
+   * \param size 单行最大长度，默认 65536（2^16）。
+   * \param eol 行结束匹配字符串。
+   * \return 读取到的行字符串。
    * \throw serial::PortNotOpenedException
-   * \throw serial::SerialException
-   */
+   * \throw serial::SerialException */
   std::string
   readline (size_t size = 65536, std::string eol = "\n");
 
-  /*! Reads in multiple lines until the serial port times out.
-   *
-   * This requires a timeout > 0 before it can be run. It will read until a
-   * timeout occurs and return a list of strings.
-   *
-   * \param size A maximum length of combined lines, defaults to 65536 (2^16)
-   *
-   * \param eol A string to match against for the EOL.
-   *
-   * \return A vector<string> containing the lines.
-   *
+  /*! 读取多行直到串口超时，要求超时配置大于零。
+   * \param size 所有行合计最大长度，默认 65536（2^16）。
+   * \param eol 行结束匹配字符串。
+   * \return 包含各行的 vector<string>。
    * \throw serial::PortNotOpenedException
-   * \throw serial::SerialException
-   */
+   * \throw serial::SerialException */
   std::vector<std::string>
   readlines (size_t size = 65536, std::string eol = "\n");
 
-  /*! Write a string to the serial port.
-   *
-   * \param data A const reference containing the data to be written
-   * to the serial port.
-   *
-   * \param size A size_t that indicates how many bytes should be written from
-   * the given data buffer.
-   *
-   * \return A size_t representing the number of bytes actually written to
-   * the serial port.
-   *
+  /*! 向串口写入数据。
+   * \param data 待写数据缓冲区。
+   * \param size 要从缓冲区写入的字节数。
+   * \return 实际写入串口的字节数。
    * \throw serial::PortNotOpenedException
    * \throw serial::SerialException
-   * \throw serial::IOException
-   */
+   * \throw serial::IOException */
   size_t
   write (const uint8_t *data, size_t size);
 
-  /*! Write a string to the serial port.
-   *
-   * \param data A const reference containing the data to be written
-   * to the serial port.
-   *
-   * \return A size_t representing the number of bytes actually written to
-   * the serial port.
-   *
+  /*! 向串口写入字符串。
+   * \param data 待写数据的常量引用。
+   * \return 实际写入串口的字节数。
    * \throw serial::PortNotOpenedException
    * \throw serial::SerialException
-   * \throw serial::IOException
-   */
+   * \throw serial::IOException */
   size_t
   write (const std::vector<uint8_t> &data);
 
-  /*! Write a string to the serial port.
-   *
-   * \param data A const reference containing the data to be written
-   * to the serial port.
-   *
-   * \return A size_t representing the number of bytes actually written to
-   * the serial port.
-   *
+  /*! 向串口写入字符串。
+   * \param data 待写数据的常量引用。
+   * \return 实际写入串口的字节数。
    * \throw serial::PortNotOpenedException
    * \throw serial::SerialException
-   * \throw serial::IOException
-   */
+   * \throw serial::IOException */
   size_t
   write (const std::string &data);
 
-  /*! Sets the serial port identifier.
-   *
-   * \param port A const std::string reference containing the address of the
-   * serial port, which would be something like 'COM1' on Windows and
-   * '/dev/ttyS0' on Linux.
-   *
-   * \throw std::invalid_argument
-   */
+  /*! 设置串口标识。
+   * \param port 串口地址常量字符串引用，例如 Windows 的 COM1 或 Linux 的 /dev/ttyS0。
+   * \throw std::invalid_argument */
   void
   setPort (const std::string &port);
 
-  /*! Gets the serial port identifier.
-   *
+  /*! 获取串口标识。
    * \see Serial::setPort
-   *
-   * \throw std::invalid_argument
-   */
+   * \throw std::invalid_argument */
   std::string
   getPort () const;
 
-  /*! Sets the timeout for reads and writes using the Timeout struct.
-   *
-   * There are two timeout conditions described here:
-   *  * The inter byte timeout:
-   *    * The inter_byte_timeout component of serial::Timeout defines the
-   *      maximum amount of time, in milliseconds, between receiving bytes on
-   *      the serial port that can pass before a timeout occurs.  Setting this
-   *      to zero will prevent inter byte timeouts from occurring.
-   *  * Total time timeout:
-   *    * The constant and multiplier component of this timeout condition,
-   *      for both read and write, are defined in serial::Timeout.  This
-   *      timeout occurs if the total time since the read or write call was
-   *      made exceeds the specified time in milliseconds.
-   *    * The limit is defined by multiplying the multiplier component by the
-   *      number of requested bytes and adding that product to the constant
-   *      component.  In this way if you want a read call, for example, to
-   *      timeout after exactly one second regardless of the number of bytes
-   *      you asked for then set the read_timeout_constant component of
-   *      serial::Timeout to 1000 and the read_timeout_multiplier to zero.
-   *      This timeout condition can be used in conjunction with the inter
-   *      byte timeout condition with out any problems, timeout will simply
-   *      occur when one of the two timeout conditions is met.  This allows
-   *      users to have maximum control over the trade-off between
-   *      responsiveness and efficiency.
-   *
-   * Read and write functions will return in one of three cases.  When the
-   * reading or writing is complete, when a timeout occurs, or when an
-   * exception occurs.
-   *
-   * A timeout of 0 enables non-blocking mode.
-   *
-   * \param timeout A serial::Timeout struct containing the inter byte
-   * timeout, and the read and write timeout constants and multipliers.
-   *
-   * \see serial::Timeout
-   */
+  /*! 通过 Timeout 结构体设置读写超时。字节间超时 inter_byte_timeout 限制相邻接收字节之间的毫秒间隔，设为零可防止发生字节间超时。总超时等于请求字节数乘相应乘数，再加固定超时；读写各有独立的固定项和乘数。若读取无论请求多少字节都需一秒超时，可设 read_timeout_constant=1000、read_timeout_multiplier=0。两种超时可同时使用，任一种满足就返回，以平衡响应速度和效率。读写完成、超时或出现异常时结束调用。总超时为零表示非阻塞模式。
+   * \param timeout 包含字节间超时和读写超时固定项、乘数的 serial::Timeout 结构体。
+   * \see serial::Timeout */
   void
   setTimeout (Timeout &timeout);
 
-  /*! Sets the timeout for reads and writes. */
+  /*! 设置读写超时。 */
   void
   setTimeout (uint32_t inter_byte_timeout, uint32_t read_timeout_constant,
               uint32_t read_timeout_multiplier, uint32_t write_timeout_constant,
@@ -472,198 +293,140 @@ public:
     return setTimeout(timeout);
   }
 
-  /*! Gets the timeout for reads in seconds.
-   *
-   * \return A Timeout struct containing the inter_byte_timeout, and read
-   * and write timeout constants and multipliers.
-   *
-   * \see Serial::setTimeout
-   */
+  /*! 获取读取超时配置。
+   * \return 包含字节间超时及读写超时固定项、乘数的 Timeout 结构体。
+   * \see Serial::setTimeout */
   Timeout
   getTimeout () const;
 
-  /*! Sets the baudrate for the serial port.
-   *
-   * Possible baudrates depends on the system but some safe baudrates include:
-   * 110, 300, 600, 1200, 2400, 4800, 9600, 14400, 19200, 28800, 38400, 56000,
-   * 57600, 115200
-   * Some other baudrates that are supported by some comports:
-   * 128000, 153600, 230400, 256000, 460800, 500000, 921600
-   *
-   * \param baudrate An integer that sets the baud rate for the serial port.
-   *
-   * \throw std::invalid_argument
-   */
+  /*! 设置串口波特率。支持值因系统而异，常见值包括 110、300、600、1200、2400、4800、9600、14400、19200、28800、38400、56000、57600、115200；部分串口还支持 128000、153600、230400、256000、460800、500000、921600。
+   * \param baudrate 串口波特率整数。
+   * \throw std::invalid_argument */
   void
   setBaudrate (uint32_t baudrate);
 
-  /*! Gets the baudrate for the serial port.
-   *
-   * \return An integer that sets the baud rate for the serial port.
-   *
+  /*! 获取串口波特率。
+   * \return 串口波特率整数。
    * \see Serial::setBaudrate
-   *
-   * \throw std::invalid_argument
-   */
+   * \throw std::invalid_argument */
   uint32_t
   getBaudrate () const;
 
-  /*! Sets the bytesize for the serial port.
-   *
-   * \param bytesize Size of each byte in the serial transmission of data,
-   * default is eightbits, possible values are: fivebits, sixbits, sevenbits,
-   * eightbits
-   *
-   * \throw std::invalid_argument
-   */
+  /*! 设置串口数据位数。
+   * \param bytesize 默认 eightbits，可选 fivebits、sixbits、sevenbits、eightbits。
+   * \throw std::invalid_argument */
   void
   setBytesize (bytesize_t bytesize);
 
-  /*! Gets the bytesize for the serial port.
-   *
+  /*! 获取串口数据位数。
    * \see Serial::setBytesize
-   *
-   * \throw std::invalid_argument
-   */
+   * \throw std::invalid_argument */
   bytesize_t
   getBytesize () const;
 
-  /*! Sets the parity for the serial port.
-   *
-   * \param parity Method of parity, default is parity_none, possible values
-   * are: parity_none, parity_odd, parity_even
-   *
-   * \throw std::invalid_argument
-   */
+  /*! 设置串口奇偶校验。
+   * \param parity 默认 parity_none，可选 parity_none、parity_odd、parity_even。
+   * \throw std::invalid_argument */
   void
   setParity (parity_t parity);
 
-  /*! Gets the parity for the serial port.
-   *
+  /*! 获取串口奇偶校验方式。
    * \see Serial::setParity
-   *
-   * \throw std::invalid_argument
-   */
+   * \throw std::invalid_argument */
   parity_t
   getParity () const;
 
-  /*! Sets the stopbits for the serial port.
-   *
-   * \param stopbits Number of stop bits used, default is stopbits_one,
-   * possible values are: stopbits_one, stopbits_one_point_five, stopbits_two
-   *
-   * \throw std::invalid_argument
-   */
+  /*! 设置串口停止位。
+   * \param stopbits 默认 stopbits_one，可选 stopbits_one、stopbits_one_point_five、stopbits_two。
+   * \throw std::invalid_argument */
   void
   setStopbits (stopbits_t stopbits);
 
-  /*! Gets the stopbits for the serial port.
-   *
+  /*! 获取串口停止位。
    * \see Serial::setStopbits
-   *
-   * \throw std::invalid_argument
-   */
+   * \throw std::invalid_argument */
   stopbits_t
   getStopbits () const;
 
-  /*! Sets the flow control for the serial port.
-   *
-   * \param flowcontrol Type of flowcontrol used, default is flowcontrol_none,
-   * possible values are: flowcontrol_none, flowcontrol_software,
-   * flowcontrol_hardware
-   *
-   * \throw std::invalid_argument
-   */
+  /*! 设置串口流控。
+   * \param flowcontrol 默认 flowcontrol_none，可选 flowcontrol_none、flowcontrol_software、flowcontrol_hardware。
+   * \throw std::invalid_argument */
   void
   setFlowcontrol (flowcontrol_t flowcontrol);
 
-  /*! Gets the flow control for the serial port.
-   *
+  /*! 获取串口流控方式。
    * \see Serial::setFlowcontrol
-   *
-   * \throw std::invalid_argument
-   */
+   * \throw std::invalid_argument */
   flowcontrol_t
   getFlowcontrol () const;
 
-  /*! Flush the input and output buffers */
+  /*! 清空输入和输出缓冲区。 */
   void
   flush ();
 
-  /*! Flush only the input buffer */
+  /*! 仅清空输入缓冲区。 */
   void
   flushInput ();
 
-  /*! Flush only the output buffer */
+  /*! 仅清空输出缓冲区。 */
   void
   flushOutput ();
 
-  /*! Sends the RS-232 break signal.  See tcsendbreak(3). */
+  /*! 发送 RS-232 中断信号，参见 tcsendbreak(3)。 */
   void
   sendBreak (int duration);
 
-  /*! Set the break condition to a given level.  Defaults to true. */
+  /*! 设置中断信号电平，默认 true。 */
   void
   setBreak (bool level = true);
 
-  /*! Set the RTS handshaking line to the given level.  Defaults to true. */
+  /*! 设置 RTS 握手线电平，默认 true。 */
   void
   setRTS (bool level = true);
 
-  /*! Set the DTR handshaking line to the given level.  Defaults to true. */
+  /*! 设置 DTR 握手线电平，默认 true。 */
   void
   setDTR (bool level = true);
 
-  /*!
-   * Blocks until CTS, DSR, RI, CD changes or something interrupts it.
-   *
-   * Can throw an exception if an error occurs while waiting.
-   * You can check the status of CTS, DSR, RI, and CD once this returns.
-   * Uses TIOCMIWAIT via ioctl if available (mostly only on Linux) with a
-   * resolution of less than +-1ms and as good as +-0.2ms.  Otherwise a
-   * polling method is used which can give +-2ms.
-   *
-   * \return Returns true if one of the lines changed, false if something else
-   * occurred.
-   *
-   * \throw SerialException
-   */
+  /*! 阻塞直到 CTS、DSR、RI、CD 发生变化或被其他事件中断。等待出错时可抛异常；返回后可查询这些线路状态。可用时通过 ioctl 使用 TIOCMIWAIT（主要在 Linux），分辨率小于 ±1 ms，最佳约 ±0.2 ms；否则使用约 ±2 ms 的轮询方式。
+   * \return 线路变化返回 true，其他情况返回 false。
+   * \throw SerialException */
   bool
   waitForChange ();
 
-  /*! Returns the current status of the CTS line. */
+  /*! 返回 CTS 线路当前状态。 */
   bool
   getCTS ();
 
-  /*! Returns the current status of the DSR line. */
+  /*! 返回 DSR 线路当前状态。 */
   bool
   getDSR ();
 
-  /*! Returns the current status of the RI line. */
+  /*! 返回 RI 线路当前状态。 */
   bool
   getRI ();
 
-  /*! Returns the current status of the CD line. */
+  /*! 返回 CD 线路当前状态。 */
   bool
   getCD ();
 
 private:
-  // Disable copy constructors
+  // 禁用拷贝构造函数。
   Serial(const Serial&);
   Serial& operator=(const Serial&);
 
-  // Pimpl idiom, d_pointer
+  // 使用私有实现指针模式，d_pointer 指向内部实现。
   class SerialImpl;
   SerialImpl *pimpl_;
 
-  // Scoped Lock Classes
+  // 作用域锁类型。
   class ScopedReadLock;
   class ScopedWriteLock;
 
-  // Read common function
+  // 公共读取辅助函数。
   size_t
   read_ (uint8_t *buffer, size_t size);
-  // Write common function
+  // 公共写入辅助函数。
   size_t
   write_ (const uint8_t *data, size_t length);
 
@@ -671,7 +434,7 @@ private:
 
 class SerialException : public std::exception
 {
-  // Disable copy constructors
+  // 禁用拷贝构造函数。
   SerialException& operator=(const SerialException&);
   std::string e_what_;
 public:
@@ -689,7 +452,7 @@ public:
 
 class IOException : public std::exception
 {
-  // Disable copy constructors
+  // 禁用拷贝构造函数。
   IOException& operator=(const IOException&);
   std::string file_;
   int line_;
@@ -728,7 +491,7 @@ public:
 
 class PortNotOpenedException : public std::exception
 {
-  // Disable copy constructors
+  // 禁用拷贝构造函数。
   const PortNotOpenedException& operator=(PortNotOpenedException);
   std::string e_what_;
 public:
@@ -744,32 +507,25 @@ public:
   }
 };
 
-/*!
- * Structure that describes a serial device.
- */
+/*! 描述串口设备的结构体。 */
 struct PortInfo {
 
-  /*! Address of the serial port (this can be passed to the constructor of Serial). */
+  /*! 串口地址，可传入 Serial 构造函数。 */
   std::string port;
 
-  /*! Human readable description of serial device if available. */
+  /*! 设备提供时，返回便于阅读的串口设备描述。 */
   std::string description;
 
-  /*! Hardware ID (e.g. VID:PID of USB serial devices) or "n/a" if not available. */
+  /*! 硬件编号，例如 USB 串口的 VID:PID；不可用时为 n/a。 */
   std::string hardware_id;
 
 };
 
-/* Lists the serial ports available on the system
- *
- * Returns a vector of available serial ports, each represented
- * by a serial::PortInfo data structure:
- *
- * \return vector of serial::PortInfo.
- */
+/* 列出系统可用串口，每个端口使用 serial::PortInfo 表示。
+ * \return serial::PortInfo 向量。 */
 std::vector<PortInfo>
 list_ports();
 
-} // namespace serial
+} // 命名空间结束：serial
 
 #endif

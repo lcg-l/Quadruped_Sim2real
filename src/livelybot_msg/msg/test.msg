@@ -1,4 +1,3 @@
-# 测试消息：用于测试通信的简单消息
-# Test message: Simple message for testing communication
+# 测试消息：用于测试通信的简单消息。
 
 uint32 crc  # CRC校验码

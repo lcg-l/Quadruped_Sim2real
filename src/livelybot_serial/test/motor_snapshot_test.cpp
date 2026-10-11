@@ -33,9 +33,7 @@ TEST(MotorSnapshot, ReturnsAValueCopyWithAllFeedbackFields)
     EXPECT_EQ(0x04U, snapshot.fault);
     EXPECT_NEAR(1000.0 * my_2pi / 10000.0, snapshot.position, 1e-6);
     EXPECT_NEAR(-200.0 * my_2pi / 4000.0, snapshot.velocity, 1e-6);
-    // The test intentionally does not load a robot parameter tree; verify
-    // that the snapshot carries the configured object id without assuming a
-    // specific parameter value.
+    // 测试故意不加载机器人参数树；只验证快照携带配置对象的编号，不假定某个具体参数值。
     EXPECT_EQ(static_cast<unsigned int>(target.get_motor_id()), snapshot.ID);
     EXPECT_GT(snapshot.time, 0.0);
 }
@@ -60,7 +58,7 @@ TEST(MotorSnapshot, ReceiveSequenceAdvancesOnPacketsNotCacheReads)
     EXPECT_EQ(1U, sequence);
     EXPECT_DOUBLE_EQ(first_received, received);
 
-    // Identical q/dq is still a new response while the robot is standing.
+    // 站立时，即使 q/dq 相同，也属于新的响应。
     target.fresh_data(0x91U, 0U, 1000, 0, 0);
     const motor_back_t second = target.get_feedback_snapshot(&sequence, &received);
     EXPECT_EQ(2U, sequence);
@@ -126,8 +124,7 @@ TEST(MotorSnapshot, ConcurrentUpdatesNeverExposePartiallyWrittenState)
 
     for (int i = 0; i < 2000; ++i)
     {
-        // Each update has a unique, internally consistent tuple.  A torn
-        // read would produce a value outside this deliberately narrow set.
+        // 每次更新使用唯一且内部一致的值组合。撕裂读取会产生不属于此狭窄集合的值。
         target.fresh_data(static_cast<uint8_t>(i % 4),
                           static_cast<uint8_t>((i / 4) % 4),
                           static_cast<int16_t>(i % 1000),
@@ -142,4 +139,4 @@ TEST(MotorSnapshot, ConcurrentUpdatesNeverExposePartiallyWrittenState)
     EXPECT_EQ(0U, invalid.load());
 }
 
-}  // namespace
+}  // 命名空间结束。

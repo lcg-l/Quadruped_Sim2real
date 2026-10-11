@@ -18,6 +18,7 @@
 #include <visualization_msgs/Marker.h>
 #include <nav_msgs/Path.h>
 
+// 保留的代码示例（当前未启用）：
 // #include "yesense_imu/YesenseIMUSetting.h"
 #include "yesense_imu/YesenseImuAllData.h"
 #include "yesense_imu/YesenseImuStatus.h"
@@ -34,24 +35,22 @@
 
 namespace yesense{
 
-//IMU Data protocal
-/*--------------------------------------------------------------------------------------------------------------
-* 输出协议为：header1(0x59) + header2(0x53) + tid(2B) + payload_len(1B) + payload_data(Nbytes) + ck1(1B) + ck2(1B)
-* crc校验从TID开始到payload data的最后一个字节
-*/
+// IMU 数据协议。
+/* 输出协议：帧头 1（0x59）+ 帧头 2（0x53）+ tid（2 字节）+ 负载长度（1 字节）+ 负载数据（N 字节）+ ck1（1 字节）+ ck2（1 字节）。
+ * CRC 校验范围从 TID 开始，到负载数据最后一个字节为止。 */
 const uint8_t MODE_HEADER1            = 0;
 const uint8_t MODE_HEADER2            = 1;
 const uint8_t MODE_TID_L              = 2;
 const uint8_t MODE_TID_H              = 3;
 const uint8_t MODE_LENGTH             = 4;    
 const uint8_t MODE_MESSAGE            = 5;
-const uint8_t MODE_CHECKSUM_L         = 6;    // checksum for msg and topic id
-const uint8_t MODE_CHECKSUM_H         = 7;    // checksum for msg and topic id
+const uint8_t MODE_CHECKSUM_L         = 6;    // 消息和主题标识的校验值。
+const uint8_t MODE_CHECKSUM_H         = 7;    // 消息和主题标识的校验值。
 
-// gps raw data mode
+// GPS 原始数据模式。
 const uint8_t MODE_GPS_RAW            = 10;
 
-//IMU Param protocal
+// IMU 参数协议。
 /*--------------------------------------------------------------------------------------------------------------
 * 输入协议为：header1(0x59) + header2(0x53) + class(1B) + id(3-bit) + len(13-bit) + message(Nbytes) + ck1(1B) + ck2(1B)
 * crc校验从class开始到message的最后一个字节
@@ -120,7 +119,8 @@ protected:
     void onNmeaQuery(const std_msgs::Empty::ConstPtr& msg);
     void onNmeaSetting(const std_msgs::UInt8::ConstPtr& msg);
 
-    //void onExecYesenseCmd(const std_msgs::String::ConstPtr& msg);
+    // 保留的代码示例（当前未启用）：
+    // void onExecYesenseCmd(const std_msgs::String::ConstPtr& msg);
 
     void on_gyro_bias_estimate(const std_msgs::String::ConstPtr& msg);
 
@@ -140,7 +140,8 @@ private:
     ros::Subscriber sub_standard_request_, sub_standard_setting_;
     ros::Subscriber sub_mode_request_, sub_mode_setting_;
     ros::Subscriber sub_nmea_request_, sub_nmea_setting_;
-    //ros::Subscriber sub_cmd_exec_;
+    // 保留的代码示例（当前未启用）：
+    // ros::Subscriber sub_cmd_exec_;
 
     ros::Subscriber sub_gyro_bias_estimate_;
 
@@ -171,7 +172,7 @@ private:
     uint8_t ck1_;
     uint8_t ck2_;
     
-    //State machine variables for spinOnce
+    // spinOnce 使用的状态机变量。
     int mode_;
     int bytes_;
     int index_;
@@ -179,7 +180,7 @@ private:
 
     bool configured_;
 
-    /* used for syncing the time */
+    /* 用于时间同步。 */
     uint32_t last_sync_time;
     uint32_t last_sync_receive_time;
     uint32_t last_msg_timeout_time;

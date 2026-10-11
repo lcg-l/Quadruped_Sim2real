@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 一键停止 HTDW-4438 部署相关进程
+# 一键停止 ri_4438 部署相关进程
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
@@ -10,16 +10,14 @@ source "$REPO_ROOT/devel/setup.bash" >/dev/null 2>&1 || true
 ROS_NODES=(
   "/quadruped_deploy_node"
   "/yesense_imu_node"
-  "/joy_node"
   "/joy_teleop"
 )
 
 PROCESS_PATTERNS=(
-  "roslaunch quadruped_deploy deploy_htdw_4438.launch"
+  "roslaunch quadruped_deploy deploy_[^ ]+\.launch"
   "quadruped_deploy_node"
   "yesense_imu_node"
-  "joy_node"
-  "joy_teleop.py"
+  "joystick_adapter.py"
 )
 
 echo "[stop] 停止 quadruped deploy 相关进程..."
@@ -83,7 +81,7 @@ fi
 # 绕过节点的停止帧、串口排空和析构清理。
 wait_for_exit "$TERM_GRACE_SECONDS" || true
 
-REMAINING="$(pgrep -af -- 'deploy_htdw_4438.launch|quadruped_deploy_node|yesense_imu_node|joy_node|joy_teleop.py' || true)"
+REMAINING="$(pgrep -af -- 'deploy_[^ ]+\.launch|quadruped_deploy_node|yesense_imu_node|joystick_adapter.py' || true)"
 
 if [[ -n "$REMAINING" ]]; then
   echo "[stop] ERROR: 安全退出超时；未使用 SIGKILL，电机停止状态无法确认。" >&2

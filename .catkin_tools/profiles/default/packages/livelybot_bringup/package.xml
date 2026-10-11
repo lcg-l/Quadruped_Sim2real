@@ -2,7 +2,7 @@
 <package format="2">
   <name>livelybot_bringup</name>
   <version>0.1.0</version>
-  <description>Minimal motor utilities (set_zero, feedback) for HTDW-4438 quadruped.</description>
+  <description>Minimal motor utilities (set_zero, feedback) for ri_4438 quadruped.</description>
   <maintainer email="dev@example.com">dev</maintainer>
   <license>MIT</license>
 

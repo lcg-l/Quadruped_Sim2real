@@ -1,5 +1,5 @@
 <launch>
-  <!-- motor_index=-1: all motors; 0..11: only the selected Motors[] index. -->
+  <!-- motor_index=-1 表示全部电机；0..11 表示只选择 Motors[] 中对应索引的电机。 -->
   <arg name="motor_index" default="-1"/>
   <include file='$(find livelybot_description)/launch/livelybot_description.launch' />
   <node pkg="livelybot_bringup" name="motor_set_zero" type="motor_set_zero" output="screen">
