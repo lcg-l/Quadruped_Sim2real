@@ -18,6 +18,6 @@ cd "$REPO_ROOT"
 set +u
 source "$REPO_ROOT/devel/setup.bash"
 set -u
-roslaunch quadruped_deploy set_zero_htdw_4438.launch \
+roslaunch quadruped_deploy set_zero_ri_4438.launch \
   policy_root:="$POLICY_ROOT" policy_name:="$POLICY_NAME" \
   motor_index:="$MOTOR_INDEX"

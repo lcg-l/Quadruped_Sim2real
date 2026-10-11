@@ -30,7 +30,7 @@
  *
  * \section DESCRIPTION
  *
- * This provides a windows implementation of the Serial class interface.
+ * 此文件提供 Serial 类接口的 Windows 实现。
  *
  */
 
@@ -181,27 +181,27 @@ protected:
   void reconfigurePort ();
 
 private:
-  wstring port_;               // Path to the file descriptor
+  wstring port_;               // 文件描述符对应的设备路径。
   HANDLE fd_;
 
   bool is_open_;
 
-  Timeout timeout_;           // Timeout for read operations
-  unsigned long baudrate_;    // Baudrate
+  Timeout timeout_;           // 读取操作超时设置。
+  unsigned long baudrate_;    // 波特率。
 
-  parity_t parity_;           // Parity
-  bytesize_t bytesize_;       // Size of the bytes
-  stopbits_t stopbits_;       // Stop Bits
-  flowcontrol_t flowcontrol_; // Flow Control
+  parity_t parity_;           // 奇偶校验。
+  bytesize_t bytesize_;       // 数据位数。
+  stopbits_t stopbits_;       // 停止位。
+  flowcontrol_t flowcontrol_; // 流控方式。
 
-  // Mutex used to lock the read functions
+  // 读取函数使用的互斥锁。
   HANDLE read_mutex;
-  // Mutex used to lock the write functions
+  // 写入函数使用的互斥锁。
   HANDLE write_mutex;
 };
 
 }
 
-#endif // SERIAL_IMPL_WINDOWS_H
+#endif // 头文件保护结束：SERIAL_IMPL_WINDOWS_H。
 
-#endif // if defined(_WIN32)
+#endif // 条件编译分支结束：if defined(_WIN32)。

@@ -442,7 +442,7 @@ python3 tools/read_obs_log.py <log> --npz /tmp/run.npz
 不需要日志时用 launch 参数关闭，参数透传同样支持：
 
 ```bash
-roslaunch quadruped_deploy deploy_htdw_4438.launch obs_logging_enabled:=false
+roslaunch quadruped_deploy deploy_ri_4438.launch obs_logging_enabled:=false
 # 或
 ./scripts/deploy.sh obs_logging_save_path:=/data/sim2real_logs
 ```

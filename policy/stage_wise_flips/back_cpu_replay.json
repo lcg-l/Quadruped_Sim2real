@@ -1,0 +1,1088 @@
+{
+  "task": "Ri4438Backflip",
+  "policy": "teacher",
+  "checkpoint": "/home/sunteng/Stage_Wise/results/ri4438backflip_comoppo/seed_9/checkpoint/model_4000000.pt",
+  "policy_structure": "reference motion + learned residual",
+  "task_config_source": "/home/sunteng/Stage_Wise/tasks/ri_4438_backflip_torque_margin.yaml",
+  "eval_seed": 123,
+  "evaluation_version": "flip_torque_margin_v1",
+  "rotation_sampling_dt_s": 0.0025,
+  "rotation_axis": 1,
+  "rotation_sign": -1.0,
+  "randomized": false,
+  "episodes": 1,
+  "video": null,
+  "stage_time_fraction": {
+    "stand": 0.394,
+    "sit": 0.044,
+    "jump": 0.068,
+    "air": 0.038,
+    "land": 0.456
+  },
+  "stage_reach_rate": {
+    "stand": 1.0,
+    "sit": 1.0,
+    "jump": 1.0,
+    "air": 1.0,
+    "land": 1.0
+  },
+  "failure_rate": 0.0,
+  "success_rate": 1.0,
+  "success_criterion": "Quadruped flip only: inverted while airborne without rigid-body support (contacts accumulated over physics substeps); signed body-axis rotation during jump/air before first renewed support >=330 deg; final landing upright within 20 deg, height >=80% standing target, >=3 feet, angular speed <=1 rad/s and linear speed <=0.5 m/s continuously for >=0.5 s; no failure. Engineering diagnostic, not the paper's unspecified success-rate implementation.",
+  "episode_results": [
+    {
+      "env_index": 0,
+      "stage_steps": [
+        197,
+        22,
+        34,
+        19,
+        228
+      ],
+      "stage_reached": [
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "duration_s": 10.0,
+      "height_min_m": 0.09109890460968018,
+      "height_max_m": 0.43411514163017273,
+      "sit_height_min_m": 0.14191968739032745,
+      "failed": false,
+      "terminal_body_up": [
+        -0.010187058709561825,
+        -0.0004211019549984485,
+        0.9999484419822693
+      ],
+      "terminal_angular_velocity": [
+        -0.0016184066189453006,
+        0.005062702111899853,
+        -3.6729557905346155e-05
+      ],
+      "terminal_vertical_speed_m_s": 0.0056929937563836575,
+      "rotation_deg": 353.37684899094467,
+      "rotation_before_touchdown_deg": 336.58511700504295,
+      "airborne": true,
+      "inverted_while_airborne": true,
+      "final_stable_landing_s": 3.660000000000003,
+      "success": true,
+      "loads": {
+        "joint_names": [
+          "FL_hip_joint",
+          "FL_thigh_joint",
+          "FL_calf_joint",
+          "FR_hip_joint",
+          "FR_thigh_joint",
+          "FR_calf_joint",
+          "RL_hip_joint",
+          "RL_thigh_joint",
+          "RL_calf_joint",
+          "RR_hip_joint",
+          "RR_thigh_joint",
+          "RR_calf_joint"
+        ],
+        "link_names": [
+          "base_link",
+          "FL_hip",
+          "FL_thigh",
+          "FL_calf",
+          "FL_foot",
+          "FR_hip",
+          "FR_thigh",
+          "FR_calf",
+          "FR_foot",
+          "RL_hip",
+          "RL_thigh",
+          "RL_calf",
+          "RL_foot",
+          "RR_hip",
+          "RR_thigh",
+          "RR_calf",
+          "RR_foot"
+        ],
+        "motion": {
+          "duration_s": 6.040114402770996,
+          "torque_peak_nm": [
+            7.020249366760254,
+            9.5,
+            9.5,
+            7.439740180969238,
+            9.5,
+            9.5,
+            6.472049713134766,
+            9.5,
+            9.5,
+            5.786181926727295,
+            9.5,
+            9.5
+          ],
+          "torque_rms_nm": [
+            0.7414807081222534,
+            2.4322736263275146,
+            1.7544949054718018,
+            0.6654369235038757,
+            2.3995490074157715,
+            1.7386232614517212,
+            0.9417943954467773,
+            2.7413408756256104,
+            3.0124614238739014,
+            0.883451521396637,
+            2.7444441318511963,
+            2.9998719692230225
+          ],
+          "near_10nm_limit_fraction": [
+            0.0,
+            0.006208491511642933,
+            0.006208491511642933,
+            0.0,
+            0.009105788543820381,
+            0.006208491511642933,
+            0.0,
+            0.018625468015670776,
+            0.011589184403419495,
+            0.0,
+            0.017797669395804405,
+            0.011589184403419495
+          ],
+          "absolute_mechanical_work_j": [
+            1.3436871767044067,
+            28.83203125,
+            15.768714904785156,
+            0.937244713306427,
+            28.329803466796875,
+            15.519180297851562,
+            0.9543654918670654,
+            30.83993911743164,
+            18.636648178100586,
+            0.6575600504875183,
+            31.08026885986328,
+            18.651260375976562
+          ],
+          "net_contact_peak_n": [
+            0.0,
+            0.0,
+            2165.761474609375,
+            0.0,
+            535.9390869140625,
+            0.0,
+            903.2698364257812,
+            0.0,
+            715.6380004882812,
+            0.0,
+            0.0,
+            513.2710571289062,
+            530.1820678710938,
+            0.0,
+            0.0,
+            1654.24267578125,
+            715.7108154296875
+          ],
+          "net_contact_norm_integral_ns": [
+            0.0,
+            0.0,
+            6.907435417175293,
+            0.0,
+            72.50141906738281,
+            0.0,
+            3.1575450897216797,
+            0.0,
+            72.27613067626953,
+            0.0,
+            0.0,
+            10.700657844543457,
+            90.4091567993164,
+            0.0,
+            0.0,
+            9.471048355102539,
+            90.82874298095703
+          ]
+        },
+        "landing_500ms": {
+          "duration_s": 0.49999961256980896,
+          "torque_peak_nm": [
+            7.020249366760254,
+            9.5,
+            2.6788830757141113,
+            7.439740180969238,
+            9.5,
+            2.7518515586853027,
+            6.472049713134766,
+            9.5,
+            6.627546310424805,
+            5.786181926727295,
+            9.5,
+            7.040904521942139
+          ],
+          "torque_rms_nm": [
+            2.084794521331787,
+            3.8659424781799316,
+            1.0812941789627075,
+            1.7373542785644531,
+            3.886029005050659,
+            0.7666389346122742,
+            1.276464581489563,
+            3.4143569469451904,
+            2.076629400253296,
+            0.8367388844490051,
+            3.453733205795288,
+            2.1959733963012695
+          ],
+          "near_10nm_limit_fraction": [
+            0.0,
+            0.025000017136335373,
+            0.0,
+            0.0,
+            0.06000003591179848,
+            0.0,
+            0.0,
+            0.010000007227063179,
+            0.0,
+            0.0,
+            0.0050000036135315895,
+            0.0
+          ],
+          "absolute_mechanical_work_j": [
+            1.0965144634246826,
+            6.042492389678955,
+            0.6654158234596252,
+            0.6964638233184814,
+            5.673086643218994,
+            0.3362540304660797,
+            0.5569506883621216,
+            5.827223300933838,
+            2.272282838821411,
+            0.27660709619522095,
+            5.849402904510498,
+            2.4264612197875977
+          ],
+          "net_contact_peak_n": [
+            0.0,
+            0.0,
+            2165.761474609375,
+            0.0,
+            535.9390869140625,
+            0.0,
+            903.2698364257812,
+            0.0,
+            715.6380004882812,
+            0.0,
+            0.0,
+            513.2710571289062,
+            530.1820678710938,
+            0.0,
+            0.0,
+            1654.24267578125,
+            715.7108154296875
+          ],
+          "net_contact_norm_integral_ns": [
+            0.0,
+            0.0,
+            6.907435417175293,
+            0.0,
+            5.85711145401001,
+            0.0,
+            3.1575450897216797,
+            0.0,
+            7.536329746246338,
+            0.0,
+            0.0,
+            6.054468631744385,
+            4.116113662719727,
+            0.0,
+            0.0,
+            5.901839733123779,
+            5.069221496582031
+          ]
+        },
+        "final_500ms": {
+          "duration_s": 0.49999961256980896,
+          "torque_peak_nm": [
+            0.29259657859802246,
+            1.1649258136749268,
+            0.7929270267486572,
+            0.3034355044364929,
+            1.0947306156158447,
+            0.7850563526153564,
+            0.9177374839782715,
+            1.4708534479141235,
+            2.4603447914123535,
+            0.8908067941665649,
+            1.4588819742202759,
+            2.4515817165374756
+          ],
+          "torque_rms_nm": [
+            0.2921869158744812,
+            1.1642709970474243,
+            0.7924088835716248,
+            0.3031602203845978,
+            1.0939830541610718,
+            0.7844768762588501,
+            0.9174785614013672,
+            1.469848871231079,
+            2.4596478939056396,
+            0.890505313873291,
+            1.4577826261520386,
+            2.450955629348755
+          ],
+          "near_10nm_limit_fraction": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "absolute_mechanical_work_j": [
+            0.0019680745899677277,
+            0.0757099986076355,
+            0.06394319981336594,
+            0.0025472398847341537,
+            0.06849376857280731,
+            0.06155333295464516,
+            0.00677515659481287,
+            0.03757530823349953,
+            0.19910560548305511,
+            0.004802695941179991,
+            0.037864089012145996,
+            0.19993069767951965
+          ],
+          "net_contact_peak_n": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            13.743270874023438,
+            0.0,
+            0.0,
+            0.0,
+            13.310776710510254,
+            0.0,
+            0.0,
+            0.0,
+            15.996500015258789,
+            0.0,
+            0.0,
+            0.0,
+            15.966909408569336
+          ],
+          "net_contact_norm_integral_ns": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            6.869350910186768,
+            0.0,
+            0.0,
+            0.0,
+            6.652196884155273,
+            0.0,
+            0.0,
+            0.0,
+            7.99274206161499,
+            0.0,
+            0.0,
+            0.0,
+            7.976902008056641
+          ]
+        },
+        "full_episode": {
+          "duration_s": 9.999823570251465,
+          "torque_peak_nm": [
+            7.020249366760254,
+            9.5,
+            9.5,
+            7.439740180969238,
+            9.5,
+            9.5,
+            6.472049713134766,
+            9.5,
+            9.5,
+            5.786181926727295,
+            9.5,
+            9.5
+          ],
+          "torque_rms_nm": [
+            0.5784544944763184,
+            1.9929602146148682,
+            1.5422790050506592,
+            0.520165205001831,
+            1.9594782590866089,
+            1.5276103019714355,
+            0.7643850445747375,
+            2.3267548084259033,
+            2.893519163131714,
+            0.7181023359298706,
+            2.320681095123291,
+            2.8748464584350586
+          ],
+          "near_10nm_limit_fraction": [
+            0.0,
+            0.003750066040083766,
+            0.003750066040083766,
+            0.0,
+            0.005500097759068012,
+            0.003750066040083766,
+            0.0,
+            0.011250194162130356,
+            0.007000123616307974,
+            0.0,
+            0.010750185698270798,
+            0.007000123616307974
+          ],
+          "absolute_mechanical_work_j": [
+            1.3489521741867065,
+            29.612037658691406,
+            17.71510887145996,
+            0.9429656267166138,
+            29.069488525390625,
+            17.427608489990234,
+            0.9618293046951294,
+            31.477455139160156,
+            21.36323356628418,
+            0.6644583344459534,
+            31.709470748901367,
+            21.350351333618164
+          ],
+          "net_contact_peak_n": [
+            0.0,
+            0.0,
+            2165.761474609375,
+            0.0,
+            535.9390869140625,
+            0.0,
+            903.2698364257812,
+            0.0,
+            715.6380004882812,
+            0.0,
+            0.0,
+            513.2710571289062,
+            530.1820678710938,
+            0.0,
+            0.0,
+            1654.24267578125,
+            715.7108154296875
+          ],
+          "net_contact_norm_integral_ns": [
+            0.0,
+            0.0,
+            6.907435417175293,
+            0.0,
+            123.08008575439453,
+            0.0,
+            3.1575450897216797,
+            0.0,
+            121.48391723632812,
+            0.0,
+            0.0,
+            10.700657844543457,
+            157.5557098388672,
+            0.0,
+            0.0,
+            9.471048355102539,
+            157.49847412109375
+          ]
+        },
+        "final_joint_positions_rad": [
+          -0.007949602790176868,
+          1.027517557144165,
+          -1.814271330833435,
+          0.008514130488038063,
+          1.0255506038665771,
+          -1.8142004013061523,
+          0.027289127930998802,
+          0.7515495419502258,
+          -1.7654736042022705,
+          -0.026526544243097305,
+          0.7518178820610046,
+          -1.7652108669281006
+        ],
+        "final_feet_body_m": [
+          [
+            0.11945680528879166,
+            0.11893930286169052,
+            -0.18412186205387115
+          ],
+          [
+            0.11981064826250076,
+            -0.11883498728275299,
+            -0.18421819806098938
+          ],
+          [
+            -0.11672893166542053,
+            0.12552298605442047,
+            -0.18652914464473724
+          ],
+          [
+            -0.11680057644844055,
+            -0.1253814548254013,
+            -0.18663668632507324
+          ]
+        ],
+        "final_body_up": [
+          -0.010187771171331406,
+          -0.0004209723265375942,
+          0.9999514222145081
+        ],
+        "final_foot_heights_m": [
+          0.019981350749731064,
+          0.01998123899102211,
+          0.019977807998657227,
+          0.019976599141955376
+        ],
+        "final_four_ground_feet_fraction": 1.0,
+        "touchdown_velocity_world_m_s": [
+          -0.7552765607833862,
+          -0.18543553352355957,
+          -1.580311894416809
+        ],
+        "requested_pd_torque_peak_before_limits_nm": [
+          7.020249366760254,
+          174.2309112548828,
+          33.67438507080078,
+          7.439740180969238,
+          174.13751220703125,
+          33.70189666748047,
+          6.472049713134766,
+          104.54113006591797,
+          24.073688507080078,
+          5.786181926727295,
+          104.24983215332031,
+          24.466053009033203
+        ],
+        "stage_actuation": {
+          "stand": {
+            "duration_s": 3.960066795349121,
+            "torque_peak_nm": [
+              0.3133881986141205,
+              2.4579803943634033,
+              6.808523654937744,
+              0.3052893280982971,
+              2.436152219772339,
+              6.788900852203369,
+              0.42213714122772217,
+              2.3338587284088135,
+              4.632994651794434,
+              0.40632638335227966,
+              2.2855217456817627,
+              4.5937700271606445
+            ],
+            "limited_fraction": [
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "sit": {
+            "duration_s": 0.43999966979026794,
+            "torque_peak_nm": [
+              0.9346497058868408,
+              4.1001667976379395,
+              3.049787998199463,
+              0.8976765871047974,
+              3.9058632850646973,
+              3.062897205352783,
+              0.6140902042388916,
+              3.148771047592163,
+              4.495450496673584,
+              0.5689406991004944,
+              3.120757818222046,
+              4.470933437347412
+            ],
+            "limited_fraction": [
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          "jump": {
+            "duration_s": 0.6799994707107544,
+            "torque_peak_nm": [
+              1.6349647045135498,
+              9.09041976928711,
+              9.5,
+              1.6343392133712769,
+              9.148491859436035,
+              9.5,
+              2.349083662033081,
+              9.5,
+              9.5,
+              2.3307061195373535,
+              9.5,
+              9.5
+            ],
+            "limited_fraction": [
+              0.0,
+              0.1727941930294037,
+              0.09926478564739227,
+              0.0,
+              0.1727941930294037,
+              0.09926478564739227,
+              0.0,
+              0.5073530077934265,
+              0.21691183745861053,
+              0.0,
+              0.5073530077934265,
+              0.21323536336421967
+            ]
+          },
+          "air": {
+            "duration_s": 0.37999972701072693,
+            "torque_peak_nm": [
+              7.020249366760254,
+              9.5,
+              9.5,
+              5.234582424163818,
+              9.5,
+              9.5,
+              5.120099067687988,
+              9.5,
+              9.5,
+              2.3035647869110107,
+              9.5,
+              9.5
+            ],
+            "limited_fraction": [
+              0.0,
+              0.9078947305679321,
+              0.09868427366018295,
+              0.0,
+              0.9078947305679321,
+              0.09868427366018295,
+              0.0,
+              0.36184221506118774,
+              0.09868427366018295,
+              0.0,
+              0.35526326298713684,
+              0.09868427366018295
+            ]
+          },
+          "land": {
+            "duration_s": 4.5400800704956055,
+            "torque_peak_nm": [
+              6.762261867523193,
+              8.0,
+              5.90000057220459,
+              7.439740180969238,
+              8.0,
+              5.714544773101807,
+              6.472049713134766,
+              8.0,
+              6.090694904327393,
+              5.786181926727295,
+              8.0,
+              7.040904521942139
+            ],
+            "limited_fraction": [
+              0.0,
+              0.009911719709634781,
+              0.0005506510497070849,
+              0.0,
+              0.01266497652977705,
+              0.0,
+              0.0,
+              0.014316929504275322,
+              0.0,
+              0.0,
+              0.014316929504275322,
+              0.0
+            ]
+          }
+        }
+      },
+      "flip_success": true,
+      "quality_failures": []
+    }
+  ],
+  "trace": [],
+  "task_config": {
+    "backup_files": [
+      "utils/joint_deployment.py",
+      "utils/torch_compat.py",
+      "tasks/ri_4438_backflip.yaml",
+      "tasks/go1_backflip.py",
+      "tasks/quadruped.py",
+      "tasks/__init__.py",
+      "assets/ri_4438/urdf/ri_4438.urdf",
+      "tasks/ri_4438_backflip_sit.yaml",
+      "tasks/backflip_reference.py",
+      "tasks/ri_4438_backflip_guided.yaml",
+      "tasks/ri_4438_backflip_guided_v2.yaml",
+      "tasks/load_monitor.py",
+      "tasks/ri_4438_backflip_load_optimized.yaml",
+      "tasks/ri_4438_backflip_torque_margin.yaml"
+    ],
+    "env": {
+      "collect_substep_contacts": true,
+      "command_delay_range": [
+        2.0,
+        5.0
+      ],
+      "command_time_observation": true,
+      "contact_force_threshold": 5.0,
+      "control": {
+        "action_scale": 0.15381525329142837,
+        "action_smooth_weight": 0.9444074630737305,
+        "damping": 0.3164966106414795,
+        "landing": {
+          "action_smooth_weight": 0.5,
+          "damping": 1.0,
+          "settled": {
+            "damping": 2.06943,
+            "joint_offsets": [
+              0.0,
+              0.1,
+              0.0,
+              0.0,
+              0.1,
+              0.0,
+              0.0,
+              -0.1,
+              0.1,
+              0.0,
+              -0.1,
+              0.1
+            ],
+            "ramp_s": 0.4,
+            "start_s": 0.6,
+            "stiffness": 32.506529,
+            "torque_limit": 9.5
+          },
+          "stiffness": 16.0,
+          "torque_limit": 9.5
+        },
+        "stiffness": 39.22925567626953,
+        "tn_curve": {
+          "a": -0.128416,
+          "b": -0.699618,
+          "c": 19.833274,
+          "max_torque": 10.0,
+          "max_velocity": 20.0
+        },
+        "command_torque_limit": 9.5
+      },
+      "cost_names": [
+        "foot_contact",
+        "body_contact",
+        "joint_pos",
+        "joint_vel",
+        "joint_torque"
+      ],
+      "default_joint_positions": {
+        "FL_calf_joint": -1.8,
+        "FL_hip_joint": 0.0,
+        "FL_thigh_joint": 0.9,
+        "FR_calf_joint": -1.8,
+        "FR_hip_joint": 0.0,
+        "FR_thigh_joint": 0.9,
+        "RL_calf_joint": -1.8,
+        "RL_hip_joint": 0.0,
+        "RL_thigh_joint": 0.9,
+        "RR_calf_joint": -1.8,
+        "RR_hip_joint": 0.0,
+        "RR_thigh_joint": 0.9
+      },
+      "enable_camera_sensors": false,
+      "env_spacing": 2.0,
+      "height_targets": {
+        "crawl": 0.08,
+        "crawl_transition": 0.11,
+        "jump": 0.6,
+        "min_walk": 0.17,
+        "roll": 0.14,
+        "sit": 0.12,
+        "sit_transition": 0.15,
+        "stand": 0.205,
+        "start": 0.18
+      },
+      "history_len": 3,
+      "init_base_pose": {
+        "ang_vel": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "lin_vel": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "pos": [
+          0.0,
+          0.0,
+          0.25
+        ],
+        "quat": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      },
+      "learn": {
+        "calf_joint_limit": {
+          "lower": -2.53,
+          "upper": -0.84
+        },
+        "episode_length_s": 10.0,
+        "hip_joint_limit": {
+          "lower": -1.5,
+          "upper": 1.5
+        },
+        "joint_torque_upper": [
+          10.0,
+          10.0,
+          10.0,
+          10.0,
+          10.0,
+          10.0,
+          10.0,
+          10.0,
+          10.0,
+          10.0,
+          10.0,
+          10.0
+        ],
+        "joint_vel_upper": [
+          20.0,
+          20.0,
+          20.0,
+          20.0,
+          20.0,
+          20.0,
+          20.0,
+          20.0,
+          20.0,
+          20.0,
+          20.0,
+          20.0
+        ],
+        "thigh_joint_limit": {
+          "lower": -1.57,
+          "upper": 3.49
+        }
+      },
+      "num_envs": 1,
+      "randomize": {
+        "is_randomized": false,
+        "n_lag_action_steps": 6,
+        "n_lag_imu_steps": 0,
+        "noise_range_body_orn": 0.25,
+        "noise_range_dof_pos": 0.01,
+        "noise_range_dof_vel": 1.5,
+        "rand_period_gravity_s": 5.0,
+        "rand_period_motor_strength_s": 5.0,
+        "rand_range_body_mass": [
+          -0.3,
+          0.5
+        ],
+        "rand_range_com_pos_x": [
+          -0.01,
+          0.01
+        ],
+        "rand_range_com_pos_y": [
+          -0.01,
+          0.01
+        ],
+        "rand_range_com_pos_z": [
+          -0.01,
+          0.01
+        ],
+        "rand_range_friction": [
+          0.1,
+          2.0
+        ],
+        "rand_range_gravity": [
+          -1.0,
+          1.0
+        ],
+        "rand_range_init_dof_pos": [
+          0.9,
+          1.1
+        ],
+        "rand_range_init_root_vel": [
+          -0.5,
+          0.5
+        ],
+        "rand_range_motor_offset": [
+          -0.02,
+          0.02
+        ],
+        "rand_range_motor_strength": [
+          0.9,
+          1.1
+        ],
+        "rand_range_restitution": [
+          0.0,
+          0.4
+        ]
+      },
+      "reference_motion": [
+        0.06964698433876038,
+        0.2795943319797516,
+        0.26311030983924866,
+        0.12328872084617615,
+        -0.3002648651599884,
+        -1.2352828979492188,
+        -1.2165374755859375,
+        -0.08066105842590332,
+        -1.36393404006958,
+        2.3229827880859375,
+        -2.292140483856201,
+        -0.8399999737739563,
+        39.22925567626953,
+        0.3164966106414795,
+        0.9444074630737305,
+        3.326544761657715,
+        3.3887314796447754,
+        -2.3543202877044678,
+        -1.1579883098602295,
+        0.03083648905158043,
+        0.9800000190734863,
+        0.5669577717781067,
+        0.6952389478683472,
+        -2.118865489959717,
+        -1.6153151988983154,
+        0.2984670102596283,
+        278.2160339355469,
+        316.2127380371094,
+        1.2924085855484009,
+        -2.39349365234375,
+        1.320576548576355,
+        -2.056675434112549
+      ],
+      "reference_residual_clip": 1.0,
+      "reference_residual_scale": 0.08,
+      "reward_names": [
+        "com_pos",
+        "body_balance",
+        "vel",
+        "energy",
+        "style"
+      ],
+      "sit_joint_positions": {
+        "FL_calf_joint": -2.4,
+        "FL_hip_joint": 0.0,
+        "FL_thigh_joint": 1.2,
+        "FR_calf_joint": -2.4,
+        "FR_hip_joint": 0.0,
+        "FR_thigh_joint": 1.2,
+        "RL_calf_joint": -2.4,
+        "RL_hip_joint": 0.0,
+        "RL_thigh_joint": 1.2,
+        "RR_calf_joint": -2.4,
+        "RR_hip_joint": 0.0,
+        "RR_thigh_joint": 1.2
+      },
+      "stage_names": [
+        "stand",
+        "sit",
+        "jump",
+        "air",
+        "land"
+      ],
+      "training_mode": false,
+      "urdf_asset": {
+        "armature": 0.008234,
+        "base_name": "base_link",
+        "collision_filter": -1,
+        "cross_leg_collisions": true,
+        "dof_names": [
+          "FL_hip_joint",
+          "FL_thigh_joint",
+          "FL_calf_joint",
+          "FR_hip_joint",
+          "FR_thigh_joint",
+          "FR_calf_joint",
+          "RL_hip_joint",
+          "RL_thigh_joint",
+          "RL_calf_joint",
+          "RR_hip_joint",
+          "RR_thigh_joint",
+          "RR_calf_joint"
+        ],
+        "file": "ri_4438/urdf/ri_4438.urdf",
+        "fix_base_link": false,
+        "flip_visual_attachments": false,
+        "leg_order": [
+          "FL",
+          "FR",
+          "RL",
+          "RR"
+        ],
+        "nonadjacent_base_collisions": true,
+        "self_collisions": 1,
+        "use_physx_armature": true
+      },
+      "reference_integer_clock": true,
+      "monitor_ground_clearance": false,
+      "monitor_loads": true,
+      "numObservations": 129,
+      "numStates": 21,
+      "controlFrequencyInv": 8,
+      "enableCameraSensors": false,
+      "numEnvs": 1,
+      "numActions": 12
+    },
+    "n_total_steps": 4000000,
+    "name": "Ri4438Backflip",
+    "sim": {
+      "con_dt": 0.02,
+      "gravity": [
+        0.0,
+        0.0,
+        -9.81
+      ],
+      "physics_engine": "physx",
+      "physx": {
+        "bounce_threshold_velocity": 0.5,
+        "contact_collection": 2,
+        "contact_offset": 0.01,
+        "default_buffer_size_multiplier": 5.0,
+        "max_depenetration_velocity": 1.0,
+        "max_gpu_contact_pairs": 8388608,
+        "num_position_iterations": 4,
+        "num_threads": 4,
+        "num_velocity_iterations": 0,
+        "rest_offset": 0.0,
+        "solver_type": 1,
+        "use_gpu": false
+      },
+      "sim_dt": 0.0025,
+      "substeps": 1,
+      "up_axis": "z",
+      "use_gpu_pipeline": false,
+      "dt": 0.0025
+    },
+    "physics_engine": "physx"
+  },
+  "base_evaluation_version": "all_body_and_rotation_substeps_v3",
+  "quality_criterion": "Original flip criterion plus, over the final 0.5 s: all four 20 mm foot spheres within 25 mm of the z=0 floor and each with upward net force >1 N for >=98% of samples; every applied motor torque peak <5 Nm; mean upright error <=10 degrees; no non-foot rigid-body net contact force >1 N in that window. This is a nominal simulation engineering check, not a hardware shock rating. Additionally: every physics substep of the entire episode has absolute applied actuator torque <=9.5 Nm and strictly <10 Nm.",
+  "flip_success_rate": 1.0,
+  "full_episode_applied_torque_limit_nm": 9.5
+}

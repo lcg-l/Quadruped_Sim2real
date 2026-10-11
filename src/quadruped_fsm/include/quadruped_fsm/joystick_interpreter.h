@@ -11,15 +11,14 @@ class JoystickInterpreter
 public:
     explicit JoystickInterpreter(const JoystickConfig& config = JoystickConfig{}) noexcept;
 
-    // Returns at most one event per input frame.  Start/RB follow the
-    // reference project's level semantics; LB is latched until released or
-    // until either arming trigger is released.
+    // 每个输入帧最多返回一个事件。Start/RB 遵循参考项目的电平语义；LB 保持锁存，直到自身或任一使能扳机松开。
     ControlEvent update(const JoystickSnapshot& snapshot) noexcept;
 
-    // Convert normalized axes to the configured command units.  Command
-    // gating by RL_ACTIVE is intentionally left to the deployment coordinator.
+    // 将归一化轴转换为配置的指令单位。是否允许 RL_ACTIVE 指令由部署协调器控制。
     VelocityCommand velocityCommand(const JoystickSnapshot& snapshot) const noexcept;
 
+    // 重连后初始化输入历史。按住的模式按钮必须松开再按；摇杆和扳机无需回中。重连首帧也可立即停止。
+    void synchronize(const JoystickSnapshot& snapshot) noexcept;
     void reset() noexcept;
 
     const JoystickConfig& config() const noexcept { return config_; }
@@ -31,8 +30,11 @@ private:
     JoystickConfig config_{};
     JoystickSnapshot previous_{};
     bool lb_latch_{false};
+    bool suppress_start_{false};
+    bool suppress_rb_{false};
+    bool suppress_lb_{false};
 };
 
-}  // namespace quadruped_fsm
+}  // 命名空间结束：quadruped_fsm
 
-#endif  // QUADRUPED_FSM_JOYSTICK_INTERPRETER_H
+#endif  // 头文件保护结束：QUADRUPED_FSM_JOYSTICK_INTERPRETER_H。

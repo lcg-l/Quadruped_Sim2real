@@ -1,6 +1,0 @@
-livelybot_bringup
-/home/hightorque/Sim2real_master/devel/.private/livelybot_bringup/share/livelybot_bringup/cmake/livelybot_bringupConfig-version.cmake /home/hightorque/Sim2real_master/devel/share/livelybot_bringup/cmake/livelybot_bringupConfig-version.cmake
-/home/hightorque/Sim2real_master/devel/.private/livelybot_bringup/share/livelybot_bringup/cmake/livelybot_bringupConfig.cmake /home/hightorque/Sim2real_master/devel/share/livelybot_bringup/cmake/livelybot_bringupConfig.cmake
-/home/hightorque/Sim2real_master/devel/.private/livelybot_bringup/lib/livelybot_bringup/motor_feedback /home/hightorque/Sim2real_master/devel/lib/livelybot_bringup/motor_feedback
-/home/hightorque/Sim2real_master/devel/.private/livelybot_bringup/lib/livelybot_bringup/motor_set_zero /home/hightorque/Sim2real_master/devel/lib/livelybot_bringup/motor_set_zero
-/home/hightorque/Sim2real_master/devel/.private/livelybot_bringup/lib/pkgconfig/livelybot_bringup.pc /home/hightorque/Sim2real_master/devel/lib/pkgconfig/livelybot_bringup.pc

@@ -1,23 +1,11 @@
 #!/usr/bin/env python3
-"""Read Sim2Real observation logs written by quadruped_deploy_node.
-
-The on-disk format is a small self-describing container:
-
-    offset 0   magic         8 bytes, b"S2ROBS01"
-    offset 8   header_len    uint32, little endian
-    offset 12  header        JSON, provenance and record layout
-    ...        records       fixed 1320 byte records
-    end-n-4    footer        JSON, written on a clean shutdown
-    end-4      footer_len    uint32, little endian
-
-A run killed with SIGKILL leaves no footer; the records before the last
-partial record are still recovered.
-
-Usage:
+"""读取 quadruped_deploy_node 写出的 Sim2Real 观测日志。
+文件是自描述二进制容器：偏移 0 为 8 字节魔数 S2ROBS01；偏移 8 为小端 uint32 头长度；偏移 12 为包含来源与记录布局的 JSON 头；之后为每条固定 1320 字节的记录。正常关闭时写入 JSON 尾部，最后 4 字节为小端 uint32 尾部长度。
+SIGKILL 结束的运行没有尾部，但最后一个不完整记录之前的完整记录仍可恢复。
+用法：
     python3 tools/read_obs_log.py ~/sim2real_logs/obs/himloco-2026-09-24-17-44-45.obslog
     python3 tools/read_obs_log.py <log> --npz /tmp/run.npz
-    python3 tools/read_obs_log.py --list ~/sim2real_logs/obs
-"""
+    python3 tools/read_obs_log.py --list ~/sim2real_logs/obs"""
 from __future__ import annotations
 
 import argparse
@@ -33,7 +21,7 @@ MAGIC = b"S2ROBS01"
 HEADER_PREFIX_BYTES = 12
 MAX_HEADER_BYTES = 1024 * 1024
 
-# Field order must match ObsRecord in include/quadruped_deploy/obs_recorder.h.
+# 字段顺序必须与 include/quadruped_deploy/obs_recorder.h 中的 ObsRecord 一致。
 RECORD_FIELDS = [
     ("index", "<u8"),
     ("generation", "<u8"),
@@ -49,9 +37,7 @@ RECORD_FIELDS = [
 ]
 RECORD_BYTES = 1320
 
-# Mirrors quadruped_fsm::ControlState in
-# src/quadruped_fsm/include/quadruped_fsm/fsm_types.h.  Only RL_ACTIVE produces
-# observation records.
+# 对应 src/quadruped_fsm/include/quadruped_fsm/fsm_types.h 中的 ControlState。只有 RL_ACTIVE 产生观测记录。
 FSM_STATES = {
     0: "PRONE_DISABLED",
     1: "PRONE_ENABLED",
@@ -64,7 +50,7 @@ FSM_STATES = {
 
 
 def build_record_dtype():
-    """Structured dtype for one record; itemsize must equal RECORD_BYTES."""
+    """单条记录的结构化数据类型，itemsize 必须等于 RECORD_BYTES。"""
     fields = []
     for field in RECORD_FIELDS:
         if len(field) == 3:
@@ -83,7 +69,7 @@ def build_record_dtype():
 
 
 def read_container(path):
-    """Returns (header dict, footer dict or None, raw record bytes, warnings)."""
+    """返回文件头字典、文件尾字典或 None、原始记录字节及警告列表。"""
     warnings = []
     with open(path, "rb") as handle:
         blob = handle.read()
@@ -134,7 +120,7 @@ def read_container(path):
 
 
 def load(path):
-    """Returns (header, footer, numpy structured array, warnings)."""
+    """返回文件头、文件尾、NumPy 结构化数组及警告列表。"""
     header, footer, record_bytes, warnings = read_container(path)
     records = np.frombuffer(record_bytes, dtype=build_record_dtype())
     header.setdefault("record_bytes", RECORD_BYTES)
@@ -144,10 +130,7 @@ def load(path):
             % (header.get("record_bytes"), RECORD_BYTES)
         )
 
-    # The writer hands out strictly increasing indices, so anything that does
-    # not increase is a ring slot that was drained and cleared, not real data.
-    # A hard kill can leave such records at the tail; drop them rather than
-    # letting them pollute the dataset.
+    # 写线程分配严格递增的索引，因此不递增的记录来自已取出并清空的环形槽位，不是真实数据。强制结束进程可能在尾部留下此类记录，应将其丢弃，避免污染数据集。
     if len(records) > 1:
         indices = records["index"]
         keep = np.ones(len(indices), dtype=bool)

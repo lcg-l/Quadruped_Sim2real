@@ -1,11 +1,6 @@
 #!/usr/bin/env python3
-"""Strict model contract and reproducibility helpers for the HIM policy.
-
-The training observation manager stores frames oldest first. The trained
-``HIMActorModel`` reverses that axis before inference, and its ONNX wrapper
-therefore consumes complete 47-value frames current first. This export
-boundary is part of the model ABI.
-"""
+"""HIM 策略的严格模型接口检查及可复现工具。
+训练观测管理器按最旧帧优先存储，训练后的 HIMActorModel 在推理前反转该轴，因此 ONNX 包装层接收当前帧优先、每帧完整 47 个值的输入。此导出边界属于模型 ABI。"""
 
 from __future__ import annotations
 
@@ -82,7 +77,7 @@ ACTION_SCALE = (0.25, 0.5, 0.5) * 4
 
 
 class ContractError(RuntimeError):
-    """Raised when an artifact cannot satisfy the deployment contract."""
+    """模型文件无法满足部署约定时抛出的异常。"""
 
 
 @dataclass(frozen=True)
@@ -194,7 +189,7 @@ def validate_onnx(
     run_checker: bool = True,
     allow_dynamic_batch: bool = True,
 ) -> ModelContract:
-    """Validate names, dtypes, and specialized deployment shapes."""
+    """验证名称、数据类型和部署专用形状。"""
 
     model_path = Path(model_path).expanduser().resolve()
     if not model_path.is_file():
@@ -284,7 +279,7 @@ def read_embedded_onnx_metadata(model_path: Path) -> Dict[str, str]:
 
 
 def validate_embedded_onnx_metadata(model_path: Path) -> Dict[str, str]:
-    """Validate semantics exported by the training environment itself."""
+    """验证训练环境自身导出的语义。"""
 
     values = read_embedded_onnx_metadata(model_path)
     required = {
@@ -314,7 +309,7 @@ def validate_embedded_onnx_metadata(model_path: Path) -> Dict[str, str]:
 
 
 def validate_policy_config(config_path: Path) -> Mapping[str, Any]:
-    """Keep the human-reviewed policy profile and generated metadata aligned."""
+    """保持人工审阅的策略配置与生成的元数据一致。"""
 
     config_path = Path(config_path).expanduser().resolve()
     if not config_path.is_file():
@@ -350,7 +345,7 @@ def validate_policy_config(config_path: Path) -> Mapping[str, Any]:
 
 
 def _constant_tensor(model: Any, name: str) -> Optional[Any]:
-    """Return the TensorProto behind a constant tensor name, if it is one."""
+    """名称对应常量张量时，返回其 TensorProto。"""
 
     for initializer in model.graph.initializer:
         if initializer.name == name:
@@ -364,26 +359,10 @@ def _constant_tensor(model: Any, name: str) -> Optional[Any]:
 
 
 def prepare_rknn_compatible_onnx(source_path: Path, output_path: Path) -> Dict[str, Any]:
-    """Create the reviewed compatibility graph for the Toolkit2 1.6.0 baseline.
-
-    The source export contains an opset-18 ``ReduceL2`` whose axes are a
-    second graph input. The compatibility graph replaces that one operator
-    with ``Mul(x, x) -> ReduceSum(axis=-1) -> Sqrt`` while preserving the
-    original opset, output tensor name, and all downstream nodes.
-
-    The export also clamps the raw observation with ``Max(x, lower)`` followed
-    by ``Min(clamped, upper)``, where the bounds are per-observation-term
-    constants (``+/-10`` for the previous-action block, ``+/-100`` elsewhere).
-    The bundled RK3588 runtime (librknnrt 1.6.0) has no CPU lowering for ``Min``
-    and refuses to load such a model, so each ``Min(y, hi)`` becomes the
-    equivalent ``y - Max(y - hi, 0)``. That keeps the graph on operators the
-    1.6.0 runtime already lowers and avoids a runtime upgrade on the robot. The
-    rewrite is bit-exact while the clamp is inactive, because ``y <= hi`` makes
-    the inner ``Max`` exactly zero and ``y - 0`` is exact; it only rounds inside
-    the saturated region, whose value the clamp discards anyway. The zero
-    operand of that ``Max`` is emitted at activation rank (``[1, N]``) because
-    the 1.6.0 runtime mis-executes a rank-0 constant and saturates the output.
-    """
+    """为 Toolkit2 1.6.0 基线创建已审阅的兼容计算图。
+    源导出包含 opset-18 ReduceL2，轴由第二个输入指定。兼容图将其替换为 Mul(x, x) → ReduceSum(axis=-1) → Sqrt，同时保持原 opset、输出张量名称和所有下游节点不变。
+    导出还先用 Max(x, lower)、再用 Min(clamped, upper) 限制原始观测；边界为各观测项常量，上一动作块为 ±10，其他项为 ±100。原板端 librknnrt 1.6.0 不支持将 Min 转为 CPU 执行并拒绝加载，所以将 Min(y, hi) 等价改写为 y - Max(y - hi, 0)。这样只使用旧运行库已支持的算子；升级到 2.3.2 后，部署模型仍保留该已验证图。
+    未触发裁剪时，y <= hi 使内部 Max 精确为零，且 y - 0 精确，因此改写逐位等价；只在饱和区域产生舍入，而裁剪本就舍弃该区域的原值。Max 的零操作数按激活秩 [1, N] 生成，因为旧 1.6.0 会错误执行零秩常量并使输出饱和。"""
 
     source_path = Path(source_path).expanduser().resolve()
     output_path = Path(output_path).expanduser().resolve()
@@ -520,9 +499,7 @@ def prepare_rknn_compatible_onnx(source_path: Path, output_path: Path) -> Dict[s
             if zero_name in existing_tensors:
                 raise ContractError(f"clamp helper name {zero_name!r} already exists")
             existing_tensors.add(zero_name)
-            # The zero must carry the activation rank: the bundled 1.6.0
-            # runtime mis-executes a rank-0 constant and saturates the policy
-            # output, while a rank-2 zero broadcasts exactly as intended.
+            # 零常量必须与激活具有相同秩：原 1.6.0 会错误执行零秩常量，使策略输出饱和；二阶零张量则能按预期广播。
             bound_elements = 1
             for dimension in upper_constant.dims:
                 bound_elements *= int(dimension)
@@ -582,15 +559,14 @@ def prepare_rknn_compatible_onnx(source_path: Path, output_path: Path) -> Dict[s
 
 
 def golden_inputs() -> Dict[str, Any]:
-    """Return deterministic vectors shared by ONNX and RKNN parity checks."""
+    """返回 ONNX 与 RKNN 一致性检查共用的确定性向量。"""
 
     try:
         import numpy as np  # type: ignore
     except ImportError as exc:
         raise ContractError("golden inference requires NumPy") from exc
     indices = np.arange(EXPECTED_INPUT_SHAPE[1], dtype=np.float32)
-    # Small, distinct frame sentinels keep the vector inside a realistic policy
-    # range while making the current->oldest order unambiguous.
+    # 各帧使用较小且不同的标记值，使输入保持在合理策略范围内，同时明确区分当前帧到最旧帧的顺序。
     chronological = [
         np.full(47, value * 0.02, dtype=np.float32) for value in range(6)
     ]
@@ -598,7 +574,7 @@ def golden_inputs() -> Dict[str, Any]:
         "zeros": np.zeros(EXPECTED_INPUT_SHAPE, dtype=np.float32),
         "ramp": np.linspace(-1.0, 1.0, 282, dtype=np.float32).reshape(1, -1),
         "modular": (((indices * 37.0) % 101.0) - 50.0).reshape(1, -1) / 100.0,
-        # Frames 0..5 represent oldest..current. The exported ABI is current first.
+        # 帧 0～5 表示最旧到当前；导出 ABI 要求当前帧优先。
         "history_sentinel": np.concatenate(tuple(reversed(chronological))).reshape(1, -1),
     }
 
@@ -627,7 +603,7 @@ def validate_golden_outputs(
     inputs: Mapping[str, Any],
     outputs: Mapping[str, Any],
 ) -> Mapping[str, Any]:
-    """Verify deterministic inputs and CPU outputs against the pinned fixture."""
+    """对照固定基准数据验证确定性输入和 CPU 输出。"""
 
     import numpy as np  # type: ignore
 
@@ -727,7 +703,7 @@ def build_metadata(
         "source_onnx_sha256": sha256_file(onnx_path),
         "rknn_model": Path(rknn_path).name,
         "rknn_sha256": rknn_sha,
-        # Kept for the existing runtime hash validator.
+        # 保留供现有运行时哈希验证器使用。
         "model_sha256": rknn_sha,
         "input_name": contract.input.name,
         "input_dtype": contract.input.dtype,
@@ -796,7 +772,7 @@ def _yaml_sequence(values: Iterable[Any]) -> str:
 def render_metadata(metadata: Mapping[str, Any]) -> str:
     block_lists = {"observation_terms", "observation_layout", "joint_order"}
     lines = [
-        "# Generated by tools/model_convert/onnx2rknn.py; do not edit by hand."
+        "# 由 tools/model_convert/onnx2rknn.py 生成，请勿手动编辑。"
     ]
     for key, value in metadata.items():
         if isinstance(value, (list, tuple)):

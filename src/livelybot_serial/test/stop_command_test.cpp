@@ -31,9 +31,7 @@ TEST(StopCommand, WireLengthExcludesStalePayload)
 
     livelybot_serial::protocol::prepare_stop_command(message);
 
-    // send_2 serializes sizeof(header) + len bytes.  Keeping len at one is
-    // the invariant that prevents bytes left by a previous command from being
-    // sent as part of the stop frame.
+    // send_2 序列化 sizeof(header) + len 字节。保持 len 为 1，确保上一条命令遗留的数据不会作为停止帧的一部分发送。
     EXPECT_EQ(sizeof(cdc_tr_message_head_s) + 1U,
               sizeof(cdc_tr_message_head_s) + message.head.s.len);
     EXPECT_EQ(0xA5U, message.data.data[1]);
@@ -60,4 +58,4 @@ TEST(StopCommand, RebuildsAllSafetyHeaderFieldsFromAStaleFrame)
               message.data.data[0]);
 }
 
-}  // namespace
+}  // 命名空间结束。

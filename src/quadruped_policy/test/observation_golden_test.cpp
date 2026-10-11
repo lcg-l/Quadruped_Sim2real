@@ -30,15 +30,13 @@ ObservationInput goldenInput()
         0.01F, -0.02F, 0.03F, -0.04F, 0.05F, -0.06F,
         0.07F, -0.08F, 0.09F, -0.10F, 0.11F, -0.12F,
     };
-    input.policy_time = 0.15;  // exactly one quarter of the 0.6 s period
+    input.policy_time = 0.15;  // 恰好为 0.6 秒周期的四分之一。
     return input;
 }
 
 ObservationFrame expectedGoldenFrame()
 {
-    // Keep this literal independent from ObservationBuilder's implementation;
-    // it is the wire-level actor contract used to catch reordering or hidden
-    // deployment-side scaling.
+    // 此字面量独立于 ObservationBuilder 实现，用于验证策略接口约定，捕获重排序或隐含的部署侧缩放。
     return ObservationFrame{
         1.25F, -2.5F, 3.75F,
         0.125F, -0.25F, -0.9682458F,
@@ -64,8 +62,7 @@ TEST(ObservationGoldenTest, MatchesEverySingleFrameWireElement)
     for (std::size_t index = 0U; index < actual.size(); ++index) {
         if ((index >= 9U && index < 11U) ||
             (index >= 11U && index < 23U)) {
-            // Joint-relative values include a floating-point subtraction;
-            // phase values likewise come from transcendental functions.
+            // 关节相对值涉及浮点减法；相位值来自超越函数。
             EXPECT_NEAR(actual[index], expected[index], 1.0e-6F)
                 << "computed observation index " << index;
         } else {
@@ -113,5 +110,5 @@ TEST(ObservationGoldenTest, FlattensSixFramesCurrentFirstElementByElement)
     }
 }
 
-}  // namespace
-}  // namespace quadruped_policy
+}  // 命名空间结束。
+}  // 命名空间结束：quadruped_policy

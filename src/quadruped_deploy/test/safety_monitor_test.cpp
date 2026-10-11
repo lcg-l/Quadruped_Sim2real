@@ -75,4 +75,4 @@ TEST(SafetyMonitorTest, AcceptsConfiguredGravityNormBoundaries)
         10.0, 9.0, angular_velocity, std::array<double, 3>{{0.0, 0.0, -1.51}}));
 }
 
-}  // namespace
+}  // 命名空间结束。

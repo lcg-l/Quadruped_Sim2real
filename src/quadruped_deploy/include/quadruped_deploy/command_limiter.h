@@ -24,10 +24,7 @@ struct PolicyCommandLimits
     CommandJointArray joint_upper{};
 };
 
-// Rate limits a policy command in the policy action domain and again in the
-// physical joint domain.  limited_action is reconstructed from the target
-// that will actually be sent, so the next observation retains the training
-// contract for last_action.
+// 分别在策略动作域和物理关节域限制指令变化率。limited_action 根据实际发送目标反算，使下一次观测的 last_action 保持训练时的语义。
 bool limitPolicyCommand(const CommandAction& raw_action,
                         const CommandAction& previous_action,
                         const CommandJointArray& previous_target,
@@ -49,6 +46,6 @@ bool gainsWithinLimits(const CommandJointArray& kp,
                        double max_kd,
                        std::string* error = nullptr) noexcept;
 
-}  // namespace quadruped_deploy
+}  // 命名空间结束：quadruped_deploy
 
-#endif  // QUADRUPED_DEPLOY_COMMAND_LIMITER_H_
+#endif  // 头文件保护结束：QUADRUPED_DEPLOY_COMMAND_LIMITER_H_。

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Validate and convert policy/himloco/policy.onnx for RK3588.
+# 验证 policy/himloco/policy.onnx，并转换为 RK3588 使用的模型。
 set -Eeuo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

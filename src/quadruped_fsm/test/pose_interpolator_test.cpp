@@ -62,4 +62,4 @@ TEST(PoseInterpolatorTest, RejectsInvalidTrajectoryWithoutOverwritingPrevious)
     EXPECT_FALSE(interpolator.start(from, to, -1.0));
 }
 
-}  // namespace quadruped_fsm
+}  // 命名空间结束：quadruped_fsm

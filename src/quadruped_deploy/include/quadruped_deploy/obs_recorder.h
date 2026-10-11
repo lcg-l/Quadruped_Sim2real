@@ -14,29 +14,25 @@
 namespace quadruped_deploy
 {
 
-// Fixed-size actor input contract mirrored from quadruped_policy.  Kept as
-// plain constants so this unit stays free of policy/RKNN dependencies and can
-// be unit tested without a model.
+// 与 quadruped_policy 对应的固定大小策略输入约定。使用普通常量，以免依赖策略库或 RKNN，并可在没有模型时进行单元测试。
 inline constexpr std::size_t kObsInputSize = 282U;
 inline constexpr std::size_t kObsActionSize = 12U;
 inline constexpr std::size_t kObsJointCount = 12U;
 
-// One policy step, written verbatim to disk.  Field order is chosen so every
-// member is naturally aligned and the layout is byte-identical on the target
-// and on an x86 analysis host (both little-endian).
+// 单个策略步，按内存布局原样写入磁盘。字段顺序保证自然对齐，并使目标设备和 x86 分析主机上的字节布局一致（均为小端）。
 struct ObsRecord
 {
-    std::uint64_t record_index{0U};   // assigned by the recorder, not the caller
-    std::uint64_t generation{0U};     // FSM policy generation at this step
-    std::uint32_t fsm_state{0U};      // quadruped_fsm::ControlState value
-    std::uint32_t reserved{0U};       // explicit padding, written as zero
-    double policy_time{0.0};          // elapsed policy clock used for gait phase
-    double monotonic_time{0.0};       // host steady clock at observation use
-    double inference_ms{0.0};         // RKNN inference duration
-    std::array<float, kObsInputSize> policy_input{};    // exactly what the net saw
-    std::array<float, kObsActionSize> raw_action{};     // network output
-    std::array<float, kObsActionSize> limited_action{}; // after the safety limiter
-    std::array<float, kObsJointCount> joint_target{};   // commanded joint target
+    std::uint64_t record_index{0U};   // 由记录器赋值，不由调用者赋值。
+    std::uint64_t generation{0U};     // 本步对应的 FSM 策略代数。
+    std::uint32_t fsm_state{0U};      // quadruped_fsm::ControlState 的取值。
+    std::uint32_t reserved{0U};       // 显式填充字段，写入零。
+    double policy_time{0.0};          // 用于步态相位的已运行策略时间。
+    double monotonic_time{0.0};       // 使用观测时的主机稳态时钟。
+    double inference_ms{0.0};         // RKNN 推理耗时。
+    std::array<float, kObsInputSize> policy_input{};    // 网络实际看到的完整输入。
+    std::array<float, kObsActionSize> raw_action{};     // 网络输出。
+    std::array<float, kObsActionSize> limited_action{}; // 安全限幅后的动作。
+    std::array<float, kObsJointCount> joint_target{};   // 下发的关节目标。
 };
 
 inline constexpr std::size_t kObsRecordBytes =
@@ -46,45 +42,25 @@ inline constexpr std::size_t kObsRecordBytes =
 static_assert(sizeof(ObsRecord) == kObsRecordBytes,
               "ObsRecord must serialize without hidden padding");
 
-// Appends every policy step to a self-describing binary log.
-//
-// On-disk layout (all integers little-endian):
-//
-//     offset 0        magic        8 bytes, "S2ROBS01"
-//     offset 8        header_len   uint32
-//     offset 12       header       JSON, provenance + record layout
-//     ...             records      kObsRecordBytes each, in write order
-//     end-4-n         footer       JSON, written on a clean shutdown only
-//     end-4           footer_len   uint32
-//
-// The header carries its length first because it is read forwards; the footer
-// carries its length last because it is located by seeking from the end.  A
-// run killed before shutdown leaves no footer and the reader recovers every
-// complete record.  tools/read_obs_log.py is the reference reader and asserts
-// the same record layout.
-//
-// Recording must never disturb the real-time control loop, so record() only
-// copies into a preallocated ring buffer: it performs no allocation, no
-// formatting and no file system call.  A dedicated writer thread drains the
-// ring and issues write() calls.  If the writer cannot keep up the oldest
-// pending records are counted as dropped rather than blocking the caller, and
-// a write failure disables the recorder instead of propagating to the loop.
+// 将每个策略步追加到自描述二进制日志。
+// 磁盘布局（所有整数为小端）：偏移 0 为 8 字节魔数 S2ROBS01；偏移 8 为 uint32 头长度 header_len；偏移 12 为包含来源和记录布局的 JSON 头；之后按写入顺序保存每条 kObsRecordBytes 字节的记录。文件末尾先写 JSON 尾部，再写占最后 4 字节的 uint32 尾部长度。
+// 头部从前向后读取，因此长度在前；尾部从文件末尾定位，因此长度在后。进程被强制结束时可能没有尾部，读取器仍可恢复所有完整记录。参考读取器 tools/read_obs_log.py 会验证相同布局。
+// 记录不能干扰实时控制循环，因此 record() 只向预分配环形缓冲区复制数据，不分配内存、不格式化、不访问文件系统。专用写线程负责取出并调用 write()。写入跟不上时，最旧待写记录计为丢弃，不阻塞调用者；写入失败则禁用记录器，不把错误传播到控制循环。
 class ObsRecorder
 {
 public:
     struct Config
     {
         bool enabled{true};
-        std::string save_path;                 // e.g. $HOME/sim2real_logs
-        double max_storage_gb{0.5};            // budget for the obs log directory;
-                                               // 0 means no pruning at all
-        double flush_interval_seconds{0.1};    // writer wake-up when idle
-        std::size_t batch_size{64U};           // records per wake-up when busy
-        std::size_t queue_capacity{4096U};     // ring slots (~5.4 MB at 1320 B)
-        double max_file_gb{0.0};               // 0 derives from max_storage_gb
+        std::string save_path;                 // 例如 $HOME/sim2real_logs。
+        double max_storage_gb{0.5};            // 观测日志目录的容量预算；0 表示完全不清理旧日志。
+        double flush_interval_seconds{0.1};    // 空闲时写线程的唤醒间隔。
+        std::size_t batch_size{64U};           // 繁忙时每次唤醒处理的记录数。
+        std::size_t queue_capacity{4096U};     // 环形缓冲区槽位数（每条 1320 字节时约 5.4 MB）。
+        double max_file_gb{0.0};               // 0 表示根据 max_storage_gb 推导。
     };
 
-    // Everything needed to interpret and reproduce the recorded observations.
+    // 解释和复现已记录观测所需的全部信息。
     struct Provenance
     {
         std::string policy_name;
@@ -102,22 +78,17 @@ public:
 
     struct Stats
     {
-        std::uint64_t written{0U};        // records durably handed to the file
-        std::uint64_t dropped{0U};        // records lost because the ring was full
-        std::uint64_t write_failures{0U}; // failed write() calls
-        std::uint64_t enqueue_ns_max{0U}; // worst record() duration
-        std::size_t queue_high_water{0U}; // deepest the ring ever got
-        std::size_t queue_depth{0U};      // records waiting right now
+        std::uint64_t written{0U};        // 已成功交给文件写入的记录数。
+        std::uint64_t dropped{0U};        // 因环形缓冲区满而丢失的记录数。
+        std::uint64_t write_failures{0U}; // write() 调用失败次数。
+        std::uint64_t enqueue_ns_max{0U}; // record() 的最大耗时。
+        std::size_t queue_high_water{0U}; // 环形缓冲区历史最大深度。
+        std::size_t queue_depth{0U};      // 当前等待写入的记录数。
         std::uint64_t bytes_written{0U};
-        std::uint64_t integrity_rejected{0U}; // records refused by the gate below
+        std::uint64_t integrity_rejected{0U}; // 被下方顺序门控拒绝的记录数。
     };
 
-    // Sequence gate applied by the writer before anything reaches the file.
-    // The recorder owns record_index, so accepted records are strictly
-    // increasing; anything else (notably the index zero of a ring slot that was
-    // drained and cleared) is refused rather than written as if it were real
-    // data.  Dropped records leave gaps, which remain strictly increasing.
-    // Public so the contract can be tested directly.
+    // 写线程在写入文件前执行的序号检查。record_index 由记录器管理，因此接受的记录必须严格递增；其他情况（尤其是已取出并清空槽位中的零索引）会被拒绝，不得当作真实数据写入。丢弃记录留下的序号空洞仍满足严格递增。公开此接口便于直接测试约定。
     static bool acceptRecordIndex(bool& have_last, std::uint64_t& last,
                                   std::uint64_t candidate) noexcept;
 
@@ -127,16 +98,14 @@ public:
     ObsRecorder(const ObsRecorder&) = delete;
     ObsRecorder& operator=(const ObsRecorder&) = delete;
 
-    // Creates the session file and starts the writer thread.  Returns false and
-    // sets error on failure; a disabled config returns true without a file.
+    // 创建会话文件并启动写线程。失败时返回 false 并设置 error；配置禁用时返回 true，且不创建文件。
     bool start(const Config& config, const Provenance& provenance,
                std::string* error = nullptr);
 
-    // Stops the writer thread and finalizes the file with a footer.  Safe to
-    // call repeatedly and from a destructor.
+    // 停止写线程并写入文件尾部。可重复调用，也可在析构函数中安全调用。
     void stop() noexcept;
 
-    // Hot path.  Cheap, allocation free, never throws, never blocks on I/O.
+    // 高频路径：低开销、不分配内存、不抛出异常，也不等待 I/O。
     void record(const ObsRecord& record) noexcept;
 
     bool enabled() const noexcept { return enabled_; }
@@ -144,10 +113,10 @@ public:
     const std::string& path() const noexcept { return path_; }
     const std::string& lastError() const noexcept { return last_error_; }
 
-    // Thread safe snapshot; may be polled from the control loop for reporting.
+    // 线程安全快照，控制循环可轮询用于报告。
     Stats stats() const;
 
-    // Session files this recorder owns (main file plus any rolled parts).
+    // 此记录器拥有的会话文件，包括主文件和所有分卷。
     std::vector<std::string> files() const;
 
 private:
@@ -184,23 +153,23 @@ private:
     std::string last_error_;
     std::vector<std::string> files_;
 
-    // Writer-thread owned; atomics keep the control-loop snapshot race free.
+    // 由写线程维护，使用原子变量保证控制循环读取快照时没有竞态。
     std::atomic<std::uint64_t> bytes_written_{0U};
     std::atomic<std::uint64_t> written_{0U};
     std::atomic<std::uint64_t> write_failures_{0U};
     std::atomic<std::uint64_t> integrity_rejected_{0U};
     std::atomic<bool> io_failed_{false};
 
-    // Writer-thread only: sequence gate state.
+    // 仅供写线程使用的序号门控状态。
     bool have_last_index_{false};
     std::uint64_t last_written_index_{0U};
 
-    // Control-loop owned, mutated under mutex_.
+    // 由控制循环维护，在 mutex_ 保护下修改。
     std::uint64_t dropped_{0U};
     std::uint64_t enqueue_ns_max_{0U};
     std::size_t queue_high_water_{0U};
 };
 
-}  // namespace quadruped_deploy
+}  // 命名空间结束：quadruped_deploy
 
-#endif  // QUADRUPED_DEPLOY_OBS_RECORDER_H_
+#endif  // 头文件保护结束：QUADRUPED_DEPLOY_OBS_RECORDER_H_。

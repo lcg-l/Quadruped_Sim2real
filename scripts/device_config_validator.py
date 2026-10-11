@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail-closed validation for powered deployment device identities."""
+"""对带电部署所用设备身份进行验证，验证失败时禁止继续。"""
 
 import argparse
 import glob

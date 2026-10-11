@@ -22,9 +22,7 @@ private:
     serial::Serial _ser;
     std::atomic<bool> init_flag;
     std::string port_name_;
-    // Serial transport is full duplex. Keep reads and writes independent so
-    // a continuously running feedback reader cannot starve a safety command.
-    // close() acquires both locks after clearing init_flag.
+    // 串口传输为全双工。读写分别加锁，避免持续读取反馈的线程阻塞安全命令。close() 先清除 init_flag，再获取两把锁。
     mutable std::timed_mutex read_mutex_;
     mutable std::timed_mutex write_mutex_;
     mutable std::mutex map_mutex_;
@@ -41,15 +39,12 @@ public:
     ~lively_serial();
 
     std::atomic<bool> error_flag;
-    // Returns true only when the complete frame was accepted by the serial
-    // transport.  No dynamic allocation is performed by this path.
+    // 仅当串口传输接受了完整帧时返回 true。此路径不进行动态内存分配。
     bool send_2(
         cdc_tr_message_s *cdc_tr_message,
         std::chrono::milliseconds io_lock_timeout =
             std::chrono::milliseconds::max());
-    // Wait for the UART output queue to become empty, but never longer than
-    // timeout.  This intentionally avoids serial::Serial::flush(), which
-    // maps to an unbounded tcdrain() in the bundled serial library.
+    // 等待 UART 输出队列清空，但不超过 timeout。避免调用 serial::Serial::flush()，因为附带串口库将其映射为无时间上限的 tcdrain()。
     bool flush_output(std::chrono::milliseconds timeout =
                           std::chrono::milliseconds(100));
     bool is_ready() const;

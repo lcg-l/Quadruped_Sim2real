@@ -1,14 +1,7 @@
 #!/usr/bin/env python3
-"""Board-side runtime verification for policy/himloco/policy.rknn.
-
-The Toolkit2 simulator is not the deployment runtime. This tool loads the
-converted RKNN through the *real* bundled librknnrt (1.6.0 on the RK3588
-target) via rknn_smoke.c and compares its outputs against ONNX Runtime on the
-shared golden vectors.
-
-Usage:
-    python3 board_runtime_check.py [--tolerance 0.02]
-"""
+"""在板端验证 policy/himloco/policy.rknn 的运行时行为。
+Toolkit2 模拟器不是部署运行库。此工具通过 rknn_smoke.c 调用实际附带的 librknnrt（RK3588 目标机为 2.3.2），加载转换模型，并使用共享基准向量将输出与 ONNX Runtime 比较。
+用法：python3 board_runtime_check.py [--tolerance 0.02]"""
 from __future__ import annotations
 
 import argparse
@@ -87,7 +80,7 @@ def main() -> int:
             len(CASE_ORDER), mc.EXPECTED_OUTPUT_SHAPE[1]
         )
 
-    print("\n=== ONNX Runtime (CPU) vs board librknnrt 1.6.0 ===")
+    print("\n=== ONNX Runtime (CPU) vs board librknnrt 2.3.2 ===")
     worst_max = 0.0
     worst_mean = 0.0
     failed = False
@@ -112,7 +105,7 @@ def main() -> int:
     if failed or worst_mean > args.mean_tolerance:
         print("RESULT: FAIL")
         return 1
-    print("RESULT: PASS -- RKNN 1.6.0 runtime loaded and ran the converted model")
+    print("RESULT: PASS -- RKNN 2.3.2 runtime loaded and ran the converted model")
     return 0
 
 

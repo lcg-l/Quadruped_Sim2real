@@ -31,6 +31,7 @@ canboard::canboard(int _CANboard_ID, std::vector<lively_serial *> *ser,
     // 从参数服务器获取CAN端口数量
     if (n.getParam("robot/CANboard/No_" + std::to_string(_CANboard_ID) + "_CANboard/CANport_num", CANport_num))
     {
+        // 保留的代码示例（当前未启用）：
         // ROS_INFO("Got params CANport_num: %d",CANport_num);
     }
     else
@@ -46,9 +47,7 @@ canboard::canboard(int _CANboard_ID, std::vector<lively_serial *> *ser,
         return;
     }
     
-    // Keep ownership local until every port validates. This makes an
-    // invalid/partially constructed board exception-safe and avoids leaking
-    // earlier ports if a later allocation fails.
+    // 所有端口验证完成前，由局部对象持有所有权。这使无效或部分构造的通信板具备异常安全性，并避免后续分配失败时泄漏先前端口。
     std::vector<std::unique_ptr<canport>> owned_ports;
     owned_ports.reserve(static_cast<std::size_t>(CANport_num));
     for (size_t j = 1; j <= static_cast<size_t>(CANport_num); j++) // 一个串口对应一个CANport

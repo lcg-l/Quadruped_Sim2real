@@ -1,5 +1,0 @@
-quadruped_policy
-/home/hightorque/Sim2real_master/devel/.private/quadruped_policy/share/quadruped_policy/cmake/quadruped_policyConfig-version.cmake /home/hightorque/Sim2real_master/devel/share/quadruped_policy/cmake/quadruped_policyConfig-version.cmake
-/home/hightorque/Sim2real_master/devel/.private/quadruped_policy/share/quadruped_policy/cmake/quadruped_policyConfig.cmake /home/hightorque/Sim2real_master/devel/share/quadruped_policy/cmake/quadruped_policyConfig.cmake
-/home/hightorque/Sim2real_master/devel/.private/quadruped_policy/lib/libquadruped_policy.so /home/hightorque/Sim2real_master/devel/lib/libquadruped_policy.so
-/home/hightorque/Sim2real_master/devel/.private/quadruped_policy/lib/pkgconfig/quadruped_policy.pc /home/hightorque/Sim2real_master/devel/lib/pkgconfig/quadruped_policy.pc

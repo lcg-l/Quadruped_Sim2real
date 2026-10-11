@@ -8,10 +8,7 @@
 namespace quadruped_policy
 {
 
-// Builds the actor frame exactly as configured in
-// ri_4438_him_env_cfg.py.  This class does not normalize, clip, or add the
-// training-time corruption noise; the exported ONNX graph owns its
-// observation normalizer and real sensors supply the uncorrupted values.
+// 严格按照 ri_4438_him_env_cfg.py 构造策略观测帧。此类不归一化、不裁剪，也不添加训练噪声；导出的 ONNX 图自带观测归一化，真实传感器提供未经噪声扰动的值。
 class ObservationBuilder
 {
 public:
@@ -22,8 +19,7 @@ public:
 
     ObservationFrame build(const ObservationInput& input) const;
 
-    // Safe form used by a runtime safety gate.  It rejects non-finite source
-    // values and invalid policy time without changing valid values.
+    // 运行时安全门控使用的安全接口。拒绝非有限输入和无效策略时间，不修改有效值。
     bool tryBuild(const ObservationInput& input,
                   ObservationFrame& frame,
                   std::string* error = nullptr) const;
@@ -44,6 +40,6 @@ private:
     JointArray default_joint_position_;
 };
 
-}  // namespace quadruped_policy
+}  // 命名空间结束：quadruped_policy
 
-#endif  // QUADRUPED_POLICY_OBSERVATION_BUILDER_H_
+#endif  // 头文件保护结束：QUADRUPED_POLICY_OBSERVATION_BUILDER_H_。

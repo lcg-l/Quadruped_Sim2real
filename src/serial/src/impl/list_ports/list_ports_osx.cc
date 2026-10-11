@@ -94,7 +94,7 @@ get_parent_iousb_device( io_object_t& serial_port )
     kern_return_t kern_result = KERN_FAILURE;
     string name = get_class_name(device);
 
-    // Walk the IO Registry tree looking for this devices parent IOUSBDevice.
+    // 遍历 I/O 注册表树，查找此设备的父 IOUSBDevice。
     while( name != "IOUSBDevice" )
     {
         kern_result = IORegistryEntryGetParentEntry( device,
@@ -283,4 +283,4 @@ serial::list_ports(void)
     return devices_found;
 }
 
-#endif // defined(__APPLE__)
+#endif // 条件编译分支结束：defined(__APPLE__)。

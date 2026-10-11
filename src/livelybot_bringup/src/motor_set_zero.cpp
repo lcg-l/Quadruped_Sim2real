@@ -46,7 +46,7 @@ bool parseMotorIndex(const std::string& text, int& motor_index)
     return true;
 }
 
-}  // namespace
+}  // 命名空间结束。
 
 int main(int argc, char **argv)
 {
@@ -91,8 +91,7 @@ int main(int argc, char **argv)
         return 1;
     }
 
-    ROS_INFO("\033[1;32mSTART\033[0m");  // 输出启动信息，带绿色前缀
-    // ========================== singlethread send =====================
+    ROS_INFO("\033[1;32mSTART\033[0m");  // 输出启动信息，带绿色前缀；此处为单线程发送入口。
     if (motor_index == -1) {
         ROS_INFO("Resetting zero position for all %zu motors", motor_count);
         rb.set_reset_zero();  // 重置所有电机的零位

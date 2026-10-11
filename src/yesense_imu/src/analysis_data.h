@@ -8,7 +8,7 @@ extern "C"
 
 #include <stdint.h>
 
-/*------------------------------------------------Type define--------------------------------------------------*/
+/* 类型定义。 */
 typedef enum
 {
 	crc_err = -3,
@@ -25,7 +25,7 @@ typedef struct
 	unsigned char header1;	/*0x59*/
 	unsigned char header2;	/*0x53*/
 	unsigned short tid;		/*1 -- 60000*/
-	unsigned char len;		/*length of payload, 0 -- 255*/
+	unsigned char len;		/* 负载长度，范围为 0～255。 */
 }output_data_header_t;
 
 typedef struct
@@ -95,10 +95,10 @@ typedef enum OUTPUT_CONTENT_INFO{
 	SECOND_IMU_ACCEL_ENABLE,
 	SECOND_IMU_TEMP_ENABLE,
 	FREE_ACCEL_ENABLE,
-	TIMESTAMP_ENABLE	
+	TIMESTAMP_ENABLE
 }OUTPUT_CONTENT_INFO;
 
-typedef struct 
+typedef struct
 {
 #pragma pack(1)
 
@@ -115,14 +115,14 @@ typedef struct
 
 #pragma pack()
 
-	struct 
+	struct
 	{
 		double lon;
 		double lat;
 		float alt;
 	} location;
 
-	struct 
+	struct
 	{
 		float lon;
 		float lat;
@@ -140,46 +140,46 @@ typedef struct
 
 typedef struct
 {
-	unsigned int sample_timestamp;		/*unit: us*/
-	unsigned int out_sync_timestamp;	/*unit: us*/ 
+	unsigned int sample_timestamp;		/* 单位：微秒。 */
+	unsigned int out_sync_timestamp;	/* 单位：微秒。 */
 
 	/*0x01*/
-	float imu_temp;                /*unit: °C*/    
+	float imu_temp;                /* 单位：摄氏度。 */
 
 	/*0x02*/
-	float second_imu_temp;         /*unit: °C*/     
-	
+	float second_imu_temp;         /* 单位：摄氏度。 */
+
 	/*0x11*/
-	float free_accel_x;            /*unit: m/s2*/     
+	float free_accel_x;            /* 单位：米每二次方秒。 */
 	float free_accel_y;
 	float free_accel_z;
-	
+
 	/*0x12*/
-	float speed_inc_x;             /*unit: m/s*/     
+	float speed_inc_x;             /* 单位：米每秒。 */
 	float speed_inc_y;
 	float speed_inc_z;
-	
+
 	/*0x18*/
-	float second_accel_x;          /*unit: m/s2*/ 
+	float second_accel_x;          /* 单位：米每二次方秒。 */
 	float second_accel_y;
 	float second_accel_z;
-	
+
 	/*0x28*/
-	float second_angle_x;          /*unit: ° (deg)/s*/
+	float second_angle_x;          /* 单位：度每秒。 */
 	float second_angle_y;
 	float second_angle_z;
-	
+
 	/*0x42*/
 	float quaternion_inc_data0;
 	float quaternion_inc_data1;
 	float quaternion_inc_data2;
 	float quaternion_inc_data3;
 
-	float accel_x;			/*unit: m/s2*/
+	float accel_x;			/* 单位：米每二次方秒。 */
 	float accel_y;
 	float accel_z;
 
-	float angle_x;			/*unit: ° (deg)/s*/
+	float angle_x;			/* 单位：度每秒。 */
 	float angle_y;
 	float angle_z;
 
@@ -187,37 +187,37 @@ typedef struct
 	float mag_y;
 	float mag_z;
 
-	float raw_mag_x;		/*unit: mGauss*/
+	float raw_mag_x;		/* 单位：毫高斯。 */
 	float raw_mag_y;
 	float raw_mag_z;
-	
-	float pitch;			/*unit: ° (deg)*/
+
+	float pitch;			/* 单位：度。 */
 	float roll;
 	float yaw;
-	
+
 	float quaternion_data0;
-	float quaternion_data1;	
+	float quaternion_data1;
 	float quaternion_data2;
 	float quaternion_data3;
-	
-	double latitude;					/*unit: deg*/
-	double longtidue;					/*unit: deg*/
-	float altidue;						/*unit: m*/
-	
-	float vel_n;						/*unit: m/s */
+
+	double latitude;					/* 单位：度。 */
+	double longtidue;					/* 单位：度。 */
+	float altidue;						/* 单位：米。 */
+
+	float vel_n;						/* 单位：米每秒。 */
 	float vel_e;
 	float vel_d;
 
 	uint8_t status;
 
-	imu_gnss_data_t gnss; /* master GNSS */
+	imu_gnss_data_t gnss; /* 主 GNSS。 */
 
 	struct
 	{
 		float dual_ant_yaw;
 		float dual_ant_yaw_error;
 		float dual_ant_baseline_len;
-	} gnss_slave; /* slave GNSS */
+	} gnss_slave; /* 从 GNSS。 */
 
 }protocol_info_t;
 

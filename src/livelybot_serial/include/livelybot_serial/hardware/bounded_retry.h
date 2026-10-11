@@ -9,9 +9,7 @@ namespace livelybot_serial
 namespace hardware
 {
 
-// Retry a small, non-blocking operation without allocating. The operation
-// itself must also be bounded; this helper bounds contention/retry between
-// attempts and is shared by the emergency-stop lock path and its tests.
+// 不分配内存地重试一个短小的非阻塞操作。操作本身也必须有时间界限；此工具限制各次尝试之间的竞争与重试，供紧急停止锁路径及其测试共用。
 template <typename Operation>
 bool boundedRetryUntil(
     const unsigned int max_attempts,
@@ -46,7 +44,7 @@ bool boundedRetryUntil(
     return false;
 }
 
-}  // namespace hardware
-}  // namespace livelybot_serial
+}  // 命名空间结束：hardware
+}  // 命名空间结束：livelybot_serial
 
-#endif  // LIVELYBOT_SERIAL_BOUNDED_RETRY_H_
+#endif  // 头文件保护结束：LIVELYBOT_SERIAL_BOUNDED_RETRY_H_。

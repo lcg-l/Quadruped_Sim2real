@@ -27,7 +27,7 @@ Start 和 RB 是保持型命令，LB 在释放或任一扳机释放后重新锁�
 策略包提供单帧 47 维、六帧 `frame_major_current_first` 历史（282 维）和 12 维动作输出。部署节点
 不做旧 observation scale 或二次归一化，动作使用
 `default_joint + action * [0.25, 0.5, 0.5] x 4`。模型和 metadata 路径由
-`deploy_htdw_4438.launch` 注入。模型不存在、
+`deploy_ri_4438.launch` 注入。模型不存在、
 形状错误或 metadata 不匹配时节点仍可启动到非 RL 状态，但 LB 不会进入 RL。
 
 ## ROS 接口
@@ -35,7 +35,7 @@ Start 和 RB 是保持型命令，LB 在释放或任一扳机释放后重新锁�
 - 订阅：`/imu/data`、`/joy_msg`、`/cmd_vel`
 - 发布：`qd_motor_state`、`qd_motor_target`
 - 共享设备参数：`policy_root/devices.yaml`
-- 机器人参数：`policy_root/htdw_4438_hardware.yaml`
+- 机器人参数：`policy_root/ri_4438_hardware.yaml`
 - 手柄与命令参数：`policy_root/joy.yaml`
 - 安全参数：`policy_root/safety.yaml`
 - HIM profile 与模型：`policy_root/policy_name/`
@@ -79,7 +79,7 @@ catkin、RKNN、串口/CAN 和电机起停仍需在 Ubuntu 20.04 实机执行，
 实机 `/dev/input/by-id` 路径。执行器和 RL gate 默认全部为 `false`。此外，当前 ONNX SHA256 为
 `312b9d0c7c82dc76af2497e59c5d12ce29b55238be3260024b6d98190f8abe2d`，与 metadata
 声明的源 ONNX 哈希、兼容 ONNX、RKNN 和 metadata 已在转换批次内绑定。源 ONNX 中的 opset-18 `ReduceL2`
-不受板端 RKNN Runtime 1.6.0 支持，转换批次已把它改写为 `Mul -> ReduceSum -> Sqrt`
-（`policy_compatible.onnx`）。板端 Runtime 的加载和已知向量推理已由
-`tools/model_convert/board_runtime_check.py` 在 RK3588 上用捆绑的 `librknnrt.so` 1.6.0 验证通过
-（4/4 golden 向量，最大绝对偏差 0.0088，容差 0.02）；`quadruped_deploy` 节点自身的实机起停验收仍需执行。
+已在转换图中等价改写为 `Mul -> ReduceSum -> Sqrt`（`policy_compatible.onnx`）。
+当前板端 Runtime 为 2.3.2、驱动为 0.9.8；生产 `RknnPolicyRunner` 与独立 C API
+已通过 1206 帧无动力回放，与 ONNX 对比最大绝对偏差 0.00677。运行库来源及哈希见
+`rknn/runtime_version.json`；无动力推理验证不代替实机运动验收。

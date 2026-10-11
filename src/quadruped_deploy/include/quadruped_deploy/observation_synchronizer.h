@@ -11,8 +11,7 @@
 namespace quadruped_deploy
 {
 
-// Times are host steady-clock receive times, not hardware sample times.
-// This aligns the available measurements without predicting future state.
+// 时间均为主机稳态时钟记录的接收时间，不是硬件采样时间。对齐现有测量，不预测未来状态。
 class ObservationSynchronizer
 {
 public:
@@ -28,7 +27,7 @@ public:
         Vec3 angular_velocity{};
         Vec3 projected_gravity{};
         double time{0.0};
-        // Original upper interpolation endpoints, retained for diagnostics.
+        // 保留原始插值上端点，用于诊断。
         Joints joint_received_at{};
         Sequences joint_sequence{};
         std::uint64_t topology_generation{0U};
@@ -43,10 +42,7 @@ public:
     void pushImu(double received_at, const Vec3& angular_velocity,
                  const Vec3& projected_gravity);
 
-    // Select the latest time covered by every stream. Each stream must have
-    // either an exact sample or two enclosing samples; never extrapolate.
-    // after_time prevents a cached frame from becoming another history step.
-    // Output is unchanged on failure. max_age bounds every source endpoint.
+    // 选择所有数据流均覆盖的最新时间。每路必须有精确样本或两个包围样本，绝不外推。after_time 防止缓存帧重复进入历史。失败时不修改输出；max_age 限制每个来源端点的年龄。
     bool sample(double now, double after_time, double max_age,
                 Frame& output, std::string* error = nullptr) const;
 
@@ -72,6 +68,6 @@ private:
     bool have_topology_{false};
 };
 
-}  // namespace quadruped_deploy
+}  // 命名空间结束：quadruped_deploy
 
-#endif  // QUADRUPED_DEPLOY_OBSERVATION_SYNCHRONIZER_H_
+#endif  // 头文件保护结束：QUADRUPED_DEPLOY_OBSERVATION_SYNCHRONIZER_H_。

@@ -25,9 +25,7 @@ struct JointFeedbackInfo
     std::uint64_t topology_generation{0U};
 };
 
-// A value-only startup diagnostic for one configured motor.  "connected"
-// means that a state response was received recently; it does not imply that
-// the motor is fault-free or that powered actuation is permitted.
+// 单个配置电机的纯值启动诊断。connected 表示近期收到状态响应，不代表无故障，也不代表允许带电驱动。
 struct MotorConnectionStatus
 {
     std::size_t index{0U};
@@ -59,10 +57,7 @@ struct RobotBackendConfig
     bool reference_project_compatibility{false};
 };
 
-// The deployment node is the sole owner of this adapter and of the
-// livelybot_serial::robot instance.  It deliberately exposes only the
-// position/velocity feedback and target/stop operations needed by the
-// controller; state-machine and policy code never reaches the SDK directly.
+// 部署节点独占此适配器和 livelybot_serial::robot 实例。只公开控制器需要的位置、速度反馈和目标、停止操作；状态机和策略代码不直接访问 SDK。
 class RobotBackend
 {
 public:
@@ -76,19 +71,13 @@ public:
     bool initialized() const noexcept { return robot_ != nullptr; }
     std::size_t motorCount() const noexcept;
 
-    // Ask the transport for a fresh state response and return a per-motor
-    // connection snapshot.  This is intentionally diagnostic-only: a false
-    // result is reported by the caller and remains subject to the normal
-    // safety monitor before any enable request can be accepted.
+    // 向传输层请求新状态响应，并返回逐电机连接快照。此接口仅用于诊断；调用者报告失败，在接受使能请求前仍需正常安全监控判定。
     bool readMotorConnectionStatus(double now_seconds,
                                    double freshness_timeout_seconds,
                                    std::vector<MotorConnectionStatus>& status,
                                    std::string* error = nullptr);
 
-    // Poll the motor controllers for a fresh state frame.  The SDK stores
-    // feedback in a cache; reading that cache alone does not cause another
-    // frame to be requested.
-    // "sent" only confirms transport writes, not receipt of new feedback.
+    // 轮询电机控制器获取新状态帧。SDK 缓存反馈，单纯读取缓存不会请求新帧。sent 仅确认传输写入，不确认已收到新反馈。
     MotorFeedbackQueryResult requestMotorFeedback(std::string* error = nullptr);
 
     bool readJointState(JointArray& position,
@@ -101,8 +90,11 @@ public:
                      const JointArray& kd,
                      std::string* error = nullptr);
 
-    // MODE_STOP is transmitted and the UART output queues are drained before
-    // this returns.  This is the only emergency/disable path used by deploy.
+    // 返回前发送 MODE_STOP 并排空 UART 输出队列；这是部署使用的唯一紧急停止和失能路径。另提供动作专用增益及 Stage_Wise 力矩—转速包络。
+    bool sendFlipTargets(const JointArray& target, const JointArray& kp,
+                         const JointArray& kd, double torque_cap,
+                         std::string* error = nullptr);
+
     bool stopAndFlush(unsigned int repetitions = 3U);
 
     bool feedbackHealthy(double now_seconds,
@@ -112,12 +104,16 @@ public:
                          std::string* error = nullptr);
 
 private:
+    bool sendTargetsImpl(const JointArray& target, const JointArray& kp,
+                         const JointArray& kd, double torque_cap, bool flip,
+                         std::string* error);
+
     static bool finiteArray(const JointArray& values) noexcept;
 
     RobotBackendConfig config_{};
     std::shared_ptr<livelybot_serial::robot> robot_;
 };
 
-}  // namespace quadruped_deploy
+}  // 命名空间结束：quadruped_deploy
 
-#endif  // QUADRUPED_DEPLOY_ROBOT_BACKEND_H_
+#endif  // 头文件保护结束：QUADRUPED_DEPLOY_ROBOT_BACKEND_H_。

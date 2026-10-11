@@ -62,7 +62,7 @@ Serial::SerialImpl::open ()
     throw SerialException ("Serial port already open.");
   }
 
-  // See: https://github.com/wjwwood/serial/issues/84
+  // 参见：https://github.com/wjwwood/serial/issues/84。
   wstring port_with_prefix = _prefix_port_if_needed(port_);
   LPCWSTR lp_port = port_with_prefix.c_str();
   fd_ = CreateFileW(lp_port,
@@ -78,7 +78,7 @@ Serial::SerialImpl::open ()
 	stringstream ss;
     switch (create_file_err) {
     case ERROR_FILE_NOT_FOUND:
-      // Use this->getPort to convert to a std::string
+      // 使用 this->getPort 转换为 std::string。
       ss << "Specified port, " << this->getPort() << ", does not exist.";
       THROW (IOException, ss.str().c_str());
     default:
@@ -95,7 +95,7 @@ void
 Serial::SerialImpl::reconfigurePort ()
 {
   if (fd_ == INVALID_HANDLE_VALUE) {
-    // Can only operate on a valid file descriptor
+    // 只能操作有效的文件描述符。
     THROW (IOException, "Invalid file descriptor, is the serial port open?");
   }
 
@@ -104,11 +104,11 @@ Serial::SerialImpl::reconfigurePort ()
   dcbSerialParams.DCBlength=sizeof(dcbSerialParams);
 
   if (!GetCommState(fd_, &dcbSerialParams)) {
-    //error getting state
+    // 获取状态出错。
     THROW (IOException, "Error getting the serial port state.");
   }
 
-  // setup baud rate
+  // 设置波特率。
   switch (baudrate_) {
 #ifdef CBR_0
   case 0: dcbSerialParams.BaudRate = CBR_0; break;
@@ -195,11 +195,11 @@ Serial::SerialImpl::reconfigurePort ()
   case 921600: dcbSerialParams.BaudRate = CBR_921600; break;
 #endif
   default:
-    // Try to blindly assign it
+    // 直接尝试赋值。
     dcbSerialParams.BaudRate = baudrate_;
   }
 
-  // setup char len
+  // 设置数据位长度。
   if (bytesize_ == eightbits)
     dcbSerialParams.ByteSize = 8;
   else if (bytesize_ == sevenbits)
@@ -211,7 +211,7 @@ Serial::SerialImpl::reconfigurePort ()
   else
     throw invalid_argument ("invalid char len");
 
-  // setup stopbits
+  // 设置停止位。
   if (stopbits_ == stopbits_one)
     dcbSerialParams.StopBits = ONESTOPBIT;
   else if (stopbits_ == stopbits_one_point_five)
@@ -221,7 +221,7 @@ Serial::SerialImpl::reconfigurePort ()
   else
     throw invalid_argument ("invalid stop bit");
 
-  // setup parity
+  // 设置奇偶校验。
   if (parity_ == parity_none) {
     dcbSerialParams.Parity = NOPARITY;
   } else if (parity_ == parity_even) {
@@ -236,7 +236,7 @@ Serial::SerialImpl::reconfigurePort ()
     throw invalid_argument ("invalid parity");
   }
 
-  // setup flowcontrol
+  // 设置流控。
   if (flowcontrol_ == flowcontrol_none) {
     dcbSerialParams.fOutxCtsFlow = false;
     dcbSerialParams.fRtsControl = RTS_CONTROL_DISABLE;
@@ -256,13 +256,13 @@ Serial::SerialImpl::reconfigurePort ()
     dcbSerialParams.fInX = false;
   }
 
-  // activate settings
+  // 应用设置。
   if (!SetCommState(fd_, &dcbSerialParams)){
     CloseHandle(fd_);
     THROW (IOException, "Error setting serial port settings.");
   }
 
-  // Setup timeouts
+  // 设置超时。
   COMMTIMEOUTS timeouts = {0};
   timeouts.ReadIntervalTimeout = timeout_.inter_byte_timeout;
   timeouts.ReadTotalTimeoutConstant = timeout_.read_timeout_constant;
@@ -315,14 +315,14 @@ Serial::SerialImpl::available ()
 }
 
 bool
-Serial::SerialImpl::waitReadable (uint32_t /*timeout*/)
+Serial::SerialImpl::waitReadable (uint32_t /* 超时时间。 */)
 {
   THROW (IOException, "waitReadable is not implemented on Windows.");
   return false;
 }
 
 void
-Serial::SerialImpl::waitByteTimes (size_t /*count*/)
+Serial::SerialImpl::waitByteTimes (size_t /* 计数。 */)
 {
   THROW (IOException, "waitByteTimes is not implemented on Windows.");
 }
@@ -487,7 +487,7 @@ Serial::SerialImpl::flushOutput ()
 }
 
 void
-Serial::SerialImpl::sendBreak (int /*duration*/)
+Serial::SerialImpl::sendBreak (int /* 持续时间。 */)
 {
   THROW (IOException, "sendBreak is not supported on Windows.");
 }
@@ -540,15 +540,15 @@ Serial::SerialImpl::waitForChange ()
   DWORD dwCommEvent;
 
   if (!SetCommMask(fd_, EV_CTS | EV_DSR | EV_RING | EV_RLSD)) {
-    // Error setting communications mask
+    // 设置通信事件掩码时出错。
     return false;
   }
 
   if (!WaitCommEvent(fd_, &dwCommEvent, NULL)) {
-    // An error occurred waiting for the event.
+    // 等待事件时发生错误。
     return false;
   } else {
-    // Event has occurred.
+    // 事件已发生。
     return true;
   }
 }
@@ -603,7 +603,7 @@ Serial::SerialImpl::getCD()
   }
   DWORD dwModemStatus;
   if (!GetCommModemStatus(fd_, &dwModemStatus)) {
-    // Error in GetCommModemStatus;
+    // GetCommModemStatus 调用出错。
     THROW (IOException, "Error getting the status of the CD line.");
   }
 
@@ -642,5 +642,5 @@ Serial::SerialImpl::writeUnlock()
   }
 }
 
-#endif // #if defined(_WIN32)
+#endif // 条件编译分支结束：#if defined(_WIN32)。
 

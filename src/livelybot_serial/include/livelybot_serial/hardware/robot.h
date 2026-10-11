@@ -55,9 +55,7 @@ namespace livelybot_serial
         float kd = 0.0F;
     };
 
-    // Stable, value-only feedback record.  No pointer in this object refers
-    // to a motor or to the current topology, so callers may retain it while
-    // the reconnect worker replaces the topology.
+    // 稳定的纯值反馈记录，不持有电机或当前拓扑的指针，因此重连线程替换拓扑时调用者仍可保留记录。
     struct motor_feedback_snapshot
     {
         std::size_t index = 0U;
@@ -76,9 +74,7 @@ namespace livelybot_serial
     class robot
     {
     private:
-        // 机器人名称与串口类型。Serial_Type follows the reference
-        // project's /dev/ttyACM prefix discovery; an empty value retains the
-        // explicit stable-binding fallback used by the safety tooling.
+        // 机器人名称与串口类型。Serial_Type 沿用参考项目的 /dev/ttyACM 前缀发现方式；空值保留安全工具使用的显式稳定绑定备用路径。
         std::string robot_name;
         std::string Serial_Type;
 
@@ -88,8 +84,7 @@ namespace livelybot_serial
         // ROS 节点句柄和发布器
         ros::NodeHandle n;
         std::vector<canboard> CANboards;
-        // Non-owning indexes into CANboards/canport.  Ownership stays in the
-        // topology and is retired only after receiver threads are joined.
+        // CANboards/canport 的非拥有型索引。所有权归拓扑持有，且仅在接收线程结束后释放。
         std::vector<lively_serial *> ser;
         std::vector<motor *> Motors;
         std::vector<canport *> CANPorts;
@@ -116,10 +111,8 @@ namespace livelybot_serial
         float imu_limt_num = 0.0f, roll = 0.0f, pitch = 0.0f; // IMU 限制值和姿态角
         ros::Subscriber imu_sub;
 
-        int motor_timeout_ms = 0;   // 电机通信超时时间
-        // Serialize a normal multi-port control send with an emergency stop.
-        // Per-port command mutexes protect each CDC buffer; this mutex keeps
-        // the multi-port send/stop transaction from racing topology changes.
+        int motor_timeout_ms = 0;   // 电机通信超时时间。
+// 正常多端口控制发送与紧急停止串行执行。各端口命令锁保护自己的 CDC 缓冲区；此锁防止多端口发送和停止事务与拓扑变化发生竞争。
         std::mutex tx_mutex_;
         mutable std::mutex imu_mutex_;
 
@@ -132,11 +125,11 @@ namespace livelybot_serial
         bool start_receivers_unlocked();
         bool build_boards_unlocked();
         bool topology_has_error_unlocked() const;
-        // Caller holds tx_mutex_ followed by the shared topology_mutex_.
+        // 调用者按顺序持有 tx_mutex_ 和 topology_mutex_ 共享锁。
         bool motor_send_2_unlocked();
 
     public:
-        // Error flags remain atomic for compatibility with diagnostics.
+        // 错误标志保持原子类型，以供诊断使用。
         std::atomic<int> motor_position_limit_flag{0};
         std::atomic<int> motor_torque_limit_flag{0};
 
@@ -155,13 +148,7 @@ namespace livelybot_serial
                                          motor_feedback_snapshot& snapshot) const;
         bool get_motor_feedback_snapshots(
             std::vector<motor_feedback_snapshot>& snapshots) const;
-        // Legacy single-motor staging, sent later by motor_send_2(). Use
-        // send_motor_pd_commands() for a complete multi-motor transaction.
-        bool set_motor_pd_command(std::size_t index, float position,
-                                  float velocity, float torque,
-                                  float kp, float kd);
-        // Submit every configured motor in index order as one transaction.
-        // The expected generation rejects commands derived from an old topology.
+        // 按索引顺序将所有配置电机作为一次事务提交。预期拓扑代数用于拒绝基于旧拓扑生成的命令。
         bool send_motor_pd_commands(const motor_pd_command* commands,
                                     std::size_t count,
                                     std::uint64_t expected_topology_generation);
@@ -175,20 +162,10 @@ namespace livelybot_serial
         void chevk_motor_connection_position();
         void chevk_motor_connection_version();
         bool set_stop();
-        // Send the existing MODE_STOP broadcast once per CAN port. Lock
-        // contention and transport failures are retried within timeout. The
-        // return value confirms that stop frames were written and host output
-        // queues drained; this protocol has no MODE_STOP acknowledgement, so
-        // it does not prove that the motor physically disabled.
+        // 每个 CAN 端口发送一次现有 MODE_STOP 广播，并在超时范围内重试锁竞争和传输失败。返回成功表示停止帧已写出且主机输出队列已排空；协议没有 MODE_STOP 确认，因此不代表电机已实际失能。
         bool stop_and_flush(
             unsigned int repetitions = 3U,
             std::chrono::milliseconds timeout = std::chrono::milliseconds(2000));
-        bool stopAndFlush(
-            unsigned int repetitions = 3U,
-            std::chrono::milliseconds timeout = std::chrono::milliseconds(2000))
-        {
-            return stop_and_flush(repetitions, timeout);
-        }
         void set_reset();
         void set_reset_zero();
         void set_reset_zero(std::initializer_list<int> motors);

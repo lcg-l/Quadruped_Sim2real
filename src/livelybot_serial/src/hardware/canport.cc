@@ -34,6 +34,7 @@ canport::canport(int _CANport_num, int _CANboard_num, lively_serial *_ser) : ser
     // 从参数服务器获取电机数量
     if (n.getParam("robot/CANboard/No_" + std::to_string(_CANboard_num) + "_CANboard/CANport/CANport_" + std::to_string(_CANport_num) + "/motor_num", motor_num))
     {
+        // 保留的代码示例（当前未启用）：
         // ROS_INFO("Got params motor_num: %d",motor_num);
     }
     else
@@ -90,10 +91,7 @@ canport::canport(int _CANport_num, int _CANboard_num, lively_serial *_ser) : ser
             return;
         }
     }
-    // The largest existing command element is the five-field PD record.
-    // Reject a topology whose highest motor id would index beyond that fixed
-    // 256-byte CDC payload; otherwise a valid-looking high CAN id could make
-    // motor command staging write past the packed union arrays.
+    // 现有最大命令元素是五字段 PD 记录。若最高电机编号会超出固定的 256 字节 CDC 负载，则拒绝该拓扑；否则看似有效的高 CAN 编号可能导致命令暂存写越界。
     constexpr int kMaxCommandMotorId =
         CDC_TR_MESSAGE_DATA_LEN / static_cast<int>(sizeof(motor_pos_val_tqe_rpd_s));
     if (id_max > kMaxCommandMotorId)
@@ -105,9 +103,7 @@ canport::canport(int _CANport_num, int _CANboard_num, lively_serial *_ser) : ser
         return;
     }
     
-    // Keep ownership in local unique_ptrs until the complete port has been
-    // validated. A constructor exception (for example, a ROS publisher
-    // allocation failure) must not leak motors created for earlier slots.
+    // 整个端口验证完成前，由局部 unique_ptr 持有所有权。构造异常（例如 ROS 发布器分配失败）不得泄漏先前槽位创建的电机。
     std::vector<std::unique_ptr<motor>> owned_motors;
     owned_motors.reserve(static_cast<std::size_t>(motor_num));
     for (size_t i = 1; i <= static_cast<size_t>(motor_num); i++)
@@ -134,10 +130,7 @@ canport::canport(int _CANport_num, int _CANboard_num, lively_serial *_ser) : ser
         Map_Motors_p.insert(std::pair<int, motor *>(m->get_motor_id(), m));
     }
 
-    // 初始化串口相关参数
-    // Do this while owned_motors still owns every object.  If copying the
-    // receive map allocates and throws, the temporary owners clean up all
-    // motors and no serial receiver has been started yet.
+    // 初始化串口相关参数时，owned_motors 仍应拥有所有对象。若复制接收映射时分配内存并抛异常，临时所有者会清理全部电机，且此时尚未启动串口接收线程。
     ser->init_map_motor(&Map_Motors_p);
     ser->port_version_init(&port_version);
     ser->port_motors_id_init(&motors_id, &mode_flag);
@@ -154,8 +147,7 @@ canport::canport(int _CANport_num, int _CANboard_num, lively_serial *_ser) : ser
 
 canport::~canport()
 {
-    // Receiver threads are joined by robot before the topology is destroyed,
-    // so no serial callback can retain one of these motor addresses here.
+    // 销毁拓扑前，robot 会等待接收线程结束，因此此处不会再有串口回调持有这些电机地址。
     for (motor *m : Motors)
     {
         delete m;
@@ -210,6 +202,7 @@ float canport::set_motor_num()
         std::lock_guard<std::mutex> state_lock(state_mutex_);
         if (port_version >= 2)
         {
+            // 保留的代码示例（当前未启用）：
             // ROS_INFO("\033[1;32m ttt %d\033[0m", t);
             break;
         }
@@ -345,9 +338,7 @@ int canport::set_reset_zero(int id)
 bool canport::set_stop(const std::chrono::milliseconds io_lock_timeout)
 {
     std::lock_guard<std::mutex> lock(command_mutex_);
-    // MODE_STOP's existing broadcast target stops all motors attached to this
-    // CAN port. Always rebuild the one-byte frame so a previous command's
-    // payload length or target flags cannot leak into this safety transaction.
+    // MODE_STOP 的现有广播目标会停止此 CAN 端口上的全部电机。始终重建单字节帧，避免上一条命令的负载长度或目标标志混入停止事务。
     livelybot_serial::protocol::prepare_stop_command(cdc_tr_message);
     return motor_send_2_unlocked(io_lock_timeout);
 }
@@ -546,8 +537,7 @@ bool canport::send_motor_state_query(const uint8_t mode)
     {
         return false;
     }
-    // send_2 writes synchronously. A query never changes the staged control
-    // frame, even when it occurs between legacy per-motor setters.
+    // send_2 同步写入。查询不会改变已暂存的控制帧，即使查询发生在旧式逐电机设置调用之间。
     cdc_tr_message_s request{};
     request.head.s.head = 0xF7;
     request.head.s.cmd = mode;
@@ -607,6 +597,7 @@ void canport::set_fun_v(fun_version v)
         std::lock_guard<std::mutex> state_lock(state_mutex_);
         if (v == fun_v)
         {
+            // 保留的代码示例（当前未启用）：
             // ROS_INFO("\033[1;32m ttt %d\033[0m", t);
             break;
         }

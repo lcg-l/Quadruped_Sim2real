@@ -1,6 +1,6 @@
 # Sim2real Master
 
-HTDW-4438 四足机器人的 ROS1 Noetic 实机部署工作区。运行时由 1 kHz 电机控制循环、
+ri_4438 四足机器人的 ROS1 Noetic 实机部署工作区。运行时由 1 kHz 电机控制循环、
 50 Hz 策略循环、生命周期状态机和独立安全监视组成，策略推理由 RKNN 后端执行。
 
 ## 目录
@@ -10,7 +10,7 @@ Sim2real_master/
 ├── policy/
 │   ├── devices.yaml                 # 电机串口、IMU、手柄设备
 │   ├── joy.yaml                     # 手柄映射与运行时速度映射
-│   ├── htdw_4438_hardware.yaml      # 电机拓扑、关节映射、增益与限位
+│   ├── ri_4438_hardware.yaml        # 电机拓扑、关节映射、增益与限位
 │   ├── safety.yaml                  # 反馈超时、IMU 与停止策略
 │   ├── registry.yaml                # 可用策略和默认策略
 │   └── himloco/
@@ -20,7 +20,7 @@ Sim2real_master/
 │       ├── policy_compatible.onnx   # 兼容图：展开 ReduceL2、化简观测裁剪（不改权重）
 │       └── policy.rknn              # RK3588 运行模型
 ├── scripts/
-│   ├── build_noetic.sh              # Noetic 原生或容器构建
+│   ├── build_noetic.sh              # Noetic 原生构建
 │   ├── deploy.sh                    # 启动 IMU、手柄和部署节点
 │   ├── feedback.sh                  # 读取电机状态
 │   ├── set_zero.sh                  # 写入电机电气零位
@@ -31,7 +31,7 @@ Sim2real_master/
     ├── quadruped_policy/            # 观测、历史和推理后端
     ├── quadruped_fsm/               # 生命周期状态机
     ├── livelybot_serial/            # UART/CAN-FD 电机 SDK
-    ├── livelybot_bringup/            # 调零与反馈工具
+    ├── livelybot_bringup/           # 调零与反馈工具
     └── yesense_imu/                 # Yesense IMU 驱动
 ```
 
@@ -40,23 +40,27 @@ Sim2real_master/
 `config.yaml`、`metadata.yaml`、`policy.onnx`、`policy_compatible.onnx` 和
 `policy.rknn`。
 
-当前 `himloco` bundle 已用 Toolkit2 1.6.0 生成，并通过主机侧合同、CPU 和
-simulator parity 验证；RK3588 板端 `rknn_init` 和实际驱动兼容性仍需单独确认。
+当前 `himloco` bundle 使用 Toolkit2 2.3.2，板端 Runtime 已更新到 2.3.2，
+配套驱动为 0.9.8。已通过 1206 帧无动力回放验证；版本、来源及校验信息见
+`rknn/runtime_version.json`。模型转换图是当前模型的可复现输入，需与原始模型、
+RKNN 和 metadata 一同保留。
+旧模型专用的 MuJoCo domain replay 脚本和固定回放数据已移除；当前模型校验使用
+`tools/model_convert` 中的合同、golden 向量和板端回放工具。
 
 ## 构建
 
-目标环境是 Ubuntu 20.04、ROS1 Noetic 和 RK3588。开发机可先检查容器构建命令：
+目标环境是 Ubuntu 20.04、ROS1 Noetic 和 RK3588。先安装原生 Noetic 和
+`python3-catkin-tools`，再执行：
 
 ```bash
-./scripts/build_noetic.sh --dry-run
-./scripts/build_noetic.sh
+./build.sh --dry-run  # 预览命令
+./build.sh            # 编译
 ```
 
-目标板已有 Noetic 时可执行：
-
-```bash
-./scripts/build_noetic.sh --native
-```
+`./scripts/build_noetic.sh` 使用相同构建流程。两个入口均可从任意目录调用，
+构建产物写入工程根目录的 `build/` 和 `devel/`。
+可用 `--build-type Debug` 选择构建类型，或通过 `--cmake-arg '-DNAME=value'`
+传递额外 CMake 参数；依赖缺失时直接报错。
 
 安装阶段会把仓库根 `policy/` 完整安装到
 `share/quadruped_deploy/policy/`。若单独构建包，可用
@@ -86,16 +90,15 @@ SIM2REAL_POLICY_NAME=himloco ./scripts/deploy.sh
 安装态直接启动 launch 时，默认从包 share 目录解析策略树：
 
 ```bash
-roslaunch quadruped_deploy deploy_htdw_4438.launch policy_name:=himloco
+roslaunch quadruped_deploy deploy_ri_4438.launch policy_name:=himloco
 ```
 
 ### 手柄快速操作
 
-主部署 launch 会同时启动 F710 手柄节点和按键映射，不要在部署运行时再次启动
+主部署 launch 会启动自动识别手柄模式的适配器，不要在部署运行时再次启动
 `joy_teleop.launch`。首次测试时应让机器人保持机械支撑，并确认物理急停或断能装置可用。
 
-当前模式控制使用“两只扳机作为安全组合键”：配置中 LT、RT 按下时的轴值应小于
-`-0.5`。操作顺序如下：
+当前模式控制使用“两只扳机作为安全组合键”：统一输入中 LT、RT 松开为 0，按到底为 1，超过 `0.5` 视为按下。操作顺序如下：
 
 | 当前状态 | 操作 | 结果 |
 | --- | --- | --- |
@@ -106,7 +109,10 @@ roslaunch quadruped_deploy deploy_htdw_4438.launch policy_name:=himloco
 | 任意非故障状态 | 按住 LT+RT，再按住 RB | 约 3 秒完成趴下并进入 `SIT` |
 | 任意运行状态 | 按 `Center` 或 `Back` | 软件停止并回到 `IDLE` |
 
-`A/B/X/Y`、十字键和左右摇杆按下当前不参与模式切换。`Center`/`Back` 只是软件停止，
+`RUN` 下新增 LT+RT+X 左空翻、LT+RT+B 右空翻、LT+RT+A 后空翻。
+LT+RT+Y 前空翻接口已接入，但因 CPU 回放未通过而默认禁止执行。
+详见 [Stage_Wise 空翻移植说明](docs/stage_wise_flips.md)。
+十字键和左摇杆点击不参与模式切换；右摇杆点击是备用停止。`Home`/`Back` 只是软件停止，
 不能代替物理急停。
 
 启动后可用下面的命令确认手柄映射和速度命令：
@@ -128,7 +134,7 @@ rostopic echo /cmd_vel
 ```
 
 调零会改变电机电气零位。执行前需把机器人摆到
-`policy/htdw_4438_hardware.yaml` 的 `motor_zero_angles` 对应姿态，并确保没有其他
+`policy/ri_4438_hardware.yaml` 的 `motor_zero_angles` 对应姿态，并确保没有其他
 进程占用电机串口。
 
 ## HIM 策略契约
@@ -147,3 +153,9 @@ profile、metadata、ONNX 和 RKNN 必须来自同一个策略目录。模型转
 
 运行时诊断见 [诊断指南](docs/runtime_diagnostics.md)，系统接口与已知限制见
 [架构说明](docs/architecture.md)。
+
+手柄支持北通 BFM/DInput 与 XInput 自动识别、模式切换和热插拔。同一实体按键保持相同功能，
+不需要随模式修改 `policy/joy.yaml`。用 `rostopic echo /joystick_mode` 查看当前模式。
+其他设备布局可在停止部署后运行
+`python3 src/quadruped_deploy/scripts/joystick_adapter.py --calibrate`，完成一次校准后自动识别。
+详见操作文档第 12.3 节。

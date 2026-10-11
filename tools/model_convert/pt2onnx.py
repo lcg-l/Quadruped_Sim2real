@@ -1,10 +1,6 @@
 #!/usr/bin/env python3
-"""Convert a TorchScript policy to the RI-4438 HIM ONNX contract.
-
-The deployment model is normally supplied as ONNX directly. This helper is
-kept for training checkpoints that still need conversion, but it uses the
-same strict 47 x 6 = 282 input and 12-action contract as ``onnx2rknn.py``.
-"""
+"""将 TorchScript 策略转换为 RI-4438 HIM ONNX 接口。
+部署模型通常直接提供 ONNX；此工具用于仍需转换的训练检查点，并沿用 onnx2rknn.py 的严格约定：47 × 6 = 282 个输入值和 12 个动作。"""
 
 from __future__ import annotations
 
@@ -25,7 +21,7 @@ try:
         print_contract,
         validate_onnx,
     )
-except ImportError as exc:  # pragma: no cover - only reached for packaging mistakes
+except ImportError as exc:  # pragma: no cover - 仅在打包错误时执行
     print(
         "ERROR: model_contract.py is missing or cannot be imported from "
         f"{Path(__file__).resolve().parent}: {exc}",

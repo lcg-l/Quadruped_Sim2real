@@ -32,7 +32,7 @@ void setError(std::string* error, const char* message)
     }
 }
 
-}  // namespace
+}  // 命名空间结束。
 
 ObservationBuilder::ObservationBuilder(float phase_period_seconds,
                                        float moving_command_threshold,
@@ -78,8 +78,7 @@ bool ObservationBuilder::tryBuild(const ObservationInput& input,
         return false;
     }
 
-    // The actor term order is a wire contract.  Keep these offsets explicit
-    // instead of deriving them from a configurable term list.
+    // 策略观测项顺序是接口约定。显式保留这些偏移，不从可配置项列表推导。
     copyArray(input.base_angular_velocity, frame, 0);
     copyArray(input.projected_gravity, frame, 3);
     copyArray(input.command, frame, 6);
@@ -88,9 +87,7 @@ bool ObservationBuilder::tryBuild(const ObservationInput& input,
         std::hypot(input.command[0], input.command[1]) +
         std::fabs(input.command[2]);
     if (command_magnitude > moving_command_threshold_) {
-        // fmod is used rather than integer step counting so replay callers
-        // can supply a measured elapsed time.  Normalize negative replay
-        // timestamps into [0, period) as a convenience.
+        // 使用 fmod 而不是整数步计数，使回放调用者可传入测得的已运行时间；同时将负回放时间归一化到 [0, period)。
         double phase_time =
             std::fmod(input.policy_time,
                       static_cast<double>(phase_period_seconds_));
@@ -119,4 +116,4 @@ bool ObservationBuilder::tryBuild(const ObservationInput& input,
     return true;
 }
 
-}  // namespace quadruped_policy
+}  // 命名空间结束：quadruped_policy

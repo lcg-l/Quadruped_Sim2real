@@ -3,7 +3,7 @@
 #include "analysis_data.h"
 #include <ros/ros.h>
 
-/*------------------------------------------------MARCOS define------------------------------------------------*/
+/* 宏定义。 */
 
 #define PROTOCOL_FIRST_BYTE			(unsigned char)0x59
 #define PROTOCOL_SECOND_BYTE		(unsigned char)0x53
@@ -12,17 +12,17 @@
 #define PROTOCOL_SECOND_BYTE_POS		1
 
 #define PROTOCOL_TID_LEN				2
-#define PROTOCOL_MIN_LEN				7	/*header(2B) + tid(2B) + len(1B) + CK1(1B) + CK2(1B)*/
+#define PROTOCOL_MIN_LEN				7	/* 帧头（2 字节）+ tid（2 字节）+ len（1 字节）+ CK1（1 字节）+ CK2（1 字节）。 */
 
 #define CRC_CALC_START_POS				2
-#define CRC_CALC_LEN(payload_len)		((payload_len) + 3)	/*3 = tid(2B) + len(1B)*/
+#define CRC_CALC_LEN(payload_len)		((payload_len) + 3)	/* 3 字节 = tid（2 字节）+ len（1 字节）。 */
 #define PROTOCOL_CRC_DATA_POS(payload_len)			(CRC_CALC_START_POS + CRC_CALC_LEN(payload_len))
 
 #define PAYLOAD_POS						5
 
 #define SINGLE_DATA_BYTES				4
 
-/*data id define*/
+/* 数据标识定义。 */
 #define IMU_TEMP_ID             (unsigned char)0x01
 #define SECOND_IMU_TEMP_ID      (unsigned char)0x02
 #define FREE_ACCEL_ID           (unsigned char)0x11
@@ -40,14 +40,14 @@
 #define UTC_ID					(unsigned char)0x50
 #define SAMPLE_TIMESTAMP_ID		(unsigned char)0x51
 #define DATA_READY_TIMESTAMP_ID	(unsigned char)0x52
-#define LOCATION_ID				(unsigned char)0x68     /*high precision location*/
+#define LOCATION_ID				(unsigned char)0x68     /* 高精度位置。 */
 #define SPEED_ID				(unsigned char)0x70
-#define STATUS_ID				(unsigned char)0x80 	/*imu status*/
+#define STATUS_ID				(unsigned char)0x80 	/* IMU 状态。 */
 
 #define GNSS_MASTER_ID			(unsigned char)0xc0
 #define GNSS_SLAVE_ID			(unsigned char)0xf0
 
-/*length for specific data id*/
+/* 各数据标识对应的长度。 */
 #define IMU_TEMP_DATA_LEN               (unsigned char)2
 #define SECOND_IMU_TEMP_DATA_LEN        (unsigned char)2
 #define FREE_ACCEL_DATA_LEN             (unsigned char)12
@@ -65,30 +65,30 @@
 #define UTC_DATA_LEN					(unsigned char)11
 #define SAMPLE_TIMESTAMP_DATA_LEN		(unsigned char)4
 #define DATA_READY_TIMESTAMP_DATA_LEN	(unsigned char)4
-#define LOCATION_DATA_LEN				(unsigned char)20 /*high precision location data len*/
+#define LOCATION_DATA_LEN				(unsigned char)20 /* 高精度位置数据长度。 */
 #define SPEED_DATA_LEN          		(unsigned char)12
-#define STATUS_DATA_LEN					(unsigned char)1  /*imu status*/
+#define STATUS_DATA_LEN					(unsigned char)1  /* IMU 状态。 */
 
 #define GNSS_MASTER_DATA_LEN			(unsigned char)45
 #define GNSS_SLAVE_DATA_LEN				(unsigned char)6
 
-/*factor for sensor data*/
+/* 传感器数据缩放系数。 */
 #define NOT_MAG_DATA_FACTOR			0.000001f
 #define MAG_RAW_DATA_FACTOR			0.001f
 
 #define IMU_TEMP_FACTOR             0.01f
 
-/*factor for gnss data*/
+/* GNSS 数据缩放系数。 */
 #define LONG_LAT_DATA_FACTOR		0.0000001
 #define HIGH_PRECI_LONG_LAT_DATA_FACTOR 0.0000000001
 #define ALT_DATA_FACTOR				0.001f
 #define SPEED_DATA_FACTOR			0.001f
 
-/*------------------------------------------------Variables define------------------------------------------------*/
+/* 变量定义。 */
 
 protocol_info_t g_output_info;
 
-/*------------------------------------------------Functions declare------------------------------------------------*/
+/* 函数声明。 */
 
 static int16_t get_int16(uint8_t *buf, uint16_t offset);
 static int32_t get_int32(uint8_t *buf, uint16_t offset);
@@ -108,7 +108,8 @@ unsigned char parse_data_by_id(unsigned char id, unsigned char len, unsigned cha
 				ret = (unsigned char)0x1;
 				uint16_t temp = (((uint16_t)data[1]) << 8) | ((uint16_t)data[0]);
 				g_output_info.imu_temp = ((float)temp) * IMU_TEMP_FACTOR;
-				//ROS_INFO("IMU_TEMP: 0x%04x", temp);
+				// 保留的代码示例（当前未启用）：
+				// ROS_INFO("IMU_TEMP: 0x%04x", temp);
 			}
 			else
 			{
@@ -124,7 +125,8 @@ unsigned char parse_data_by_id(unsigned char id, unsigned char len, unsigned cha
 				ret = (unsigned char)0x1;
 				uint16_t temp = (((uint16_t)data[1]) << 8) | ((uint16_t)data[0]);
 				g_output_info.second_imu_temp = ((float)temp) * IMU_TEMP_FACTOR;
-				//ROS_INFO("SECOND_IMU_TEMP: 0x%04x", temp);
+				// 保留的代码示例（当前未启用）：
+				// ROS_INFO("SECOND_IMU_TEMP: 0x%04x", temp);
 			}
 			else
 			{
@@ -141,7 +143,8 @@ unsigned char parse_data_by_id(unsigned char id, unsigned char len, unsigned cha
 				g_output_info.free_accel_x = get_int32(data, 0) * NOT_MAG_DATA_FACTOR;
 				g_output_info.free_accel_y = get_int32(data, SINGLE_DATA_BYTES) * NOT_MAG_DATA_FACTOR;
 				g_output_info.free_accel_z = get_int32(data, SINGLE_DATA_BYTES * 2) * NOT_MAG_DATA_FACTOR;
-				//ROS_INFO("FREE_ACCEL, x: %f, y: %f, z: %f \r\n",g_output_info.free_accel_x,g_output_info.free_accel_y,g_output_info.free_accel_z);
+				// 保留的代码示例（当前未启用）：
+				// ROS_INFO("FREE_ACCEL, x: %f, y: %f, z: %f \r\n",g_output_info.free_accel_x,g_output_info.free_accel_y,g_output_info.free_accel_z);
 			}
 			else
 			{
@@ -223,6 +226,7 @@ unsigned char parse_data_by_id(unsigned char id, unsigned char len, unsigned cha
 				g_output_info.accel_x = get_int32(data, 0) * NOT_MAG_DATA_FACTOR;
 				g_output_info.accel_y = get_int32(data, SINGLE_DATA_BYTES) * NOT_MAG_DATA_FACTOR;
 				g_output_info.accel_z = get_int32(data, SINGLE_DATA_BYTES * 2) * NOT_MAG_DATA_FACTOR;
+				// 保留的代码示例（当前未启用）：
 				// ROS_INFO("accel x: %.3f, accel y: %.3f, accel z: %.3f", g_output_info.accel_x, g_output_info.accel_y, g_output_info.accel_z);
 			}
 			else
@@ -321,6 +325,7 @@ unsigned char parse_data_by_id(unsigned char id, unsigned char len, unsigned cha
 				g_output_info.latitude = get_int64(data, 0) * HIGH_PRECI_LONG_LAT_DATA_FACTOR;
 				g_output_info.longtidue = get_int64(data, 8) * HIGH_PRECI_LONG_LAT_DATA_FACTOR;
 				g_output_info.altidue = get_int32(data, 16) * ALT_DATA_FACTOR;
+				// 保留的代码示例（当前未启用）：
 				// ROS_INFO("location: %.3f, %.3f, %.3f", g_output_info.longtidue, g_output_info.latitude, g_output_info.altidue);
 			}
 			else
@@ -352,7 +357,8 @@ unsigned char parse_data_by_id(unsigned char id, unsigned char len, unsigned cha
 			{
 				ret = (unsigned char)0x1;
 				g_output_info.status = *data;
-				//ROS_INFO("status code: %d", g_output_info.status);
+				// 保留的代码示例（当前未启用）：
+				// ROS_INFO("status code: %d", g_output_info.status);
 			}
 			else
 			{

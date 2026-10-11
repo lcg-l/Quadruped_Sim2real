@@ -1,16 +1,7 @@
-/*
- * Standalone board-side smoke test for a converted RKNN policy.
- *
- * Loads policy.rknn through the bundled RKNN 1.6.0 runtime (librknnrt.so) and
- * replays the golden input vectors, so the real runtime -- not the Toolkit2
- * simulator -- is what accepts or rejects the converted graph.
- *
- * Usage:
- *   rknn_smoke <model.rknn> <inputs.bin> <outputs.bin>
- *
- * inputs.bin  : N_INPUTS * 282 float32, row-major
- * outputs.bin : N_INPUTS * 12  float32, row-major
- */
+/* 转换后 RKNN 策略的独立板端冒烟测试。通过附带的 RKNN 2.3.2 运行库 librknnrt.so 加载 policy.rknn 并回放基准输入，由实际运行库检验转换图，而非 Toolkit2 模拟器。
+ * 用法：rknn_smoke <model.rknn> <inputs.bin> <outputs.bin>
+ * inputs.bin：N_INPUTS × 282 个 float32，按行排列。
+ * outputs.bin：N_INPUTS × 12 个 float32，按行排列。 */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -143,7 +134,7 @@ int main(int argc, char** argv) {
         rknn_in.size = (uint32_t)(sizeof(float) * INPUT_SIZE);
         rknn_in.type = RKNN_TENSOR_FLOAT32;
         rknn_in.fmt = RKNN_TENSOR_NHWC;
-        /* Matches RknnHostIoContract: float32 host buffer, no pass-through. */
+        /* 匹配 RknnHostIoContract：主机缓冲区为 float32，禁用直通。 */
         rknn_in.pass_through = 0;
 
         result = rknn_inputs_set(context, 1, &rknn_in);

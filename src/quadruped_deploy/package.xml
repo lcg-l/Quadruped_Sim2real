@@ -18,5 +18,8 @@
   <depend>quadruped_policy</depend>
   <depend>quadruped_fsm</depend>
 
+  <exec_depend>rospy</exec_depend>
+
   <test_depend>gtest</test_depend>
+  <test_depend>python3-nose</test_depend>
 </package>

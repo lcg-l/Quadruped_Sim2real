@@ -1,7 +1,4 @@
-/*
- * Read-only motor feedback utility.
- * Prints motor firmware versions and periodically refreshes motor states.
- */
+/* 只读电机反馈工具：输出固件版本，并周期性刷新电机状态。 */
 
 #include "ros/ros.h"
 #ifndef RELEASE
@@ -98,8 +95,7 @@ void printStates(const std::vector<MotorSnapshot>& snapshots)
         }
         const double age_ms = std::max(
             0.0, ros::Time::now().toSec() - snapshot.state.time) * 1000.0;
-        // MODE_MOTOR_STATE2 carries mode/fault; these observed bytes are
-        // diagnostic evidence, not proof of their firmware semantics.
+        // MODE_MOTOR_STATE2 包含 mode/fault；观察到的字节仅是诊断证据，不能证明其固件语义。
         ROS_INFO("[%02d] %-8s board:%d port:%d id:%d mode:0x%02X fault:0x%02X pos:% .6f vel:% .6f tqe:% .6f age_ms:%7.1f %s",
                  index++,
                  snapshot.name.c_str(),
@@ -169,7 +165,7 @@ void waitForStates(livelybot_serial::robot& rb, size_t expected, double timeout_
     }
 }
 
-}  // namespace
+}  // 命名空间结束。
 
 int main(int argc, char** argv)
 {
@@ -189,8 +185,7 @@ int main(int argc, char** argv)
     query_rate_hz = std::max(1.0, query_rate_hz);
     startup_timeout_s = std::max(0.1, startup_timeout_s);
 
-    // robot::~robot() sends reset commands. Feedback must stay read-only,
-    // so intentionally do not delete this object on process exit.
+    // robot 析构函数会发送复位命令。为保持反馈工具只读，退出时故意不删除此对象。
     auto* rb_ptr = new livelybot_serial::robot();
     livelybot_serial::robot& rb = *rb_ptr;
     const size_t motor_count = rb.motor_count();

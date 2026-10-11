@@ -199,7 +199,7 @@ void encodeRecord(const ObsRecord& record, std::uint8_t* out)
                 sizeof(float) * record.joint_target.size());
 }
 
-}  // namespace
+}  // 命名空间结束。
 
 ObsRecorder::~ObsRecorder()
 {
@@ -274,7 +274,7 @@ bool ObsRecorder::start(const Config& config, const Provenance& provenance,
     base_path_ = directory + "/" + provenance_.policy_name + "-" +
                  timestampSuffix();
 
-    // Make room before creating this session so a full disk cannot truncate it.
+    // 创建本次会话前先腾出空间，避免磁盘满导致文件被截断。
     pruneOldestSessions();
 
     if (!openSessionFile(base_path_ + ".obslog", error)) {
@@ -396,8 +396,7 @@ bool ObsRecorder::writeFooter() noexcept
     const std::uint32_t length = static_cast<std::uint32_t>(footer.size());
     std::string block;
     block.reserve(4U + footer.size());
-    // Trailer layout: the JSON comes first and its length is the final four
-    // bytes, so a reader can locate the footer by seeking from the end.
+    // 尾部布局：先写 JSON，再将长度写入最后四字节，读取器便可从文件末尾定位尾部。
     block.append(footer);
     block.append(reinterpret_cast<const char*>(&length), sizeof(length));
     return writeAll(reinterpret_cast<const std::uint8_t*>(block.data()),
@@ -431,8 +430,7 @@ bool ObsRecorder::writeAll(const std::uint8_t* data, std::size_t size) noexcept
     return true;
 }
 
-// Recorded for diagnostics only.  writeAll() never runs while mutex_ is held,
-// so taking it here keeps last_error_ free of a data race with lastError().
+// 仅用于诊断。writeAll() 不在持有 mutex_ 时执行，因此此处加锁可避免 last_error_ 与 lastError() 之间的数据竞态。
 void ObsRecorder::setWriteFailure(const std::string& message) noexcept
 {
     write_failures_.fetch_add(1U);
@@ -454,14 +452,13 @@ void ObsRecorder::record(const ObsRecord& record) noexcept
             if (ring_size_ < ring_.size()) {
                 const std::size_t tail = (ring_head_ + ring_size_) % ring_.size();
                 ring_[tail] = record;
-                // The recorder owns the sequence so it stays monotonic even if
-                // the caller reuses one record struct every step.
+                // 记录器管理序号，确保调用者每步复用同一记录结构体时，序号仍然单调递增。
                 ring_[tail].record_index = next_index_++;
                 ++ring_size_;
                 queue_high_water_ = std::max(queue_high_water_, ring_size_);
                 notify = ring_size_ >= config_.batch_size;
             } else {
-                // Dropping is strictly preferable to stalling the control loop.
+                // 宁可丢弃记录，也不能阻塞控制循环。
                 ++dropped_;
             }
         }
@@ -542,7 +539,7 @@ void ObsRecorder::writerLoop() noexcept
         }
 
         if (io_failed_.load()) {
-            // A broken file must not spin; account the drained records as lost.
+            // 文件损坏后不得忙循环；将已取出的记录计为丢失。
             std::lock_guard<std::mutex> lock(mutex_);
             dropped_ += static_cast<std::uint64_t>(count);
             continue;
@@ -661,4 +658,4 @@ std::vector<std::string> ObsRecorder::files() const
     return files_;
 }
 
-}  // namespace quadruped_deploy
+}  // 命名空间结束：quadruped_deploy

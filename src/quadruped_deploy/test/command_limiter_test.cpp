@@ -116,4 +116,4 @@ TEST(CommandLimiterTest, ValidatesPoseAndGainCeilings)
     EXPECT_FALSE(quadruped_deploy::gainsWithinLimits(kp, kd, 25.0, 2.0));
 }
 
-}  // namespace
+}  // 命名空间结束。

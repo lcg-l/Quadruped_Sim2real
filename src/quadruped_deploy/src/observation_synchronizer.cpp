@@ -69,7 +69,7 @@ double interpolate(double lower, double upper, double alpha)
     return (1.0 - alpha) * lower + alpha * upper;
 }
 
-}  // namespace
+}  // 命名空间结束。
 
 void ObservationSynchronizer::pushJoints(
     const Joints& position, const Joints& velocity, const Joints& received_at,
@@ -93,7 +93,7 @@ void ObservationSynchronizer::pushJoints(
             !std::isfinite(velocity[i])) {
             continue;
         }
-        // Reading the SDK cache at 1 kHz must not create new measurements.
+        // 以 1 kHz 读取 SDK 缓存不能被当作产生了新测量。
         if (!samples.empty() &&
             (sequence[i] <= samples.back().sequence ||
              received_at[i] <= samples.back().time)) {
@@ -140,8 +140,7 @@ bool ObservationSynchronizer::sample(
     if (imu_.empty()) {
         return fail(error, "waiting for IMU samples");
     }
-    // A producer may append after the caller captured 'now'. Limit the
-    // reference time to now, even when such a sample can bracket it.
+    // 调用者捕获 now 后，生产者可能追加样本。即使该样本可作为插值包围点，参考时间仍不得超过 now。
     double time = std::min(now, imu_.back().time);
     for (const auto& samples : joints_) {
         if (samples.empty()) {
@@ -198,4 +197,4 @@ bool ObservationSynchronizer::sample(
     return true;
 }
 
-}  // namespace quadruped_deploy
+}  // 命名空间结束：quadruped_deploy

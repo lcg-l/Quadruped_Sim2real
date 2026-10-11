@@ -1,442 +1,301 @@
 #include <gtest/gtest.h>
-
 #include "quadruped_fsm/control_state_machine.h"
 
-namespace quadruped_fsm
-{
-
-namespace
-{
-
-FsmInput healthyInput()
-{
-    return FsmInput{};
-}
-
-void enableAndStand(ControlStateMachine& fsm)
-{
-    FsmOutput output = fsm.handle(ControlEvent::ENABLE_REQUEST, healthyInput());
-    ASSERT_EQ(output.state, ControlState::PRONE_ENABLED);
-    EXPECT_TRUE(output.request_hardware_enable);
-    EXPECT_TRUE(output.capture_current_pose);
-
-    output = fsm.handle(ControlEvent::TOGGLE_STAND_REQUEST, healthyInput());
+namespace quadruped_fsm {
+namespace {
+void enableAndStand(ControlStateMachine& fsm) {
+    auto output = fsm.handle(ControlEvent::STAND_REQUEST);
     ASSERT_EQ(output.state, ControlState::STANDING_UP);
     EXPECT_TRUE(output.start_pose_interpolation);
     EXPECT_EQ(output.pose_target, PoseTarget::STAND);
-
-    output = fsm.update(FsmInput{true, true, true});
-    EXPECT_EQ(output.state, ControlState::STAND_HOLD);
-    EXPECT_TRUE(output.state_changed);
+    ASSERT_EQ(fsm.update(FsmInput{true, true, true}).state, ControlState::STAND_HOLD);
 }
-
-}  // namespace
-
-TEST(ControlStateMachineTest, InitialStateIsProneAndDisabled)
-{
+void enterState(ControlStateMachine& fsm, ControlState state) {
+    switch (state) {
+        case ControlState::PRONE_DISABLED: return;
+        case ControlState::PRONE_ENABLED:
+            fsm.handle(ControlEvent::SIT_REQUEST);
+            fsm.update(FsmInput{true, true, true}); return;
+        case ControlState::STANDING_UP: fsm.handle(ControlEvent::STAND_REQUEST); return;
+        case ControlState::STAND_HOLD: enableAndStand(fsm); return;
+        case ControlState::RL_ACTIVE:
+            enableAndStand(fsm); fsm.handle(ControlEvent::TOGGLE_RUN_REQUEST); return;
+        case ControlState::LYING_DOWN: fsm.handle(ControlEvent::SIT_REQUEST); return;
+        case ControlState::FAULT_STOP: fsm.handle(ControlEvent::HARDWARE_FAULT); return;
+        case ControlState::FLIP_ACTIVE:
+            enableAndStand(fsm); fsm.handle(ControlEvent::TOGGLE_RUN_REQUEST);
+            fsm.handle(ControlEvent::BACK_FLIP_REQUEST); return;
+    }
+}
+constexpr ControlState states[] = {ControlState::PRONE_DISABLED, ControlState::PRONE_ENABLED,
+    ControlState::STANDING_UP, ControlState::STAND_HOLD, ControlState::RL_ACTIVE,
+    ControlState::LYING_DOWN, ControlState::FAULT_STOP, ControlState::FLIP_ACTIVE};
+}
+TEST(ControlStateMachineTest, InitialStateIsProneAndDisabled) {
     ControlStateMachine fsm;
-    const FsmOutput output = fsm.update();
+    auto output = fsm.update();
     EXPECT_EQ(output.state, ControlState::PRONE_DISABLED);
     EXPECT_FALSE(output.accept_policy_action);
     EXPECT_TRUE(output.zero_velocity);
     EXPECT_FALSE(output.request_stop);
 }
-
-TEST(ControlStateMachineTest, EnableOnlyCapturesAndHoldsCurrentPose)
-{
+TEST(ControlStateMachineTest, SitFromIdleInterpolatesBeforeHolding) {
     ControlStateMachine fsm;
-    const std::uint64_t initial_generation = fsm.generation();
-    const FsmOutput output = fsm.handle(ControlEvent::ENABLE_REQUEST);
-    EXPECT_EQ(output.state, ControlState::PRONE_ENABLED);
-    EXPECT_TRUE(output.request_hardware_enable);
-    EXPECT_TRUE(output.capture_current_pose);
-    EXPECT_FALSE(output.start_pose_interpolation);
-    EXPECT_GT(output.generation, initial_generation);
-    EXPECT_FALSE(output.accept_policy_action);
-}
-
-TEST(ControlStateMachineTest, EnableRequiresHealthyMotorFeedback)
-{
-    ControlStateMachine fsm;
-    FsmInput input{};
-    input.motor_feedback_healthy = false;
-    const FsmOutput output = fsm.handle(ControlEvent::ENABLE_REQUEST, input);
-    EXPECT_EQ(output.state, ControlState::PRONE_DISABLED);
-    EXPECT_FALSE(output.request_hardware_enable);
-}
-
-TEST(ControlStateMachineTest, JoystickLossStopsAndRequiresNeutralRearm)
-{
-    StateMachineConfig config{};
-    config.require_fresh_joystick_for_enable = true;
-    config.stop_on_joystick_loss = true;
-    ControlStateMachine fsm(config);
-
-    FsmInput input{};
-    ASSERT_EQ(fsm.handle(ControlEvent::ENABLE_REQUEST, input).state,
-              ControlState::PRONE_ENABLED);
-    input.joystick_fresh = false;
-    input.joystick_neutral = false;
-    FsmOutput output = fsm.update(input);
-    EXPECT_EQ(output.state, ControlState::PRONE_DISABLED);
-    EXPECT_TRUE(output.request_stop);
-    EXPECT_TRUE(output.joystick_rearm_required);
-
-    input.joystick_fresh = true;
-    output = fsm.handle(ControlEvent::ENABLE_REQUEST, input);
-    EXPECT_EQ(output.state, ControlState::PRONE_DISABLED);
-    EXPECT_FALSE(output.request_hardware_enable);
-    EXPECT_TRUE(output.joystick_rearm_required);
-
-    input.joystick_neutral = true;
-    output = fsm.handle(ControlEvent::NONE, input);
-    EXPECT_FALSE(output.joystick_rearm_required);
-    input.joystick_neutral = false;
-    output = fsm.handle(ControlEvent::ENABLE_REQUEST, input);
-    EXPECT_EQ(output.state, ControlState::PRONE_ENABLED);
-    EXPECT_TRUE(output.request_hardware_enable);
-}
-
-TEST(ControlStateMachineTest, ReferenceStartupAcceptsFirstFreshModeCommand)
-{
-    StateMachineConfig config{};
-    config.require_fresh_joystick_for_enable = true;
-    config.stop_on_joystick_loss = true;
-    ControlStateMachine fsm(config);
-    FsmInput input{};
-    input.joystick_neutral = false;
-
-    FsmOutput output = fsm.handle(ControlEvent::ENABLE_REQUEST, input);
-    EXPECT_FALSE(output.joystick_rearm_required);
-    EXPECT_EQ(output.state, ControlState::PRONE_ENABLED);
-}
-
-TEST(ControlStateMachineTest, ReferenceOperatorSequenceUsesStartRbAndLb)
-{
-    ControlStateMachine fsm;
-    FsmInput input{};
-
-    FsmOutput output = fsm.handle(ControlEvent::STAND_REQUEST, input);
-    ASSERT_EQ(output.state, ControlState::STANDING_UP);
+    auto generation = fsm.generation();
+    auto output = fsm.handle(ControlEvent::SIT_REQUEST);
+    EXPECT_EQ(output.state, ControlState::LYING_DOWN);
     EXPECT_TRUE(output.start_pose_interpolation);
-    EXPECT_EQ(output.pose_target, PoseTarget::STAND);
-
-    output = fsm.update(FsmInput{true, true, true});
-    ASSERT_EQ(output.state, ControlState::STAND_HOLD);
-
-    output = fsm.handle(ControlEvent::TOGGLE_RUN_REQUEST, input);
-    ASSERT_EQ(output.state, ControlState::RL_ACTIVE);
-    EXPECT_TRUE(output.accept_policy_action);
-
-    output = fsm.handle(ControlEvent::TOGGLE_RUN_REQUEST, input);
-    ASSERT_EQ(output.state, ControlState::STANDING_UP);
-    EXPECT_TRUE(output.start_pose_interpolation);
-
-    output = fsm.handle(ControlEvent::SIT_REQUEST, input);
-    ASSERT_EQ(output.state, ControlState::LYING_DOWN);
     EXPECT_EQ(output.pose_target, PoseTarget::PRONE);
-
-    output = fsm.update(FsmInput{true, true, true});
-    EXPECT_EQ(output.state, ControlState::PRONE_ENABLED);
+    EXPECT_GT(output.generation, generation);
+    EXPECT_EQ(fsm.update().state, ControlState::LYING_DOWN);
+    EXPECT_EQ(fsm.update(FsmInput{true, true, true}).state, ControlState::PRONE_ENABLED);
 }
-
-TEST(ControlStateMachineTest, ReferenceModeCommandsHonorActuationGate)
-{
-    ControlStateMachine fsm;
-    FsmInput input{};
-    input.actuation_permitted = false;
-
-    EXPECT_EQ(fsm.handle(ControlEvent::STAND_REQUEST, input).state,
-              ControlState::PRONE_DISABLED);
-    EXPECT_EQ(fsm.handle(ControlEvent::SIT_REQUEST, input).state,
-              ControlState::PRONE_DISABLED);
+TEST(ControlStateMachineTest, PoweredRequestsRequireHealthAndActuation) {
+    for (auto event : {ControlEvent::STAND_REQUEST, ControlEvent::SIT_REQUEST}) {
+        for (int failure = 0; failure < 4; ++failure) {
+            StateMachineConfig config;
+            config.require_healthy_imu_for_enable = true;
+            config.require_fresh_joystick_for_enable = true;
+            ControlStateMachine fsm(config);
+            FsmInput input;
+            if (failure == 0) input.motor_feedback_healthy = false;
+            if (failure == 1) input.imu_healthy = false;
+            if (failure == 2) input.actuation_permitted = false;
+            if (failure == 3) input.joystick_fresh = false;
+            auto output = fsm.handle(event, input);
+            EXPECT_EQ(output.state, ControlState::PRONE_DISABLED);
+            EXPECT_FALSE(output.start_pose_interpolation);
+        }
+    }
 }
-
-TEST(ControlStateMachineTest, ActuationGateDropLatchesActiveState)
-{
-    ControlStateMachine fsm;
-    ASSERT_EQ(fsm.handle(ControlEvent::STAND_REQUEST).state,
-              ControlState::STANDING_UP);
-    ASSERT_EQ(fsm.update(FsmInput{true, true, true}).state,
-              ControlState::STAND_HOLD);
-    ASSERT_EQ(fsm.handle(ControlEvent::TOGGLE_RUN_REQUEST).state,
-              ControlState::RL_ACTIVE);
-
-    FsmInput input{};
-    input.actuation_permitted = false;
-    const FsmOutput output = fsm.update(input);
-    EXPECT_EQ(output.state, ControlState::FAULT_STOP);
-    EXPECT_TRUE(output.request_stop);
-    EXPECT_FALSE(output.accept_policy_action);
+TEST(ControlStateMachineTest, StartupAcceptsFirstFreshModeCommand) {
+    StateMachineConfig config;
+    config.require_fresh_joystick_for_enable = true;
+    config.sit_on_joystick_loss = true;
+    ControlStateMachine fsm(config);
+    EXPECT_EQ(fsm.handle(ControlEvent::STAND_REQUEST).state, ControlState::STANDING_UP);
 }
-
-TEST(ControlStateMachineTest, UnverifiedActuationCannotEnableHardware)
-{
-    ControlStateMachine fsm;
-    FsmInput input{};
-    input.actuation_permitted = false;
-    const FsmOutput output =
-        fsm.handle(ControlEvent::ENABLE_REQUEST, input);
-    EXPECT_EQ(output.state, ControlState::PRONE_DISABLED);
-    EXPECT_FALSE(output.request_hardware_enable);
-}
-
-TEST(ControlStateMachineTest, StandAndLieTransitionsRequireInterpolationCompletion)
-{
+TEST(ControlStateMachineTest, OperatorSequenceUsesStartRbAndLb) {
     ControlStateMachine fsm;
     enableAndStand(fsm);
-
-    FsmOutput output = fsm.handle(ControlEvent::TOGGLE_RL_REQUEST);
-    EXPECT_EQ(output.state, ControlState::RL_ACTIVE);
+    auto output = fsm.handle(ControlEvent::TOGGLE_RUN_REQUEST);
+    ASSERT_EQ(output.state, ControlState::RL_ACTIVE);
     EXPECT_TRUE(output.accept_policy_action);
     EXPECT_TRUE(output.reset_policy_context);
     EXPECT_FALSE(output.zero_velocity);
-
-    output = fsm.handle(ControlEvent::TOGGLE_RL_REQUEST);
-    EXPECT_EQ(output.state, ControlState::STAND_HOLD);
-    EXPECT_FALSE(output.accept_policy_action);
+    output = fsm.handle(ControlEvent::TOGGLE_RUN_REQUEST);
+    ASSERT_EQ(output.state, ControlState::STANDING_UP);
+    EXPECT_TRUE(output.start_pose_interpolation);
     EXPECT_TRUE(output.reset_policy_context);
     EXPECT_TRUE(output.zero_velocity);
+    output = fsm.handle(ControlEvent::SIT_REQUEST);
+    ASSERT_EQ(output.state, ControlState::LYING_DOWN);
+    EXPECT_EQ(output.pose_target, PoseTarget::PRONE);
+    EXPECT_EQ(fsm.update().state, ControlState::LYING_DOWN);
+    EXPECT_EQ(fsm.update(FsmInput{true, true, true}).state, ControlState::PRONE_ENABLED);
+}
+TEST(ControlStateMachineTest, RunToggleOnlyAcceptsStandingOrRun) {
+    for (auto state : states) {
+        ControlStateMachine fsm;
+        enterState(fsm, state);
+        ASSERT_EQ(fsm.state(), state);
+        auto expected = state;
+        if (state == ControlState::STAND_HOLD || state == ControlState::STANDING_UP)
+            expected = ControlState::RL_ACTIVE;
+        if (state == ControlState::RL_ACTIVE) expected = ControlState::STANDING_UP;
+        EXPECT_EQ(fsm.handle(ControlEvent::TOGGLE_RUN_REQUEST).state, expected);
+    }
+}
+TEST(ControlStateMachineTest, RepeatedPoseRequestsDoNotRestartInterpolation) {
+    for (auto event : {ControlEvent::STAND_REQUEST, ControlEvent::SIT_REQUEST}) {
+        ControlStateMachine fsm;
+        ASSERT_TRUE(fsm.handle(event).start_pose_interpolation);
+        const auto generation = fsm.generation();
+        EXPECT_FALSE(fsm.handle(event).start_pose_interpolation);
+        EXPECT_EQ(fsm.generation(), generation);
+        fsm.update(FsmInput{true, true, true});
+        EXPECT_FALSE(fsm.handle(event).state_changed);
+    }
+}
+TEST(ControlStateMachineTest, DisableAndEmergencyStopFromEveryState) {
+    for (auto state : states) {
+        for (auto event : {ControlEvent::DISABLE_REQUEST, ControlEvent::EMERGENCY_STOP}) {
+            ControlStateMachine fsm;
+            enterState(fsm, state);
+            auto generation = fsm.generation();
+            auto output = fsm.handle(event);
+            EXPECT_EQ(output.state, state == ControlState::FAULT_STOP ? state : ControlState::PRONE_DISABLED);
+            EXPECT_GT(output.generation, generation);
+            EXPECT_TRUE(output.request_stop);
+            EXPECT_TRUE(output.zero_velocity);
+            EXPECT_FALSE(output.accept_policy_action);
+        }
+    }
+}
+TEST(ControlStateMachineTest, HealthFaultsLatchEveryPoweredState) {
+    for (auto state : states) {
+        if (state == ControlState::PRONE_DISABLED || state == ControlState::FAULT_STOP) continue;
+        for (int failure = 0; failure < 3; ++failure) {
+            ControlStateMachine fsm;
+            enterState(fsm, state);
+            FsmInput input;
+            if (failure == 0) input.motor_feedback_healthy = false;
+            if (failure == 1) input.imu_healthy = false;
+            if (failure == 2) input.actuation_permitted = false;
+            auto output = fsm.update(input);
+            EXPECT_EQ(output.state, ControlState::FAULT_STOP);
+            EXPECT_TRUE(output.request_stop);
+            for (auto event : {ControlEvent::STAND_REQUEST, ControlEvent::SIT_REQUEST,
+                               ControlEvent::TOGGLE_RUN_REQUEST, ControlEvent::DISABLE_REQUEST})
+                EXPECT_EQ(fsm.handle(event).state, ControlState::FAULT_STOP);
+        }
+    }
+}
+TEST(ControlStateMachineTest, GenerationIsMonotonicAcrossModeChanges) {
+    ControlStateMachine fsm;
+    auto generation = fsm.generation();
+    auto changed = [&](FsmOutput output) {
+        EXPECT_GT(output.generation, generation); generation = output.generation;
+    };
+    changed(fsm.handle(ControlEvent::STAND_REQUEST));
+    changed(fsm.update(FsmInput{true, true, true}));
+    changed(fsm.handle(ControlEvent::TOGGLE_RUN_REQUEST));
+    changed(fsm.handle(ControlEvent::TOGGLE_RUN_REQUEST));
+    changed(fsm.handle(ControlEvent::SIT_REQUEST));
+    changed(fsm.update(FsmInput{true, true, true}));
+    changed(fsm.handle(ControlEvent::DISABLE_REQUEST));
+}
+}  // 命名空间结束：quadruped_fsm
 
-    output = fsm.handle(ControlEvent::TOGGLE_STAND_REQUEST);
+namespace quadruped_fsm {
+TEST(ControlStateMachineTest, FlipsRequireRunAndReturnWithNewPolicyGeneration) {
+    const std::array<ControlEvent,4> events{{ControlEvent::FRONT_FLIP_REQUEST,
+        ControlEvent::LEFT_FLIP_REQUEST,ControlEvent::RIGHT_FLIP_REQUEST,ControlEvent::BACK_FLIP_REQUEST}};
+    for (std::size_t i=0;i<events.size();++i) {
+        ControlStateMachine fsm;
+        EXPECT_EQ(fsm.handle(events[i]).state,ControlState::PRONE_DISABLED);
+        enableAndStand(fsm);
+        EXPECT_EQ(fsm.handle(events[i]).state,ControlState::STAND_HOLD);
+        ASSERT_EQ(fsm.handle(ControlEvent::TOGGLE_RUN_REQUEST).state,ControlState::RL_ACTIVE);
+        auto output=fsm.handle(events[i]);
+        EXPECT_EQ(output.state,ControlState::FLIP_ACTIVE);
+        EXPECT_EQ(output.flip_motion,static_cast<FlipMotion>(i+1));
+        EXPECT_TRUE(output.reset_policy_context);
+        EXPECT_TRUE(output.zero_velocity); EXPECT_FALSE(output.accept_policy_action);
+        auto generation=output.generation;
+        EXPECT_EQ(fsm.handle(events[i]).flip_motion,FlipMotion::NONE);
+        EXPECT_EQ(fsm.handle(ControlEvent::SIT_REQUEST).state,ControlState::FLIP_ACTIVE);
+        EXPECT_EQ(fsm.handle(ControlEvent::TOGGLE_RUN_REQUEST).state,ControlState::FLIP_ACTIVE);
+        FsmInput input;input.flip_finished=true;
+        output=fsm.update(input);
+        EXPECT_EQ(output.state,ControlState::RL_ACTIVE);
+        EXPECT_GT(output.generation,generation); EXPECT_TRUE(output.reset_policy_context);
+    }
+}
+TEST(ControlStateMachineTest, FlipStillHonorsFaultStopAndJoystickLoss) {
+    for (int fault=0;fault<3;++fault) {
+        StateMachineConfig c;c.sit_on_joystick_loss=true;
+        ControlStateMachine fsm(c);enableAndStand(fsm);
+        fsm.handle(ControlEvent::TOGGLE_RUN_REQUEST);fsm.handle(ControlEvent::FRONT_FLIP_REQUEST);
+        FsmInput input;input.flip_finished=true;
+        if(fault==0) { input.imu_healthy=false; EXPECT_EQ(fsm.update(input).state,ControlState::FAULT_STOP); }
+        if(fault==1) { input.joystick_fresh=false; EXPECT_EQ(fsm.update(input).state,ControlState::LYING_DOWN); }
+        if(fault==2) { EXPECT_TRUE(fsm.handle(ControlEvent::EMERGENCY_STOP).request_stop); EXPECT_EQ(fsm.state(),ControlState::PRONE_DISABLED); }
+    }
+}
+}
+
+namespace quadruped_fsm {
+namespace {
+StateMachineConfig sitOnLossConfig() {
+    StateMachineConfig config;
+    config.require_fresh_joystick_for_enable = true;
+    config.sit_on_joystick_loss = true;
+    return config;
+}
+}
+TEST(ControlStateMachineTest, LossLowersFromRunAndCompletesWithoutJoystick) {
+    ControlStateMachine fsm(sitOnLossConfig());
+    FsmInput input;
+    fsm.handle(ControlEvent::STAND_REQUEST, input);
+    input.interpolation_finished = true;
+    fsm.update(input);
+    input.interpolation_finished = false;
+    ASSERT_EQ(fsm.handle(ControlEvent::TOGGLE_RUN_REQUEST, input).state, ControlState::RL_ACTIVE);
+    input.joystick_fresh = false;
+    auto output = fsm.update(input);
     EXPECT_EQ(output.state, ControlState::LYING_DOWN);
     EXPECT_TRUE(output.start_pose_interpolation);
     EXPECT_EQ(output.pose_target, PoseTarget::PRONE);
-
-    output = fsm.update(FsmInput{true, true, false});
-    EXPECT_EQ(output.state, ControlState::LYING_DOWN);
-    EXPECT_FALSE(output.state_changed);
-
-    output = fsm.update(FsmInput{true, true, true});
-    EXPECT_EQ(output.state, ControlState::PRONE_ENABLED);
-    EXPECT_FALSE(output.accept_policy_action);
-}
-
-TEST(ControlStateMachineTest, AAndBAreIgnoredInUnsafeStates)
-{
-    ControlStateMachine fsm;
-    EXPECT_EQ(fsm.handle(ControlEvent::TOGGLE_RL_REQUEST).state,
-              ControlState::PRONE_DISABLED);
-    EXPECT_EQ(fsm.handle(ControlEvent::TOGGLE_STAND_REQUEST).state,
-              ControlState::PRONE_DISABLED);
-
-    fsm.handle(ControlEvent::ENABLE_REQUEST);
-    EXPECT_EQ(fsm.handle(ControlEvent::TOGGLE_RL_REQUEST).state,
-              ControlState::PRONE_ENABLED);
-    EXPECT_EQ(fsm.handle(ControlEvent::TOGGLE_STAND_REQUEST).state,
-              ControlState::STANDING_UP);
-    EXPECT_EQ(fsm.handle(ControlEvent::TOGGLE_RL_REQUEST).state,
-              ControlState::STANDING_UP);
-    EXPECT_EQ(fsm.update(FsmInput{true, true, true}).state,
-              ControlState::STAND_HOLD);
-    EXPECT_EQ(fsm.handle(ControlEvent::TOGGLE_STAND_REQUEST).state,
-              ControlState::LYING_DOWN);
-    EXPECT_EQ(fsm.handle(ControlEvent::TOGGLE_RL_REQUEST).state,
-              ControlState::LYING_DOWN);
-}
-
-TEST(ControlStateMachineTest, DisableAndEmergencyStopAreImmediate)
-{
-    ControlStateMachine fsm;
-    enableAndStand(fsm);
-    EXPECT_EQ(fsm.handle(ControlEvent::TOGGLE_RL_REQUEST).state,
-              ControlState::RL_ACTIVE);
-
-    FsmOutput output = fsm.handle(ControlEvent::DISABLE_REQUEST);
-    EXPECT_EQ(output.state, ControlState::PRONE_DISABLED);
-    EXPECT_TRUE(output.request_stop);
-    EXPECT_TRUE(output.request_hardware_stop);
+    EXPECT_TRUE(output.reset_policy_context);
     EXPECT_TRUE(output.zero_velocity);
-    EXPECT_TRUE(output.reset_policy_context);
-    EXPECT_FALSE(output.accept_policy_action);
-
-    output = fsm.handle(ControlEvent::EMERGENCY_STOP);
-    EXPECT_EQ(output.state, ControlState::PRONE_DISABLED);
-    EXPECT_TRUE(output.request_stop);
+    EXPECT_FALSE(output.request_stop);
+    EXPECT_FALSE(fsm.update(input).start_pose_interpolation);
+    input.interpolation_finished = true;
+    EXPECT_EQ(fsm.update(input).state, ControlState::PRONE_ENABLED);
+    EXPECT_EQ(fsm.update(input).state, ControlState::PRONE_ENABLED);
+    EXPECT_EQ(fsm.handle(ControlEvent::STAND_REQUEST, input).state, ControlState::PRONE_ENABLED);
+    input.joystick_fresh = true;
+    EXPECT_EQ(fsm.handle(ControlEvent::STAND_REQUEST, input).state, ControlState::STANDING_UP);
 }
-
-TEST(ControlStateMachineTest, HardwareFaultIsLatchedAndCannotAutoRecover)
-{
-    ControlStateMachine fsm;
-    enableAndStand(fsm);
-    FsmOutput output = fsm.handle(ControlEvent::TOGGLE_RL_REQUEST);
-    ASSERT_EQ(output.state, ControlState::RL_ACTIVE);
-
-    output = fsm.update(FsmInput{false, true, false});
-    EXPECT_EQ(output.state, ControlState::FAULT_STOP);
+TEST(ControlStateMachineTest, LossDuringStandLowersAndHomeOverridesSit) {
+    ControlStateMachine fsm(sitOnLossConfig());
+    FsmInput input;
+    fsm.handle(ControlEvent::STAND_REQUEST, input);
+    input.joystick_fresh = false;
+    EXPECT_EQ(fsm.update(input).state, ControlState::LYING_DOWN);
+    auto output = fsm.handle(ControlEvent::EMERGENCY_STOP, input);
+    EXPECT_EQ(output.state, ControlState::PRONE_DISABLED);
     EXPECT_TRUE(output.request_stop);
-    EXPECT_FALSE(output.accept_policy_action);
-
-    output = fsm.handle(ControlEvent::ENABLE_REQUEST);
-    EXPECT_EQ(output.state, ControlState::FAULT_STOP);
-    EXPECT_FALSE(output.request_hardware_enable);
-    output = fsm.handle(ControlEvent::DISABLE_REQUEST);
-    EXPECT_EQ(output.state, ControlState::FAULT_STOP);
-    EXPECT_TRUE(output.request_stop);
+    EXPECT_EQ(fsm.update(input).state, ControlState::PRONE_DISABLED);
 }
-
-TEST(ControlStateMachineTest, GenerationInvalidatesPolicyAcrossModeChanges)
-{
-    ControlStateMachine fsm;
-    const std::uint64_t disabled_generation = fsm.generation();
-    enableAndStand(fsm);
-    const std::uint64_t stand_generation = fsm.generation();
-    EXPECT_GT(stand_generation, disabled_generation);
-
-    FsmOutput output = fsm.handle(ControlEvent::TOGGLE_RL_REQUEST);
-    const std::uint64_t rl_generation = output.generation;
-    EXPECT_GT(rl_generation, stand_generation);
-    EXPECT_TRUE(output.reset_policy_context);
-
-    output = fsm.handle(ControlEvent::TOGGLE_RL_REQUEST);
-    EXPECT_EQ(output.state, ControlState::STAND_HOLD);
-    EXPECT_GT(output.generation, rl_generation);
-    EXPECT_TRUE(output.reset_policy_context);
+TEST(ControlStateMachineTest, LossNeverEnablesIdleAndFaultsStillStop) {
+    ControlStateMachine idle(sitOnLossConfig());
+    FsmInput input;
+    input.joystick_fresh = false;
+    EXPECT_EQ(idle.update(input).state, ControlState::PRONE_DISABLED);
+    for (bool motor_fault : {false, true}) {
+        ControlStateMachine fsm(sitOnLossConfig());
+        input = FsmInput{};
+        fsm.handle(ControlEvent::STAND_REQUEST, input);
+        input.joystick_fresh = false;
+        if (motor_fault) input.motor_feedback_healthy = false;
+        else input.imu_healthy = false;
+        auto output = fsm.update(input);
+        EXPECT_EQ(output.state, ControlState::FAULT_STOP);
+        EXPECT_TRUE(output.request_stop);
+        EXPECT_FALSE(output.start_pose_interpolation);
+    }
 }
-
-TEST(ControlStateMachineTest, EveryLifecycleStateHasExplicitIllegalEventBehavior)
-{
-    ControlStateMachine fsm;
-    const FsmInput healthy = healthyInput();
-
-    // PRONE_DISABLED: only the enable chord is accepted.
-    const std::uint64_t disabled_generation = fsm.generation();
-    EXPECT_EQ(fsm.handle(ControlEvent::TOGGLE_STAND_REQUEST, healthy).state,
-              ControlState::PRONE_DISABLED);
-    EXPECT_EQ(fsm.handle(ControlEvent::TOGGLE_RL_REQUEST, healthy).state,
-              ControlState::PRONE_DISABLED);
-    EXPECT_EQ(fsm.generation(), disabled_generation);
-
-    ASSERT_EQ(fsm.handle(ControlEvent::ENABLE_REQUEST, healthy).state,
-              ControlState::PRONE_ENABLED);
-    // PRONE_ENABLED: RL cannot be entered before a completed stand.
-    const std::uint64_t enabled_generation = fsm.generation();
-    EXPECT_EQ(fsm.handle(ControlEvent::TOGGLE_RL_REQUEST, healthy).state,
-              ControlState::PRONE_ENABLED);
-    EXPECT_EQ(fsm.generation(), enabled_generation);
-
-    ASSERT_EQ(fsm.handle(ControlEvent::TOGGLE_STAND_REQUEST, healthy).state,
-              ControlState::STANDING_UP);
-    // STANDING_UP and LYING_DOWN reject both mode toggles while in motion.
-    const std::uint64_t standing_up_generation = fsm.generation();
-    EXPECT_EQ(fsm.handle(ControlEvent::TOGGLE_STAND_REQUEST, healthy).state,
-              ControlState::STANDING_UP);
-    EXPECT_EQ(fsm.handle(ControlEvent::TOGGLE_RL_REQUEST, healthy).state,
-              ControlState::STANDING_UP);
-    EXPECT_EQ(fsm.generation(), standing_up_generation);
-    EXPECT_EQ(fsm.update(FsmInput{true, true, false}).state,
-              ControlState::STANDING_UP);
-
-    ASSERT_EQ(fsm.update(FsmInput{true, true, true}).state,
-              ControlState::STAND_HOLD);
-    ASSERT_EQ(fsm.handle(ControlEvent::TOGGLE_STAND_REQUEST, healthy).state,
-              ControlState::LYING_DOWN);
-    const std::uint64_t lying_down_generation = fsm.generation();
-    EXPECT_EQ(fsm.handle(ControlEvent::TOGGLE_STAND_REQUEST, healthy).state,
-              ControlState::LYING_DOWN);
-    EXPECT_EQ(fsm.handle(ControlEvent::TOGGLE_RL_REQUEST, healthy).state,
-              ControlState::LYING_DOWN);
-    EXPECT_EQ(fsm.generation(), lying_down_generation);
-    EXPECT_EQ(fsm.update(FsmInput{true, true, false}).state,
-              ControlState::LYING_DOWN);
-    ASSERT_EQ(fsm.update(FsmInput{true, true, true}).state,
-              ControlState::PRONE_ENABLED);
-
-    // The fault state is latched. User requests cannot bypass re-enable.
-    ASSERT_EQ(fsm.handle(ControlEvent::HARDWARE_FAULT, healthy).state,
-              ControlState::FAULT_STOP);
-    const std::uint64_t fault_generation = fsm.generation();
-    EXPECT_EQ(fsm.handle(ControlEvent::ENABLE_REQUEST, healthy).state,
-              ControlState::FAULT_STOP);
-    EXPECT_EQ(fsm.handle(ControlEvent::TOGGLE_STAND_REQUEST, healthy).state,
-              ControlState::FAULT_STOP);
-    EXPECT_EQ(fsm.handle(ControlEvent::TOGGLE_RL_REQUEST, healthy).state,
-              ControlState::FAULT_STOP);
-    EXPECT_EQ(fsm.generation(), fault_generation);
+TEST(ControlStateMachineTest, LossDuringFlipLowersAfterLandingEvenIfReconnected) {
+    for (bool reconnect : {false, true}) {
+        ControlStateMachine fsm(sitOnLossConfig());
+        FsmInput input;
+        fsm.handle(ControlEvent::STAND_REQUEST, input);
+        fsm.handle(ControlEvent::TOGGLE_RUN_REQUEST, input);
+        ASSERT_EQ(fsm.handle(ControlEvent::BACK_FLIP_REQUEST, input).state, ControlState::FLIP_ACTIVE);
+        input.joystick_fresh = false;
+        EXPECT_EQ(fsm.update(input).state, ControlState::FLIP_ACTIVE);
+        input.joystick_fresh = reconnect;
+        input.flip_finished = true;
+        auto output = fsm.update(input);
+        EXPECT_EQ(output.state, ControlState::LYING_DOWN);
+        EXPECT_TRUE(output.start_pose_interpolation);
+        EXPECT_FALSE(output.accept_policy_action);
+    }
 }
-
-TEST(ControlStateMachineTest, GenerationIsMonotonicAcrossAllSafetyEdges)
-{
-    ControlStateMachine fsm;
-    const FsmInput healthy = healthyInput();
-    std::uint64_t previous_generation = fsm.generation();
-
-    auto expectNewGeneration = [&](const FsmOutput& output) {
-        EXPECT_GT(output.generation, previous_generation);
-        previous_generation = output.generation;
-    };
-
-    expectNewGeneration(fsm.handle(ControlEvent::ENABLE_REQUEST, healthy));
-    expectNewGeneration(fsm.handle(ControlEvent::TOGGLE_STAND_REQUEST, healthy));
-    expectNewGeneration(fsm.update(FsmInput{true, true, true}));
-    expectNewGeneration(fsm.handle(ControlEvent::TOGGLE_RL_REQUEST, healthy));
-    expectNewGeneration(fsm.handle(ControlEvent::TOGGLE_RL_REQUEST, healthy));
-    expectNewGeneration(fsm.handle(ControlEvent::TOGGLE_STAND_REQUEST, healthy));
-    expectNewGeneration(fsm.update(FsmInput{true, true, true}));
-    expectNewGeneration(fsm.handle(ControlEvent::DISABLE_REQUEST, healthy));
+TEST(ControlStateMachineTest, HomeAndHardwareFaultInterruptFlipDespiteJoystickLoss) {
+    for (auto event : {ControlEvent::EMERGENCY_STOP, ControlEvent::HARDWARE_FAULT}) {
+        ControlStateMachine fsm(sitOnLossConfig());
+        FsmInput input;
+        fsm.handle(ControlEvent::STAND_REQUEST, input);
+        fsm.handle(ControlEvent::TOGGLE_RUN_REQUEST, input);
+        fsm.handle(ControlEvent::LEFT_FLIP_REQUEST, input);
+        input.joystick_fresh = false;
+        auto output = fsm.handle(event, input);
+        EXPECT_TRUE(output.request_stop);
+        EXPECT_NE(output.state, ControlState::FLIP_ACTIVE);
+        EXPECT_FALSE(output.start_pose_interpolation);
+    }
 }
-
-TEST(ControlStateMachineTest, DisableStopsImmediatelyFromEveryControlState)
-{
-    const FsmInput healthy = healthyInput();
-
-    ControlStateMachine prone_disabled;
-    FsmOutput output = prone_disabled.handle(ControlEvent::DISABLE_REQUEST,
-                                             healthy);
-    EXPECT_EQ(output.state, ControlState::PRONE_DISABLED);
-    EXPECT_TRUE(output.request_stop);
-
-    ControlStateMachine prone_enabled;
-    ASSERT_EQ(prone_enabled.handle(ControlEvent::ENABLE_REQUEST, healthy).state,
-              ControlState::PRONE_ENABLED);
-    output = prone_enabled.handle(ControlEvent::DISABLE_REQUEST, healthy);
-    EXPECT_EQ(output.state, ControlState::PRONE_DISABLED);
-    EXPECT_TRUE(output.request_hardware_stop);
-
-    ControlStateMachine standing_up;
-    standing_up.handle(ControlEvent::ENABLE_REQUEST, healthy);
-    ASSERT_EQ(standing_up.handle(ControlEvent::TOGGLE_STAND_REQUEST, healthy).state,
-              ControlState::STANDING_UP);
-    output = standing_up.handle(ControlEvent::DISABLE_REQUEST, healthy);
-    EXPECT_EQ(output.state, ControlState::PRONE_DISABLED);
-    EXPECT_TRUE(output.request_stop);
-
-    ControlStateMachine stand_hold;
-    stand_hold.handle(ControlEvent::ENABLE_REQUEST, healthy);
-    stand_hold.handle(ControlEvent::TOGGLE_STAND_REQUEST, healthy);
-    ASSERT_EQ(stand_hold.update(FsmInput{true, true, true}).state,
-              ControlState::STAND_HOLD);
-    output = stand_hold.handle(ControlEvent::DISABLE_REQUEST, healthy);
-    EXPECT_EQ(output.state, ControlState::PRONE_DISABLED);
-    EXPECT_TRUE(output.request_stop);
-
-    ControlStateMachine rl_active;
-    rl_active.handle(ControlEvent::ENABLE_REQUEST, healthy);
-    rl_active.handle(ControlEvent::TOGGLE_STAND_REQUEST, healthy);
-    rl_active.update(FsmInput{true, true, true});
-    ASSERT_EQ(rl_active.handle(ControlEvent::TOGGLE_RL_REQUEST, healthy).state,
-              ControlState::RL_ACTIVE);
-    output = rl_active.handle(ControlEvent::DISABLE_REQUEST, healthy);
-    EXPECT_EQ(output.state, ControlState::PRONE_DISABLED);
-    EXPECT_TRUE(output.request_stop);
-    EXPECT_TRUE(output.reset_policy_context);
-
-    ControlStateMachine lying_down;
-    lying_down.handle(ControlEvent::ENABLE_REQUEST, healthy);
-    lying_down.handle(ControlEvent::TOGGLE_STAND_REQUEST, healthy);
-    lying_down.update(FsmInput{true, true, true});
-    ASSERT_EQ(lying_down.handle(ControlEvent::TOGGLE_STAND_REQUEST, healthy).state,
-              ControlState::LYING_DOWN);
-    output = lying_down.handle(ControlEvent::DISABLE_REQUEST, healthy);
-    EXPECT_EQ(output.state, ControlState::PRONE_DISABLED);
-    EXPECT_TRUE(output.request_stop);
-
-    ControlStateMachine fault_stop;
-    fault_stop.handle(ControlEvent::HARDWARE_FAULT, healthy);
-    ASSERT_EQ(fault_stop.state(), ControlState::FAULT_STOP);
-    output = fault_stop.handle(ControlEvent::DISABLE_REQUEST, healthy);
-    EXPECT_EQ(output.state, ControlState::FAULT_STOP);
-    EXPECT_TRUE(output.request_stop);
 }
-
-}  // namespace quadruped_fsm

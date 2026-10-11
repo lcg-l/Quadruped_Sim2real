@@ -30,8 +30,7 @@
  *
  * \section DESCRIPTION
  *
- * This provides a unix based pimpl for the Serial class. This implementation is
- * based off termios.h and uses select for multiplexing the IO ports.
+ * 此文件提供 Serial 类的 Unix 私有实现，基于 termios.h，使用 select 对 I/O 端口进行多路复用。
  *
  */
 
@@ -192,30 +191,30 @@ protected:
   void reconfigurePort ();
 
 private:
-  string port_;               // Path to the file descriptor
-  int fd_;                    // The current file descriptor
+  string port_;               // 文件描述符对应的设备路径。
+  int fd_;                    // 当前文件描述符。
 
   bool is_open_;
   bool xonxoff_;
   bool rtscts_;
 
-  Timeout timeout_;           // Timeout for read operations
-  unsigned long baudrate_;    // Baudrate
-  uint32_t byte_time_ns_;     // Nanoseconds to transmit/receive a single byte
+  Timeout timeout_;           // 读取操作超时设置。
+  unsigned long baudrate_;    // 波特率。
+  uint32_t byte_time_ns_;     // 传输或接收单个字节所需的纳秒数。
 
-  parity_t parity_;           // Parity
-  bytesize_t bytesize_;       // Size of the bytes
-  stopbits_t stopbits_;       // Stop Bits
-  flowcontrol_t flowcontrol_; // Flow Control
+  parity_t parity_;           // 奇偶校验。
+  bytesize_t bytesize_;       // 数据位数。
+  stopbits_t stopbits_;       // 停止位。
+  flowcontrol_t flowcontrol_; // 流控方式。
 
-  // Mutex used to lock the read functions
+  // 读取函数使用的互斥锁。
   pthread_mutex_t read_mutex;
-  // Mutex used to lock the write functions
+  // 写入函数使用的互斥锁。
   pthread_mutex_t write_mutex;
 };
 
 }
 
-#endif // SERIAL_IMPL_UNIX_H
+#endif // 头文件保护结束：SERIAL_IMPL_UNIX_H。
 
-#endif // !defined(_WIN32)
+#endif // 条件编译分支结束：!defined(_WIN32)。

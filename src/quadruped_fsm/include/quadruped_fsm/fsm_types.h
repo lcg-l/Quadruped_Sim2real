@@ -20,25 +20,26 @@ enum class ControlState : std::uint8_t
     RL_ACTIVE = 4U,
     LYING_DOWN = 5U,
     FAULT_STOP = 6U,
+    FLIP_ACTIVE = 7U,
 };
 
 enum class ControlEvent : std::uint8_t
 {
     NONE = 0U,
-    ENABLE_REQUEST = 1U,
     DISABLE_REQUEST = 2U,
-    TOGGLE_STAND_REQUEST = 3U,
-    TOGGLE_RL_REQUEST = 4U,
     EMERGENCY_STOP = 5U,
     HARDWARE_FAULT = 6U,
 
-    // Reference-project operator semantics.  These are deliberately kept
-    // separate from the legacy events above so the public FSM API remains
-    // source-compatible with the safety tests and non-ROS callers.
     STAND_REQUEST = 7U,
     SIT_REQUEST = 8U,
     TOGGLE_RUN_REQUEST = 9U,
+    FRONT_FLIP_REQUEST = 10U,
+    LEFT_FLIP_REQUEST = 11U,
+    RIGHT_FLIP_REQUEST = 12U,
+    BACK_FLIP_REQUEST = 13U,
 };
+
+enum class FlipMotion : std::uint8_t { NONE, FRONT, LEFT, RIGHT, BACK };
 
 enum class PoseTarget : std::uint8_t
 {
@@ -47,9 +48,7 @@ enum class PoseTarget : std::uint8_t
     PRONE = 2U,
 };
 
-// A transport-neutral snapshot of the sim2real_msg/Joy message.  Trigger
-// thresholding is intentionally done by the ROS adapter; the FSM package
-// receives debounced logical trigger states.
+// 与传输无关的 sim2real_msg/Joy 消息快照。扳机阈值处理由 ROS 适配器完成；FSM 接收去抖后的逻辑扳机状态。
 struct JoystickSnapshot
 {
     bool lt_pressed{false};
@@ -60,10 +59,11 @@ struct JoystickSnapshot
     bool rb_pressed{false};
     bool a_pressed{false};
     bool b_pressed{false};
+    bool x_pressed{false};
+    bool y_pressed{false};
     bool center_pressed{false};
 
-    // Axes are normalized to [-1, 1].  Positive vertical is the configured
-    // positive vel_x direction; adapters may invert an axis in JoystickConfig.
+    // 轴归一化到 [-1, 1]。纵轴正方向对应配置的 vel_x 正方向；适配器可通过 JoystickConfig 反转轴。
     double left_x{0.0};
     double left_y{0.0};
     double right_x{0.0};
@@ -87,43 +87,31 @@ struct VelocityCommand
     double ang{0.0};
 };
 
-// Inputs consumed by the state machine.  The deployment node owns the
-// health monitors and supplies a snapshot; the FSM never reads hardware.
+// 状态机输入。部署节点维护健康监控并提供快照；FSM 不直接读取硬件。
 struct FsmInput
 {
     bool motor_feedback_healthy{true};
     bool imu_healthy{true};
     bool interpolation_finished{false};
     bool joystick_fresh{true};
-    bool joystick_neutral{true};
     bool actuation_permitted{true};
+    bool flip_finished{false};
 };
 
-// Output flags are edge/action requests for the deployment coordinator,
-// except accept_policy_action and zero_velocity, which are level gates.
-// request_hardware_stop and zero_velocity_command are compatibility aliases
-// kept synchronized with request_stop and zero_velocity.
+// 输出标志通常表示交给部署协调器的边沿或动作请求；accept_policy_action 和 zero_velocity 则是持续状态门控。
 struct FsmOutput
 {
     ControlState state{ControlState::PRONE_DISABLED};
     bool state_changed{false};
 
-    bool request_hardware_enable{false};
+    FlipMotion flip_motion{FlipMotion::NONE};
     bool request_stop{false};
-    bool request_hardware_stop{false};
     bool reset_policy_context{false};
     bool accept_policy_action{false};
     bool zero_velocity{true};
-    bool zero_velocity_command{true};
 
     bool start_pose_interpolation{false};
-    bool capture_current_pose{false};
     PoseTarget pose_target{PoseTarget::NONE};
-
-    // A joystick timeout is recoverable only after a fresh frame with every
-    // motion/arming control released.  This flag is a level indication for
-    // diagnostics; it never enables hardware by itself.
-    bool joystick_rearm_required{false};
 
     std::uint64_t generation{0U};
 };
@@ -132,6 +120,6 @@ const char* controlStateName(ControlState state) noexcept;
 const char* controlEventName(ControlEvent event) noexcept;
 const char* poseTargetName(PoseTarget target) noexcept;
 
-}  // namespace quadruped_fsm
+}  // 命名空间结束：quadruped_fsm
 
-#endif  // QUADRUPED_FSM_FSM_TYPES_H
+#endif  // 头文件保护结束：QUADRUPED_FSM_FSM_TYPES_H。

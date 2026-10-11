@@ -26,7 +26,7 @@ ObservationInput sampleInput()
     return input;
 }
 
-}  // namespace
+}  // 命名空间结束。
 
 TEST(ObservationBuilderTest, EmitsTheTrainingTermOrderAndNoExtraScaling)
 {
@@ -40,7 +40,7 @@ TEST(ObservationBuilderTest, EmitsTheTrainingTermOrderAndNoExtraScaling)
     EXPECT_FLOAT_EQ(frame[6], 0.3F);
     EXPECT_FLOAT_EQ(frame[8], 0.2F);
 
-    // 0.15 / 0.6 is one quarter of a cycle.
+    // 0.15 / 0.6 对应四分之一个周期。
     EXPECT_NEAR(frame[9], 1.0F, 1.0e-6F);
     EXPECT_NEAR(frame[10], 0.0F, 1.0e-6F);
 
@@ -65,7 +65,7 @@ TEST(ObservationBuilderTest, StaticCommandZerosPhaseAtTheInclusiveThreshold)
 TEST(ObservationBuilderTest, PhaseWrapsUsingElapsedTime)
 {
     ObservationInput input = sampleInput();
-    input.policy_time = 0.75;  // Equivalent to 0.15 modulo 0.6.
+    input.policy_time = 0.75;  // 模 0.6 后等价于 0.15。
     const ObservationFrame wrapped = ObservationBuilder().build(input);
     EXPECT_NEAR(wrapped[9], 1.0F, 1.0e-6F);
     EXPECT_NEAR(wrapped[10], 0.0F, 1.0e-6F);
@@ -87,4 +87,4 @@ TEST(ObservationBuilderTest, ConstructorRejectsInvalidContractParameters)
     EXPECT_THROW(ObservationBuilder(0.6F, -0.1F), std::invalid_argument);
 }
 
-}  // namespace quadruped_policy
+}  // 命名空间结束：quadruped_policy

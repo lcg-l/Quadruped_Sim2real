@@ -1,5 +1,0 @@
-serial
-/home/hightorque/Sim2real_master/devel/.private/serial/share/serial/cmake/serialConfig-version.cmake /home/hightorque/Sim2real_master/devel/share/serial/cmake/serialConfig-version.cmake
-/home/hightorque/Sim2real_master/devel/.private/serial/share/serial/cmake/serialConfig.cmake /home/hightorque/Sim2real_master/devel/share/serial/cmake/serialConfig.cmake
-/home/hightorque/Sim2real_master/devel/.private/serial/lib/libserial.so /home/hightorque/Sim2real_master/devel/lib/libserial.so
-/home/hightorque/Sim2real_master/devel/.private/serial/lib/pkgconfig/serial.pc /home/hightorque/Sim2real_master/devel/lib/pkgconfig/serial.pc

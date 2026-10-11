@@ -50,16 +50,16 @@ double JoystickInterpreter::applyDeadzone(const double value, const double deadz
 
 ControlEvent JoystickInterpreter::update(const JoystickSnapshot& snapshot) noexcept
 {
-    // Center is a level stop command in the reference project. Keeping it
-    // level-triggered also prevents a held stop button from being followed by
-    // a new powered command on the next frame.
+    // 参考项目中 Center 是电平停止命令。保持电平触发也可防止停止按钮持续按住时，下一帧又接受新的带电命令。
+    if (!snapshot.start_pressed) suppress_start_ = false;
+    if (!snapshot.rb_pressed) suppress_rb_ = false;
+    if (!snapshot.lb_pressed) suppress_lb_ = false;
     const bool center_event = snapshot.center_pressed;
     const bool back_event = snapshot.back_pressed && !previous_.back_pressed;
 
-    // The reference controller uses both triggers as an arm switch.  Start
-    // and RB are level commands; transitionTo() makes holding either one
-    // harmless after the requested state has been reached.  LB is the only
-    // mode button that needs a latch because it toggles RUN.
+    // 参考控制器将双扳机用作使能开关。Start 和 RB 为电平命令，transitionTo() 保证达到目标状态后持续按住不会重复切换。LB 用于切换 RUN，因此需要锁存。
+    const bool face_edge = !previous_.a_pressed && !previous_.b_pressed &&
+                           !previous_.x_pressed && !previous_.y_pressed;
     previous_ = snapshot;
 
     if (center_event) {
@@ -73,18 +73,26 @@ ControlEvent JoystickInterpreter::update(const JoystickSnapshot& snapshot) noexc
         lb_latch_ = false;
         return ControlEvent::NONE;
     }
-    if (snapshot.start_pressed) {
+    if (snapshot.start_pressed && !suppress_start_) {
         return ControlEvent::STAND_REQUEST;
     }
-    if (snapshot.rb_pressed) {
+    if (snapshot.rb_pressed && !suppress_rb_) {
         return ControlEvent::SIT_REQUEST;
     }
-    if (snapshot.lb_pressed && !lb_latch_) {
+    if (snapshot.lb_pressed && !lb_latch_ && !suppress_lb_) {
         lb_latch_ = true;
         return ControlEvent::TOGGLE_RUN_REQUEST;
     }
     if (!snapshot.lb_pressed) {
         lb_latch_ = false;
+    }
+    const int faces = int(snapshot.a_pressed) + int(snapshot.b_pressed) +
+                      int(snapshot.x_pressed) + int(snapshot.y_pressed);
+    if (!snapshot.lb_pressed && face_edge && faces == 1) {
+        if (snapshot.y_pressed) return ControlEvent::FRONT_FLIP_REQUEST;
+        if (snapshot.x_pressed) return ControlEvent::LEFT_FLIP_REQUEST;
+        if (snapshot.b_pressed) return ControlEvent::RIGHT_FLIP_REQUEST;
+        if (snapshot.a_pressed) return ControlEvent::BACK_FLIP_REQUEST;
     }
     return ControlEvent::NONE;
 }
@@ -102,10 +110,21 @@ VelocityCommand JoystickInterpreter::velocityCommand(const JoystickSnapshot& sna
     return command;
 }
 
+void JoystickInterpreter::synchronize(const JoystickSnapshot& snapshot) noexcept
+{
+    previous_ = snapshot;
+    previous_.back_pressed = false;  // Back 与 Home 一样可立即使用。
+    lb_latch_ = snapshot.lb_pressed;
+    suppress_start_ = snapshot.start_pressed;
+    suppress_rb_ = snapshot.rb_pressed;
+    suppress_lb_ = snapshot.lb_pressed;
+}
+
 void JoystickInterpreter::reset() noexcept
 {
     previous_ = JoystickSnapshot{};
     lb_latch_ = false;
+    suppress_start_ = suppress_rb_ = suppress_lb_ = false;
 }
 
-}  // namespace quadruped_fsm
+}  // 命名空间结束：quadruped_fsm

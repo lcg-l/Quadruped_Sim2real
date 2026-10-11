@@ -15,7 +15,7 @@ void setError(std::string* error, const std::string& value)
     }
 }
 
-}  // namespace
+}  // 命名空间结束。
 
 bool poseWithinJointLimits(const CommandJointArray& pose,
                            const CommandJointArray& joint_lower,
@@ -151,4 +151,4 @@ bool limitPolicyCommand(const CommandAction& raw_action,
     return true;
 }
 
-}  // namespace quadruped_deploy
+}  // 命名空间结束：quadruped_deploy
