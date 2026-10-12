@@ -3,7 +3,7 @@
 #include <vector>
 
 #include <gtest/gtest.h>
-#include <ros/ros.h>
+#include <quadruped_common/parameters.h>
 
 #include "livelybot_serial/hardware/motor.h"
 
@@ -12,19 +12,19 @@ namespace
 
 void initializeRosForTest()
 {
-    if (!ros::isInitialized())
+    if (!rclcpp::ok())
     {
         int argc = 1;
         char node_name[] = "livelybot_serial_motor_snapshot_test";
         char* argv[] = {node_name, nullptr};
-        ros::init(argc, argv, node_name, ros::init_options::NoSigintHandler);
+        rclcpp::init(argc, argv);
     }
 }
 
 TEST(MotorSnapshot, ReturnsAValueCopyWithAllFeedbackFields)
 {
     initializeRosForTest();
-    motor target(1, 1, 1, nullptr, 1);
+    motor target(std::make_shared<rclcpp::Node>("motor_test"), 1, 1, 1, nullptr, 1);
     target.set_motor_type(mGeneral);
     target.fresh_data(0x91U, 0x04U, 1000, -200, 30);
 
@@ -41,7 +41,7 @@ TEST(MotorSnapshot, ReturnsAValueCopyWithAllFeedbackFields)
 TEST(MotorSnapshot, ReceiveSequenceAdvancesOnPacketsNotCacheReads)
 {
     initializeRosForTest();
-    motor target(1, 1, 1, nullptr, 1);
+    motor target(std::make_shared<rclcpp::Node>("motor_test"), 1, 1, 1, nullptr, 1);
     target.set_motor_type(mGeneral);
     std::uint64_t sequence = 99U;
     double received = -1.0;
@@ -70,7 +70,7 @@ TEST(MotorSnapshot, ReceiveSequenceAdvancesOnPacketsNotCacheReads)
 TEST(MotorSnapshot, SequenceAndStateAreCopiedUnderTheSameLock)
 {
     initializeRosForTest();
-    motor target(1, 1, 1, nullptr, 1);
+    motor target(std::make_shared<rclcpp::Node>("motor_test"), 1, 1, 1, nullptr, 1);
     target.set_motor_type(mGeneral);
     std::atomic<bool> running{true};
     std::atomic<unsigned int> invalid{0U};
@@ -99,10 +99,12 @@ TEST(MotorSnapshot, SequenceAndStateAreCopiedUnderTheSameLock)
 TEST(MotorSnapshot, ConcurrentUpdatesNeverExposePartiallyWrittenState)
 {
     initializeRosForTest();
-    motor target(1, 1, 1, nullptr, 1);
+    motor target(std::make_shared<rclcpp::Node>("motor_test"), 1, 1, 1, nullptr, 1);
     target.set_motor_type(mGeneral);
     std::atomic<bool> running{true};
     std::atomic<unsigned int> invalid{0U};
+    // Seed a received sample before readers start; the initial cache is intentionally stale.
+    target.fresh_data(0U, 0U, 0, 0, 0);
 
     std::vector<std::thread> readers;
     for (int i = 0; i < 4; ++i)

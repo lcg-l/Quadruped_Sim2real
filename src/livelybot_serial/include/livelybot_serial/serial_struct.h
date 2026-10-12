@@ -1,13 +1,9 @@
 #ifndef _SERIAL_STRUCT_H_
 #define _SERIAL_STRUCT_H_
 #include <stdint.h>
-#ifndef RELEASE
-#include "crc16.h"
-#include "crc8.h"
-#else
-#include "crc/crc16.h"
-#include "crc/crc8.h"
-#endif
+#include "livelybot_serial/crc/crc16.h"
+#include "livelybot_serial/crc/crc8.h"
+
 
 #define  CDC_TR_MESSAGE_DATA_LEN    256
 
@@ -47,13 +43,13 @@
 
 #define COMBINE_VERSION(major, minor, patch) (((major) << 12) | ((minor) << 4) | (patch))
 
-typedef enum 
+typedef enum
 {
     fun_v1 = 1,  // v3
     fun_v2,      // v4 电机模式和错误码
     fun_v3,      // v4 5参数可选电机不响应
     fun_v4,      // v4 1701
-    fun_v5,      // v4 
+    fun_v5,      // v4
     fun_v6,
     fun_v7,
     fun_v8,
@@ -63,14 +59,14 @@ typedef enum
 } fun_version;
 
 #pragma pack(1)
-typedef struct 
+typedef struct
 {
     int16_t pos;
     int16_t val;
     int16_t tqe;
 } motor_pos_val_tqe_s;
 
-typedef struct 
+typedef struct
 {
     int16_t pos;
     int16_t val;
@@ -79,7 +75,7 @@ typedef struct
     int16_t rkd;
 } motor_pos_val_tqe_rpd_s;
 
-typedef struct 
+typedef struct
 {
     int16_t pos;
     int16_t val;
@@ -89,7 +85,7 @@ typedef struct
     int16_t kd;
 } motor_pos_val_tqe_pid_s;
 
-typedef struct 
+typedef struct
 {
     int16_t pos;
     int16_t val;
@@ -97,14 +93,14 @@ typedef struct
     int16_t rkd;
 } motor_pos_val_rpd_s;
 
-typedef struct 
+typedef struct
 {
     int16_t pos;
     int16_t val;
     int16_t acc;
 } motor_pos_val_acc_s;
 
-typedef struct 
+typedef struct
 {
     uint8_t id;
     int16_t pos;
@@ -122,15 +118,15 @@ typedef struct
     int16_t tqe;
 } cdc_rx_motor_state2_s;
 
-typedef struct 
+typedef struct
 {
     uint8_t id;
     uint8_t major;
-    uint8_t minor; 
+    uint8_t minor;
     uint8_t patch;
 } cdc_rx_motor_version_s;
 
-typedef struct 
+typedef struct
 {
     uint8_t head;
     uint8_t cmd;
@@ -142,7 +138,7 @@ typedef struct
 
 typedef struct
 {
-    union 
+    union
     {
         cdc_tr_message_head_data_s s;
         uint8_t data[sizeof(cdc_tr_message_head_data_s)];
@@ -172,7 +168,7 @@ typedef struct
 } cdc_tr_message_data_s;
 
 
-typedef struct 
+typedef struct
 {
     cdc_tr_message_head_s head;
     cdc_tr_message_data_s data;

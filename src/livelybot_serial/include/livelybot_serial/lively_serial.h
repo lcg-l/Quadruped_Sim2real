@@ -1,14 +1,11 @@
 #ifndef _LIVELY_SERIAL_H_
 #define _LIVELY_SERIAL_H_
 
-#include "serial_struct.h"
+#include "livelybot_serial/serial_struct.h"
 #include "serial/serial.h"
-#include "ros/ros.h"
-#ifndef RELEASE
-#include "motor.h"
-#else
-#include "hardware/motor.h"
-#endif
+#include <quadruped_common/parameters.h>
+#include "livelybot_serial/hardware/motor.h"
+
 #include <atomic>
 #include <chrono>
 #include <map>

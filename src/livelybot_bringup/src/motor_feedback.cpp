@@ -1,11 +1,8 @@
 /* 只读电机反馈工具：输出固件版本，并周期性刷新电机状态。 */
 
-#include "ros/ros.h"
-#ifndef RELEASE
-#include "robot.h"
-#else
+#include <quadruped_common/parameters.h>
 #include "livelybot_serial/hardware/robot.h"
-#endif
+
 
 #include <algorithm>
 #include <cmath>
@@ -64,11 +61,11 @@ int countStates(const std::vector<MotorSnapshot>& snapshots)
 
 void printVersions(const std::vector<MotorSnapshot>& snapshots)
 {
-    ROS_INFO("\033[1;33m========== Motor Versions ==========\033[0m");
+    RCLCPP_INFO(rclcpp::get_logger("livelybot_bringup"), "\033[1;33m========== Motor Versions ==========\033[0m");
     int index = 0;
     for (const MotorSnapshot& snapshot : snapshots) {
         const char* status = versionReceived(snapshot.version) ? "ok" : "missing";
-        ROS_INFO("[%02d] %-8s board:%d port:%d id:%d version:%d.%d.%d %s",
+        RCLCPP_INFO(rclcpp::get_logger("livelybot_bringup"), "[%02d] %-8s board:%d port:%d id:%d version:%d.%d.%d %s",
                  index++,
                  snapshot.name.c_str(),
                  snapshot.canboard,
@@ -79,24 +76,24 @@ void printVersions(const std::vector<MotorSnapshot>& snapshots)
                  snapshot.version.patch,
                  status);
     }
-    ROS_INFO("\033[1;33m====================================\033[0m");
+    RCLCPP_INFO(rclcpp::get_logger("livelybot_bringup"), "\033[1;33m====================================\033[0m");
 }
 
 void printStates(const std::vector<MotorSnapshot>& snapshots)
 {
-    ROS_INFO("\033[1;36m========== Motor Feedback ==========\033[0m");
+    RCLCPP_INFO(rclcpp::get_logger("livelybot_bringup"), "\033[1;36m========== Motor Feedback ==========\033[0m");
     int index = 0;
     for (const MotorSnapshot& snapshot : snapshots) {
         if (!stateReceived(snapshot.state)) {
-            ROS_WARN("[%02d] %-8s board:%d port:%d id:%d feedback unavailable/stale",
+            RCLCPP_WARN(rclcpp::get_logger("livelybot_bringup"), "[%02d] %-8s board:%d port:%d id:%d feedback unavailable/stale",
                      index++, snapshot.name.c_str(), snapshot.canboard,
                      snapshot.canport, snapshot.id);
             continue;
         }
         const double age_ms = std::max(
-            0.0, ros::Time::now().toSec() - snapshot.state.time) * 1000.0;
+            0.0, quadruped_common::system_now().seconds() - snapshot.state.time) * 1000.0;
         // MODE_MOTOR_STATE2 包含 mode/fault；观察到的字节仅是诊断证据，不能证明其固件语义。
-        ROS_INFO("[%02d] %-8s board:%d port:%d id:%d mode:0x%02X fault:0x%02X pos:% .6f vel:% .6f tqe:% .6f age_ms:%7.1f %s",
+        RCLCPP_INFO(rclcpp::get_logger("livelybot_bringup"), "[%02d] %-8s board:%d port:%d id:%d mode:0x%02X fault:0x%02X pos:% .6f vel:% .6f tqe:% .6f age_ms:%7.1f %s",
                  index++,
                  snapshot.name.c_str(),
                  snapshot.canboard,
@@ -110,27 +107,27 @@ void printStates(const std::vector<MotorSnapshot>& snapshots)
                  age_ms,
                  "ok");
     }
-    ROS_INFO("\033[1;36m====================================\033[0m");
+    RCLCPP_INFO(rclcpp::get_logger("livelybot_bringup"), "\033[1;36m====================================\033[0m");
 }
 
 void waitForVersions(livelybot_serial::robot& rb, size_t expected, double timeout_s)
 {
-    const ros::Time deadline = ros::Time::now() + ros::Duration(timeout_s);
+    const rclcpp::Time deadline = quadruped_common::system_now() + rclcpp::Duration::from_seconds(timeout_s);
     int last_count = -1;
 
-    while (ros::ok() && ros::Time::now() < deadline) {
+    while (rclcpp::ok() && quadruped_common::system_now() < deadline) {
         rb.send_get_motor_version_cmd();
-        ros::Duration(0.1).sleep();
-        ros::spinOnce();
+        rclcpp::sleep_for(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::duration<double>(0.1)));
+
 
         std::vector<MotorSnapshot> snapshots;
         if (!collectSnapshots(rb, snapshots)) {
-            ROS_WARN_THROTTLE(1.0, "Motor version snapshot is temporarily unavailable");
+            RCLCPP_WARN_THROTTLE(rclcpp::get_logger("livelybot_bringup"), quadruped_common::steady_clock(), 1000, "Motor version snapshot is temporarily unavailable");
             continue;
         }
         const int count = countVersions(snapshots);
         if (count != last_count) {
-            ROS_INFO("Motor version responses: %d/%zu", count, expected);
+            RCLCPP_INFO(rclcpp::get_logger("livelybot_bringup"), "Motor version responses: %d/%zu", count, expected);
             last_count = count;
         }
         if (static_cast<size_t>(count) == expected) {
@@ -141,22 +138,22 @@ void waitForVersions(livelybot_serial::robot& rb, size_t expected, double timeou
 
 void waitForStates(livelybot_serial::robot& rb, size_t expected, double timeout_s)
 {
-    const ros::Time deadline = ros::Time::now() + ros::Duration(timeout_s);
+    const rclcpp::Time deadline = quadruped_common::system_now() + rclcpp::Duration::from_seconds(timeout_s);
     int last_count = -1;
 
-    while (ros::ok() && ros::Time::now() < deadline) {
+    while (rclcpp::ok() && quadruped_common::system_now() < deadline) {
         rb.send_get_motor_state_cmd();
-        ros::Duration(0.05).sleep();
-        ros::spinOnce();
+        rclcpp::sleep_for(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::duration<double>(0.05)));
+
 
         std::vector<MotorSnapshot> snapshots;
         if (!collectSnapshots(rb, snapshots)) {
-            ROS_WARN_THROTTLE(1.0, "Motor state snapshot is temporarily unavailable");
+            RCLCPP_WARN_THROTTLE(rclcpp::get_logger("livelybot_bringup"), quadruped_common::steady_clock(), 1000, "Motor state snapshot is temporarily unavailable");
             continue;
         }
         const int count = countStates(snapshots);
         if (count != last_count) {
-            ROS_INFO("Motor state responses: %d/%zu", count, expected);
+            RCLCPP_INFO(rclcpp::get_logger("livelybot_bringup"), "Motor state responses: %d/%zu", count, expected);
             last_count = count;
         }
         if (static_cast<size_t>(count) == expected) {
@@ -169,71 +166,71 @@ void waitForStates(livelybot_serial::robot& rb, size_t expected, double timeout_
 
 int main(int argc, char** argv)
 {
-    ros::init(argc, argv, "motor_feedback");
-    ros::NodeHandle private_nh("~");
+    rclcpp::init(argc, argv);
+    auto node = std::make_shared<rclcpp::Node>("motor_feedback");
+    auto private_nh = node;
 
     double print_rate_hz = 2.0;
     double query_rate_hz = 50.0;
     double startup_timeout_s = 3.0;
     bool once = false;
-    private_nh.param("print_rate_hz", print_rate_hz, print_rate_hz);
-    private_nh.param("query_rate_hz", query_rate_hz, query_rate_hz);
-    private_nh.param("startup_timeout_s", startup_timeout_s, startup_timeout_s);
-    private_nh.param("once", once, once);
+    quadruped_common::param(private_nh, "print_rate_hz", print_rate_hz, print_rate_hz);
+    quadruped_common::param(private_nh, "query_rate_hz", query_rate_hz, query_rate_hz);
+    quadruped_common::param(private_nh, "startup_timeout_s", startup_timeout_s, startup_timeout_s);
+    quadruped_common::param(private_nh, "once", once, once);
 
     print_rate_hz = std::max(0.2, print_rate_hz);
     query_rate_hz = std::max(1.0, query_rate_hz);
     startup_timeout_s = std::max(0.1, startup_timeout_s);
 
-    // robot 析构函数会发送复位命令。为保持反馈工具只读，退出时故意不删除此对象。
-    auto* rb_ptr = new livelybot_serial::robot();
-    livelybot_serial::robot& rb = *rb_ptr;
+    // 反馈工具只读；正常释放线程和串口，但不在退出时向电机发送停止帧。
+    livelybot_serial::robot rb(node, false);
     const size_t motor_count = rb.motor_count();
     if (motor_count == 0U) {
-        ROS_ERROR("Motor topology is not ready: %s", rb.last_error().c_str());
+        RCLCPP_ERROR(rclcpp::get_logger("livelybot_bringup"), "Motor topology is not ready: %s", rb.last_error().c_str());
         return 1;
     }
-    ROS_INFO("\033[1;32mMotor feedback started. motors:%zu query_rate:%.1fHz print_rate:%.1fHz\033[0m",
+    RCLCPP_INFO(rclcpp::get_logger("livelybot_bringup"), "\033[1;32mMotor feedback started. motors:%zu query_rate:%.1fHz print_rate:%.1fHz\033[0m",
              motor_count, query_rate_hz, print_rate_hz);
 
     waitForVersions(rb, motor_count, startup_timeout_s);
     std::vector<MotorSnapshot> snapshots;
     if (!collectSnapshots(rb, snapshots)) {
-        ROS_ERROR("Unable to read motor version snapshots");
+        RCLCPP_ERROR(rclcpp::get_logger("livelybot_bringup"), "Unable to read motor version snapshots");
         return 1;
     }
     const int version_count = countVersions(snapshots);
     if (static_cast<size_t>(version_count) != motor_count) {
-        ROS_WARN("Only received motor versions from %d/%zu motors", version_count, motor_count);
+        RCLCPP_WARN(rclcpp::get_logger("livelybot_bringup"), "Only received motor versions from %d/%zu motors", version_count, motor_count);
     }
     printVersions(snapshots);
 
     waitForStates(rb, motor_count, startup_timeout_s);
     if (!collectSnapshots(rb, snapshots)) {
-        ROS_ERROR("Unable to read motor state snapshots");
+        RCLCPP_ERROR(rclcpp::get_logger("livelybot_bringup"), "Unable to read motor state snapshots");
         return 1;
     }
     const int state_count = countStates(snapshots);
     if (static_cast<size_t>(state_count) != motor_count) {
-        ROS_WARN("Only received motor states from %d/%zu motors. Check /dev/ttyACM order, permissions, power, and CAN wiring.",
+        RCLCPP_WARN(rclcpp::get_logger("livelybot_bringup"), "Only received motor states from %d/%zu motors. Check /dev/ttyACM order, permissions, power, and CAN wiring.",
                  state_count, motor_count);
     }
     printStates(snapshots);
 
-    ros::Rate query_rate(query_rate_hz);
-    const ros::Duration print_period(1.0 / print_rate_hz);
-    ros::Time next_print = ros::Time::now() + print_period;
+    rclcpp::WallRate query_rate(query_rate_hz);
+    const auto print_period = rclcpp::Duration::from_seconds(1.0 / print_rate_hz);
+    rclcpp::Time next_print = quadruped_common::system_now() + print_period;
 
-    while (ros::ok()) {
+    while (rclcpp::ok()) {
         rb.send_get_motor_state_cmd();
-        ros::spinOnce();
+        rclcpp::spin_some(node);
 
-        const ros::Time now = ros::Time::now();
+        const rclcpp::Time now = quadruped_common::system_now();
         if (now >= next_print) {
             if (collectSnapshots(rb, snapshots)) {
                 printStates(snapshots);
             } else {
-                ROS_WARN_THROTTLE(1.0, "Motor state snapshot is temporarily unavailable");
+                RCLCPP_WARN_THROTTLE(rclcpp::get_logger("livelybot_bringup"), quadruped_common::steady_clock(), 1000, "Motor state snapshot is temporarily unavailable");
             }
             next_print = now + print_period;
 

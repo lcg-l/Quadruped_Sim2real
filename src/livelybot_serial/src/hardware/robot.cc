@@ -1,4 +1,4 @@
-#include "robot.h"
+#include "livelybot_serial/hardware/robot.h"
 
 #include "livelybot_serial/hardware/bounded_retry.h"
 #include "livelybot_serial/hardware/serial_port_binding.h"
@@ -9,113 +9,113 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#include <XmlRpcValue.h>
 
 
 namespace livelybot_serial
 {
-    robot::robot()
+    robot::robot(const rclcpp::Node::SharedPtr& node, bool stop_on_shutdown)
+        : n(node), stop_on_shutdown_(stop_on_shutdown)
     {
         bool params_ok = true;
-        if (n.getParam("robot/Seial_baudrate", Seial_baudrate))
+        if (quadruped_common::get_param(n, "robot/Seial_baudrate", Seial_baudrate))
         {
             // 保留的代码示例（当前未启用）：
-            // ROS_INFO("Got params seial_baudrate: %s",seial_baudrate.c_str());
+            // RCLCPP_INFO(rclcpp::get_logger("livelybot_serial"), "Got params seial_baudrate: %s",seial_baudrate.c_str());
         }
         else
         {
-            ROS_ERROR("Faile to get params seial_baudrate");
+            RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "Faile to get params seial_baudrate");
             params_ok = false;
         }
-        if (n.getParam("robot/robot_name", robot_name))
+        if (quadruped_common::get_param(n, "robot/robot_name", robot_name))
         {
             // 保留的代码示例（当前未启用）：
-            // ROS_INFO("Got params robot_name: %s",robot_name.c_str());
+            // RCLCPP_INFO(rclcpp::get_logger("livelybot_serial"), "Got params robot_name: %s",robot_name.c_str());
         }
         else
         {
-            ROS_ERROR("Faile to get params robot_name");
+            RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "Faile to get params robot_name");
             params_ok = false;
         }
-        if (n.getParam("robot/CANboard_num", CANboard_num))
+        if (quadruped_common::get_param(n, "robot/CANboard_num", CANboard_num))
         {
             // 保留的代码示例（当前未启用）：
-            // ROS_INFO("Got params CANboard_num: %d",CANboard_num);
+            // RCLCPP_INFO(rclcpp::get_logger("livelybot_serial"), "Got params CANboard_num: %d",CANboard_num);
         }
         else
         {
-            ROS_ERROR("Faile to get params CANboard_num");
+            RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "Faile to get params CANboard_num");
             params_ok = false;
         }
 
-        if (!n.getParam("robot/Serial_Type", Serial_Type))
+        if (!quadruped_common::get_param(n, "robot/Serial_Type", Serial_Type))
         {
-            ROS_WARN("robot/Serial_Type is not set; using explicit stable serial bindings");
+            RCLCPP_WARN(rclcpp::get_logger("livelybot_serial"), "robot/Serial_Type is not set; using explicit stable serial bindings");
             Serial_Type.clear();
         }
 
-        if (n.getParam("robot/control_type", control_type))
+        if (quadruped_common::get_param(n, "robot/control_type", control_type))
         {
 
         }
         else
         {
-            ROS_ERROR("Faile to get params control_type");
+            RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "Faile to get params control_type");
             params_ok = false;
         }
 
 
-        if (n.getParam("robot/imu_limt_flag", imu_limt_flag))
+        if (quadruped_common::get_param(n, "robot/imu_limt_flag", imu_limt_flag))
         {
             if (imu_limt_flag != false)
             {
-                ROS_INFO("IMU needs to be enabled");
-                imu_sub = n.subscribe("/imu/data", 100, &robot::imuCallback, this);
+                RCLCPP_INFO(rclcpp::get_logger("livelybot_serial"), "IMU needs to be enabled");
+                imu_sub = n->create_subscription<sensor_msgs::msg::Imu>("/imu/data", rclcpp::SensorDataQoS(), std::bind(&robot::imuCallback, this, std::placeholders::_1));
             }
         }
         else
         {
-            ROS_ERROR("Faile to get params imu_limt_flag");
+            RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "Faile to get params imu_limt_flag");
             params_ok = false;
         }
 
-        if (!n.getParam("robot/imu_dir", imu_dir))
+        if (!quadruped_common::get_param(n, "robot/imu_dir", imu_dir))
         {
-            ROS_ERROR("Faile to get params imu_dir");
+            RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "Faile to get params imu_dir");
             params_ok = false;
         }
 
-        if (n.getParam("robot/imu_limt_num", imu_limt_num))
+        if (quadruped_common::get_param(n, "robot/imu_limt_num", imu_limt_num))
         {
             if (imu_limt_num < 0.0f || imu_limt_num > 1.57f)
             {
-                ROS_ERROR("The value of imu_limt_num must be in [0, 1.57]");
+                RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "The value of imu_limt_num must be in [0, 1.57]");
                 params_ok = false;
             }
         }
         else
         {
-            ROS_ERROR("Faile to get params imu_limt_num");
+            RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "Faile to get params imu_limt_num");
             params_ok = false;
         }
 
-        if (n.getParam("robot/motor_timeout_ms", motor_timeout_ms))
+        if (quadruped_common::get_param(n, "robot/motor_timeout_ms", motor_timeout_ms))
         {
             if (motor_timeout_ms < 0 || motor_timeout_ms > 32760)
             {
-                ROS_ERROR("The value of motor_timeout_ms is out of the valid range [0, 32760]");
+                RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "The value of motor_timeout_ms is out of the valid range [0, 32760]");
                 params_ok = false;
             }
         }
         else
         {
-            ROS_ERROR("Faile to get params motor_timeout_ms");
+            RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "Faile to get params motor_timeout_ms");
             params_ok = false;
         }
 
         if (CANboard_num <= 0 || Seial_baudrate <= 0)
         {
-            ROS_ERROR("Invalid serial/CAN board configuration");
+            RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "Invalid serial/CAN board configuration");
             params_ok = false;
         }
 
@@ -127,25 +127,25 @@ namespace livelybot_serial
             return;
         }
 
-        ROS_INFO("\033[1;32mGot params SDK_version: v%s\033[0m", SDK_version2.c_str());
-        ROS_INFO("\033[1;32mThe robot name is %s\033[0m", robot_name.c_str());
-        ROS_INFO("\033[1;32mThe robot has %d CANboards\033[0m", CANboard_num);
+        RCLCPP_INFO(rclcpp::get_logger("livelybot_serial"), "\033[1;32mGot params SDK_version: v%s\033[0m", SDK_version2.c_str());
+        RCLCPP_INFO(rclcpp::get_logger("livelybot_serial"), "\033[1;32mThe robot name is %s\033[0m", robot_name.c_str());
+        RCLCPP_INFO(rclcpp::get_logger("livelybot_serial"), "\033[1;32mThe robot has %d CANboards\033[0m", CANboard_num);
         if (!rebuild_topology())
         {
-            ROS_ERROR("Robot topology initialization failed: %s", topology_error_.c_str());
+            RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "Robot topology initialization failed: %s", topology_error_.c_str());
             return;
         }
 
         publish_joint_state=1;
-        joint_state_pub_ = n.advertise<sensor_msgs::JointState>("error_joint_states", 10);
+        joint_state_pub_ = n->create_publisher<sensor_msgs::msg::JointState>("error_joint_states", 10);
         pub_thread_ = std::thread(&robot::publishJointStates, this);
 
-        ros::Duration(0.1).sleep();
+        rclcpp::sleep_for(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::duration<double>(0.1)));
 
         error_check_thread_ = std::thread(&robot::check_error, this);
 
-        ROS_INFO("\033[1;32mThe robot has %ld motors\033[0m", motor_count());
-        ROS_INFO("robot init");
+        RCLCPP_INFO(rclcpp::get_logger("livelybot_serial"), "\033[1;32mThe robot has %ld motors\033[0m", motor_count());
+        RCLCPP_INFO(rclcpp::get_logger("livelybot_serial"), "robot init");
     }
     robot::~robot()
     {
@@ -163,7 +163,7 @@ namespace livelybot_serial
         }
 
         // 对象销毁时只需要执行有时间界限的 MODE_STOP 操作。拓扑释放后不再发送复位命令，也不得阻塞在 tcdrain() 中。
-        if (topology_ready_.load())
+        if (stop_on_shutdown_ && topology_ready_.load())
         {
             stop_and_flush(3U);
         }
@@ -174,7 +174,7 @@ namespace livelybot_serial
         clear_topology_unlocked();
     }
 
-    void robot::imuCallback(const sensor_msgs::Imu::ConstPtr& msg)
+    void robot::imuCallback(const sensor_msgs::msg::Imu::ConstSharedPtr& msg)
     {
         const double w = msg->orientation.w;
         const double x = msg->orientation.x;
@@ -202,13 +202,13 @@ namespace livelybot_serial
 
     void robot::publishJointStates()
     {
-        ros::Rate rate(10); 
-        while (publish_joint_state && ros::ok())
+        rclcpp::WallRate rate(10);
+        while (publish_joint_state && rclcpp::ok())
         {
-            sensor_msgs::JointState joint_state_msg;
+            sensor_msgs::msg::JointState joint_state_msg;
 
             // 填充关节状态消息。
-            joint_state_msg.header.stamp = ros::Time::now();
+            joint_state_msg.header.stamp = quadruped_common::system_now();
 
             std::vector<motor_feedback_snapshot> snapshots;
             if (!get_motor_feedback_snapshots(snapshots))
@@ -219,8 +219,8 @@ namespace livelybot_serial
             for (const motor_feedback_snapshot& snapshot : snapshots)
             {
                 joint_state_msg.name.push_back(snapshot.name);
-                ros::Time  now_time= ros::Time::now();
-                if(now_time.toSec()-snapshot.state.time>0.1)
+                rclcpp::Time  now_time= quadruped_common::system_now();
+                if(now_time.seconds()-snapshot.state.time>0.1)
                 {
                     joint_state_msg.position.push_back(-999);
                     joint_state_msg.velocity.push_back(0);
@@ -234,7 +234,7 @@ namespace livelybot_serial
                 }
             }
             // 发布关节状态消息。
-            joint_state_pub_.publish(joint_state_msg);
+            joint_state_pub_->publish(joint_state_msg);
 
             // 休眠以维持循环频率。
             rate.sleep();
@@ -253,8 +253,8 @@ namespace livelybot_serial
             for (const motor_feedback_snapshot& snapshot : snapshots)
             {
                 if(snapshot.position_limit)
-                {                    
-                    ROS_ERROR("robot pos limit, motor stop.");
+                {
+                    RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "robot pos limit, motor stop.");
                     set_stop();
                     motor_position_limit_flag.store(snapshot.position_limit);
                     break;
@@ -262,12 +262,12 @@ namespace livelybot_serial
 
                 if(snapshot.torque_limit)
                 {
-                    ROS_ERROR("robot torque limit, motor stop.");
+                    RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "robot torque limit, motor stop.");
                     set_stop();
                     motor_torque_limit_flag.store(snapshot.torque_limit);
                     break;
                 }
-            }            
+            }
         }
     }
 
@@ -517,7 +517,7 @@ namespace livelybot_serial
     {
         if (name == nullptr || pid == nullptr || vid == nullptr)
         {
-            ROS_ERROR("serial_pid_vid received a null argument");
+            RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "serial_pid_vid received a null argument");
             return -1;
         }
 
@@ -527,7 +527,7 @@ namespace livelybot_serial
         const auto lookup_result = sp_get_port_by_name(name, &port);
         if (lookup_result != SP_OK || port == nullptr)
         {
-            ROS_WARN("Unable to enumerate serial port %s", name);
+            RCLCPP_WARN(rclcpp::get_logger("livelybot_serial"), "Unable to enumerate serial port %s", name);
             if (port != nullptr)
             {
                 sp_free_port(port);
@@ -678,7 +678,7 @@ namespace livelybot_serial
             const std::string board_prefix =
                 "robot/CANboard/No_" + std::to_string(board_id) +
                 "_CANboard/";
-            if (!n.getParam(board_prefix + "CANport_num", port_count) ||
+            if (!quadruped_common::get_param(n, board_prefix + "CANport_num", port_count) ||
                 port_count <= 0)
             {
                 topology_error_ = "missing or invalid CANport_num for board " +
@@ -692,7 +692,7 @@ namespace livelybot_serial
                 int serial_id = 0;
                 const std::string port_prefix = board_prefix + "CANport/CANport_" +
                                                 std::to_string(port_id) + "/";
-                if (!n.getParam(port_prefix + "serial_id", serial_id) ||
+                if (!quadruped_common::get_param(n, port_prefix + "serial_id", serial_id) ||
                     serial_id < 1)
                 {
                     topology_error_ = "invalid serial_id for board " +
@@ -743,7 +743,7 @@ namespace livelybot_serial
                 }
                 const std::string& port =
                     supported_ports[static_cast<std::size_t>(serial_id - 1)];
-                ROS_INFO("Serial id %d discovered by %s: %s", serial_id,
+                RCLCPP_INFO(rclcpp::get_logger("livelybot_serial"), "Serial id %d discovered by %s: %s", serial_id,
                          Serial_Type.c_str(), port.c_str());
                 str.push_back(port);
             }
@@ -751,36 +751,22 @@ namespace livelybot_serial
 
         if (Serial_Type.empty())
         {
-            XmlRpc::XmlRpcValue serial_ports_param;
-            if (!n.getParam("robot/Serial_Ports", serial_ports_param) ||
-                serial_ports_param.getType() != XmlRpc::XmlRpcValue::TypeArray)
-            {
-                topology_error_ =
-                    "robot/Serial_Ports must be an explicit array of stable port bindings";
+            std::vector<int> binding_ids;
+            std::vector<std::string> binding_roles, binding_ports;
+            if (!quadruped_common::get_param(n, "robot.Serial_Ports.ids", binding_ids) ||
+                !quadruped_common::get_param(n, "robot.Serial_Ports.roles", binding_roles) ||
+                !quadruped_common::get_param(n, "robot.Serial_Ports.ports", binding_ports) ||
+                binding_ids.size() != binding_roles.size() ||
+                binding_ids.size() != binding_ports.size()) {
+                topology_error_ = "robot.Serial_Ports requires matching ids, roles and ports arrays";
                 return false;
             }
-
             std::vector<hardware::SerialPortBinding> configured_bindings;
-            configured_bindings.reserve(static_cast<std::size_t>(serial_ports_param.size()));
-            for (int index = 0; index < serial_ports_param.size(); ++index)
-            {
-                XmlRpc::XmlRpcValue& entry = serial_ports_param[index];
-                if (entry.getType() != XmlRpc::XmlRpcValue::TypeStruct ||
-                    !entry.hasMember("serial_id") || !entry.hasMember("role") ||
-                    !entry.hasMember("port") ||
-                    entry["serial_id"].getType() != XmlRpc::XmlRpcValue::TypeInt ||
-                    entry["role"].getType() != XmlRpc::XmlRpcValue::TypeString ||
-                    entry["port"].getType() != XmlRpc::XmlRpcValue::TypeString)
-                {
-                    topology_error_ =
-                        "each robot/Serial_Ports entry requires integer serial_id and string role/port";
-                    return false;
-                }
-
+            for (std::size_t index = 0; index < binding_ids.size(); ++index) {
                 hardware::SerialPortBinding binding;
-                binding.serial_id = static_cast<int>(entry["serial_id"]);
-                binding.role = static_cast<std::string>(entry["role"]);
-                binding.path = static_cast<std::string>(entry["port"]);
+                binding.serial_id = binding_ids[index];
+                binding.role = binding_roles[index];
+                binding.path = binding_ports[index];
                 configured_bindings.push_back(std::move(binding));
             }
 
@@ -843,7 +829,7 @@ namespace livelybot_serial
                                       " is not a supported RI controller: " + target;
                     return false;
                 }
-                ROS_INFO("Serial id %d role %s: %s -> %s", serial_id,
+                RCLCPP_INFO(rclcpp::get_logger("livelybot_serial"), "Serial id %d role %s: %s -> %s", serial_id,
                          binding.role.c_str(), binding.path.c_str(), target.c_str());
                 str.push_back(target);
             }
@@ -889,7 +875,7 @@ namespace livelybot_serial
             CANPorts.reserve(ser.size());
             for (int board_id = 1; board_id <= CANboard_num; ++board_id)
             {
-                CANboards.emplace_back(board_id, &ser, serial_offset);
+                CANboards.emplace_back(n, board_id, &ser, serial_offset);
                 canboard& board = CANboards.back();
                 if (!board.is_valid())
                 {
@@ -1065,7 +1051,7 @@ namespace livelybot_serial
 
     void robot::check_error(void)
     {
-        while (error_check_running_.load() && ros::ok())
+        while (error_check_running_.load() && rclcpp::ok())
         {
             bool transport_error = false;
             {
@@ -1078,14 +1064,14 @@ namespace livelybot_serial
                 fault_latched_.store(true);
                 // 尽力停止：设备仍有响应时，释放端口前先发送现有 MODE_STOP。操作有时间界限；此处有意忽略布尔返回值，因为重连会重试整个流程。
                 stop_and_flush(3U);
-                if (error_check_running_.load() && ros::ok() && rebuild_topology())
+                if (error_check_running_.load() && rclcpp::ok() && rebuild_topology())
                 {
-                    ROS_INFO("Serial topology reconnected");
+                    RCLCPP_INFO(rclcpp::get_logger("livelybot_serial"), "Serial topology reconnected");
                 }
-                else if (error_check_running_.load() && ros::ok())
+                else if (error_check_running_.load() && rclcpp::ok())
                 {
                     const std::string error = last_error();
-                    ROS_ERROR_THROTTLE(2.0, "Serial topology reconnect failed: %s",
+                    RCLCPP_ERROR_THROTTLE(rclcpp::get_logger("livelybot_serial"), quadruped_common::steady_clock(), 2000, "Serial topology reconnect failed: %s",
                                        error.c_str());
                 }
             }
@@ -1118,8 +1104,8 @@ namespace livelybot_serial
             slave_v = cb.set_port_motor_num();
         }
     }
-    
-    
+
+
     motor_query_result robot::send_get_motor_state_cmd()
     {
         std::unique_lock<std::mutex> tx_lock(tx_mutex_, std::try_to_lock);
@@ -1186,7 +1172,7 @@ namespace livelybot_serial
         }
         if (slave_v < 4.0f)
         {
-            ROS_ERROR("The current communication board does not support this function!!!");
+            RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "The current communication board does not support this function!!!");
             return;
         }
 
@@ -1217,7 +1203,7 @@ namespace livelybot_serial
         uint16_t v_old = 0xFFFF;
         uint16_t i = 0;
 
-        ROS_INFO("---------------motor version---------------------");
+        RCLCPP_INFO(rclcpp::get_logger("livelybot_serial"), "---------------motor version---------------------");
         for (motor *m : Motors)
         {
             if (m == nullptr)
@@ -1225,14 +1211,14 @@ namespace livelybot_serial
                 continue;
             }
             const auto v = m->get_version_snapshot();
-            ROS_INFO("motors[%02d]: id:%02d v%d.%d.%d", i++, v.id, v.major, v.minor, v.patch);
+            RCLCPP_INFO(rclcpp::get_logger("livelybot_serial"), "motors[%02d]: id:%02d v%d.%d.%d", i++, v.id, v.major, v.minor, v.patch);
             const uint16_t v_new = v.major << 12 | (v.minor << 4) | v.patch;
             if (v_old > v_new && v_new != 0)
             {
                 v_old = v_new;
             }
         }
-        ROS_INFO("-------------------------------------------------");
+        RCLCPP_INFO(rclcpp::get_logger("livelybot_serial"), "-------------------------------------------------");
 
         if (v_old >= COMBINE_VERSION(4, 4, 6))
         {
@@ -1260,7 +1246,7 @@ namespace livelybot_serial
             cb.set_fun_v(fun_v);
         }
 
-        ROS_INFO("fun_v = %d", fun_v);
+        RCLCPP_INFO(rclcpp::get_logger("livelybot_serial"), "fun_v = %d", fun_v);
 
 
         uint8_t v = 0;
@@ -1272,7 +1258,7 @@ namespace livelybot_serial
 
             if (v == 5 && v2 != 0 && v != v2)
             {
-                ROS_ERROR("The motor version is notInconsistent motor version!!!");
+                RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "The motor version is notInconsistent motor version!!!");
                 fault_latched_.store(true);
                 topology_error_ = "inconsistent motor firmware versions";
                 return;
@@ -1308,7 +1294,7 @@ namespace livelybot_serial
         }
         if (fun_v < fun_v3)
         {
-            ROS_ERROR("The current feature version is not supported!!!");
+            RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "The current feature version is not supported!!!");
             return;
         }
 
@@ -1327,11 +1313,11 @@ namespace livelybot_serial
         std::vector<int> port;
         std::vector<int> id;
 
-        ROS_INFO("Detecting motor connection");
+        RCLCPP_INFO(rclcpp::get_logger("livelybot_serial"), "Detecting motor connection");
         while (t++ < 20)
         {
             send_get_motor_version_cmd();
-            ros::Duration(0.1).sleep();
+            rclcpp::sleep_for(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::duration<double>(0.1)));
 
             std::vector<motor_feedback_snapshot> snapshots;
             if (!get_motor_feedback_snapshots(snapshots))
@@ -1363,21 +1349,21 @@ namespace livelybot_serial
 
             if (t % 100 == 0)
             {
-                ROS_INFO(".");
+                RCLCPP_INFO(rclcpp::get_logger("livelybot_serial"), ".");
             }
         }
 
         if (num == static_cast<int>(motor_count()))
         {
-            ROS_INFO("\033[1;32mAll motor connections are normal\033[0m");
+            RCLCPP_INFO(rclcpp::get_logger("livelybot_serial"), "\033[1;32mAll motor connections are normal\033[0m");
         }
         else
         {
             for (int i = 0; i < static_cast<int>(board.size()); i++)
             {
-                ROS_ERROR("CANboard(%d) CANport(%d) id(%d) Motor connection disconnected!!!", board[i], port[i], id[i]);
+                RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "CANboard(%d) CANport(%d) id(%d) Motor connection disconnected!!!", board[i], port[i], id[i]);
             }
-            ros::Duration(3).sleep();
+            rclcpp::sleep_for(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::duration<double>(3)));
         }
         motor_version_detection();
     }
@@ -1393,11 +1379,11 @@ namespace livelybot_serial
 
 #define MAX_DELAY 2000 // 单位 ms
 
-        ROS_INFO("Detecting motor connection");
+        RCLCPP_INFO(rclcpp::get_logger("livelybot_serial"), "Detecting motor connection");
         while (t++ < MAX_DELAY)
         {
             send_get_motor_state_cmd();
-            ros::Duration(0.001).sleep();
+            rclcpp::sleep_for(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::duration<double>(0.001)));
 
             std::vector<motor_feedback_snapshot> snapshots;
             if (!get_motor_feedback_snapshots(snapshots))
@@ -1429,21 +1415,21 @@ namespace livelybot_serial
 
             if (t % 1000 == 0)
             {
-                ROS_INFO(".");
+                RCLCPP_INFO(rclcpp::get_logger("livelybot_serial"), ".");
             }
         }
 
         if (num == static_cast<int>(motor_count()))
         {
-            ROS_INFO("\033[1;32mAll motor connections are normal\033[0m");
+            RCLCPP_INFO(rclcpp::get_logger("livelybot_serial"), "\033[1;32mAll motor connections are normal\033[0m");
         }
         else
         {
             for (int i = 0; i < static_cast<int>(board.size()); i++)
             {
-                ROS_ERROR("CANboard(%d) CANport(%d) id(%d) Motor connection disconnected!!!", board[i], port[i], id[i]);
+                RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "CANboard(%d) CANport(%d) id(%d) Motor connection disconnected!!!", board[i], port[i], id[i]);
             }
-            ros::Duration(5).sleep();
+            rclcpp::sleep_for(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::duration<double>(5)));
         }
     }
 
@@ -1460,14 +1446,14 @@ namespace livelybot_serial
         constexpr unsigned int kMaximumRequestedStopFrames = 32U;
         if (repetitions == 0U || repetitions > kMaximumRequestedStopFrames)
         {
-            ROS_ERROR("stop_and_flush repetitions must be in [1, %u]",
+            RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "stop_and_flush repetitions must be in [1, %u]",
                       kMaximumRequestedStopFrames);
             return false;
         }
 
         if (timeout.count() <= 0)
         {
-            ROS_ERROR("stop_and_flush timeout must be positive");
+            RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "stop_and_flush timeout must be positive");
             return false;
         }
 
@@ -1482,7 +1468,7 @@ namespace livelybot_serial
                 lock_attempts, deadline, std::chrono::milliseconds(1),
                 [&tx_lock]() { return tx_lock.try_lock(); }))
         {
-            ROS_ERROR("stop_and_flush timed out waiting for the transmit lock");
+            RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "stop_and_flush timed out waiting for the transmit lock");
             return false;
         }
 
@@ -1492,13 +1478,13 @@ namespace livelybot_serial
                 lock_attempts, deadline, std::chrono::milliseconds(1),
                 [&topology_lock]() { return topology_lock.try_lock(); }))
         {
-            ROS_ERROR("stop_and_flush timed out waiting for the topology lock");
+            RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "stop_and_flush timed out waiting for the topology lock");
             return false;
         }
 
         if (CANPorts.empty() || ser.empty() || CANPorts.size() != ser.size())
         {
-            ROS_ERROR("stop_and_flush cannot run: CAN ports and serial transports are unavailable or mismatched");
+            RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "stop_and_flush cannot run: CAN ports and serial transports are unavailable or mismatched");
             return false;
         }
 
@@ -1553,7 +1539,7 @@ namespace livelybot_serial
             else if (attempts < max_attempts &&
                      std::chrono::steady_clock::now() < deadline)
             {
-                ROS_WARN("stop_and_flush round %u failed; retrying within deadline",
+                RCLCPP_WARN(rclcpp::get_logger("livelybot_serial"), "stop_and_flush round %u failed; retrying within deadline",
                          attempts);
                 std::this_thread::sleep_for(std::chrono::milliseconds(1));
             }
@@ -1561,15 +1547,14 @@ namespace livelybot_serial
 
         if (successful_rounds != repetitions)
         {
-            ROS_ERROR("stop_and_flush failed after %u attempts (%u/%u complete transport rounds)",
+            RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "stop_and_flush failed after %u attempts (%u/%u complete transport rounds)",
                       attempts, successful_rounds, repetitions);
             return false;
         }
 
         static_assert(!protocol::kStopAcknowledgementSupported,
                       "Add ACK verification before changing stop confirmation semantics");
-        ROS_WARN_THROTTLE(
-            5.0,
+        RCLCPP_WARN_THROTTLE(rclcpp::get_logger("livelybot_serial"), quadruped_common::steady_clock(), 5000,
             "MODE_STOP writes drained, but this protocol has no STOP ACK; "
             "motor disable remains unconfirmed");
         return true;
@@ -1598,7 +1583,7 @@ namespace livelybot_serial
             cb.set_reset();
         }
 
-        ros::Duration(0.2).sleep();
+        rclcpp::sleep_for(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::duration<double>(0.2)));
     }
 
 
@@ -1648,39 +1633,39 @@ namespace livelybot_serial
             if (motor < 0 || static_cast<std::size_t>(motor) >= Motors.size() ||
                 Motors[static_cast<std::size_t>(motor)] == nullptr)
             {
-                ROS_ERROR("Motor index %d is outside the current topology", motor);
+                RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "Motor index %d is outside the current topology", motor);
                 continue;
             }
             int board_id = Motors[motor]->get_motor_belong_canboard() - 1;
             int port_id = Motors[motor]->get_motor_belong_canport() - 1;
             int motor_id = Motors[motor]->get_motor_id();
-            ROS_INFO("%d, %d, %d\n", board_id, port_id, motor_id);
+            RCLCPP_INFO(rclcpp::get_logger("livelybot_serial"), "%d, %d, %d\n", board_id, port_id, motor_id);
 
             if (port_id < 0 || static_cast<std::size_t>(port_id) >= CANPorts.size() ||
                 CANPorts[static_cast<std::size_t>(port_id)] == nullptr)
             {
-                ROS_ERROR("Motor %d has no valid CAN port", motor);
+                RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "Motor %d has no valid CAN port", motor);
                 continue;
             }
             CANPorts[static_cast<std::size_t>(port_id)]->set_reset(motor_id);
-            ros::Duration(0.1).sleep();
-            
-            ROS_INFO("Motor %d settings have been successfully restored. Initiating zero position reset.", motor);
+            rclcpp::sleep_for(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::duration<double>(0.1)));
+
+            RCLCPP_INFO(rclcpp::get_logger("livelybot_serial"), "Motor %d settings have been successfully restored. Initiating zero position reset.", motor);
             if (CANPorts[static_cast<std::size_t>(port_id)]->set_reset_zero(motor_id) == 0)
             {
-                ROS_INFO("Motor %d reset to zero position successfully, awaiting settings save.null", motor);
+                RCLCPP_INFO(rclcpp::get_logger("livelybot_serial"), "Motor %d reset to zero position successfully, awaiting settings save.null", motor);
                 if (CANPorts[static_cast<std::size_t>(port_id)]->set_conf_write(motor_id) == 0)
                 {
-                    ROS_INFO("Motor %d settings saved successfully.", motor);
+                    RCLCPP_INFO(rclcpp::get_logger("livelybot_serial"), "Motor %d settings saved successfully.", motor);
                 }
                 else
                 {
-                    ROS_ERROR("Motor %d settings saved failed.", motor);
+                    RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "Motor %d settings saved failed.", motor);
                 }
             }
             else
             {
-                ROS_ERROR("Motor %d reset to zero position failed.", motor);
+                RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "Motor %d reset to zero position failed.", motor);
             }
         }
     }
@@ -1709,9 +1694,9 @@ namespace livelybot_serial
             {
                 cb.set_motor_runzero();
             }
-            ros::Duration(0.01).sleep();
+            rclcpp::sleep_for(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::duration<double>(0.01)));
         }
-        ros::Duration(1).sleep();
+        rclcpp::sleep_for(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::duration<double>(1)));
     }
 
 
@@ -1738,7 +1723,7 @@ namespace livelybot_serial
             {
                 cb.set_time_out(t_ms);
             }
-            ros::Duration(0.01).sleep();
+            rclcpp::sleep_for(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::duration<double>(0.01)));
         }
     }
 
@@ -1761,13 +1746,13 @@ namespace livelybot_serial
         }
         if (portx >= CANboards.front().get_CANport_num())
         {
-            ROS_ERROR("CAN port index %u is outside the current board", portx);
+            RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "CAN port index %u is outside the current board", portx);
             return;
         }
         for (int i = 0; i < 5; i++)
         {
             CANboards[0].set_time_out(portx, t_ms);
-            ros::Duration(0.01).sleep();
+            rclcpp::sleep_for(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::duration<double>(0.01)));
         }
     }
 
@@ -1811,11 +1796,11 @@ namespace livelybot_serial
         {
             return;
         }
-        ROS_INFO("canboard fdcan reset");
+        RCLCPP_INFO(rclcpp::get_logger("livelybot_serial"), "canboard fdcan reset");
         for (canboard &cb : CANboards)
         {
             cb.canboard_fdcan_reset();
         }
-        ros::Duration(0.01).sleep();
+        rclcpp::sleep_for(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::duration<double>(0.01)));
     }
 }

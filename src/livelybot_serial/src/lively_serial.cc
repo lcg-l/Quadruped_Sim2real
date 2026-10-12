@@ -1,4 +1,4 @@
-#include "lively_serial.h"
+#include "livelybot_serial/lively_serial.h"
 
 #include <algorithm>
 #include <cerrno>
@@ -23,7 +23,7 @@ lively_serial::lively_serial(std::string *port, uint32_t baudrate)
 
     if (port == nullptr || port->empty())
     {
-        ROS_ERROR("Cannot initialize serial transport with an empty port");
+        RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "Cannot initialize serial transport with an empty port");
         error_flag.store(true);
         return;
     }
@@ -42,12 +42,12 @@ lively_serial::lively_serial(std::string *port, uint32_t baudrate)
     }
     catch (const std::exception &e)
     {
-        ROS_ERROR_STREAM("Motor unable to open port " << port_name_ << ": " << e.what());
+        RCLCPP_ERROR_STREAM(rclcpp::get_logger("livelybot_serial"), "Motor unable to open port " << port_name_ << ": " << e.what());
         this->error_flag.store(true);
     }
     if (!error_flag.load() && _ser.isOpen())
     {
-        // ROS_INFO_STREAM("Motor Serial Port initialized."); // 成功打开串口，打印信息
+        // RCLCPP_INFO_STREAM(rclcpp::get_logger("livelybot_serial"), "Motor Serial Port initialized."); // 成功打开串口，打印信息
         init_flag.store(true);
     }
 }
@@ -63,7 +63,7 @@ void lively_serial::recv_1for6_42()
 {
     uint16_t CRC16 = 0;
     cdc_tr_message_data_s cdc_rx_message_data = {0};
-    while (ros::ok() && init_flag.load())
+    while (rclcpp::ok() && init_flag.load())
     {
         cdc_tr_message_head_data_s SOF{};
         try
@@ -90,7 +90,7 @@ void lively_serial::recv_1for6_42()
                 {
                     if (SOF.len > CDC_TR_MESSAGE_DATA_LEN)
                     {
-                        ROS_ERROR("Serial frame length %u exceeds %u-byte payload; stopping receiver",
+                        RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "Serial frame length %u exceeds %u-byte payload; stopping receiver",
                                   static_cast<unsigned int>(SOF.len),
                                   static_cast<unsigned int>(CDC_TR_MESSAGE_DATA_LEN));
                         error_flag.store(true);
@@ -230,13 +230,13 @@ void lively_serial::recv_1for6_42()
                 else
                 {
                     // 保留的代码示例（当前未启用）：
-                    // ROS_ERROR("clcl");
+                    // RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "clcl");
                 }
             }
         }
         catch(const std::exception& e)
         {
-            ROS_ERROR_THROTTLE(1.0, "Serial receive failed on %s: %s",
+            RCLCPP_ERROR_THROTTLE(rclcpp::get_logger("livelybot_serial"), quadruped_common::steady_clock(), 1000, "Serial receive failed on %s: %s",
                                port_name_.c_str(), e.what());
             init_flag.store(false);
             error_flag.store(true);
@@ -283,7 +283,7 @@ void lively_serial::close(void)
     }
     catch(const std::exception& e)
     {
-        ROS_ERROR_THROTTLE(1.0, "Serial close failed on %s: %s",
+        RCLCPP_ERROR_THROTTLE(rclcpp::get_logger("livelybot_serial"), quadruped_common::steady_clock(), 1000, "Serial close failed on %s: %s",
                            port_name_.c_str(), e.what());
         error_flag.store(true);
     }
@@ -295,14 +295,14 @@ bool lively_serial::send_2(
 {
     if (cdc_tr_message == nullptr)
     {
-        ROS_ERROR("Cannot send a null CDC motor command");
+        RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "Cannot send a null CDC motor command");
         error_flag.store(true);
         return false;
     }
 
     if (cdc_tr_message->head.s.len > CDC_TR_MESSAGE_DATA_LEN)
     {
-        ROS_ERROR("Cannot send CDC frame with payload length %u (maximum %u)",
+        RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "Cannot send CDC frame with payload length %u (maximum %u)",
                   static_cast<unsigned int>(cdc_tr_message->head.s.len),
                   static_cast<unsigned int>(CDC_TR_MESSAGE_DATA_LEN));
         error_flag.store(true);
@@ -311,7 +311,7 @@ bool lively_serial::send_2(
 
     if (io_lock_timeout.count() <= 0)
     {
-        ROS_ERROR("Serial I/O lock timeout must be positive");
+        RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "Serial I/O lock timeout must be positive");
         return false;
     }
 
@@ -322,14 +322,14 @@ bool lively_serial::send_2(
     }
     else if (!write_lock.try_lock_for(io_lock_timeout))
     {
-        ROS_ERROR_THROTTLE(1.0,
+        RCLCPP_ERROR_THROTTLE(rclcpp::get_logger("livelybot_serial"), quadruped_common::steady_clock(), 1000,
                            "Timed out waiting for serial I/O lock on %s",
                            port_name_.c_str());
         return false;
     }
     if (!_ser.isOpen() || !init_flag.load())
     {
-        ROS_ERROR_THROTTLE(1.0, "Cannot send CDC motor command: serial port is closed");
+        RCLCPP_ERROR_THROTTLE(rclcpp::get_logger("livelybot_serial"), quadruped_common::steady_clock(), 1000, "Cannot send CDC motor command: serial port is closed");
         error_flag.store(true);
         init_flag.store(false);
         return false;
@@ -354,7 +354,7 @@ bool lively_serial::send_2(
             (const uint8_t *)&cdc_tr_message->head.s.head, frame_len);
         if (bytes_written != frame_len)
         {
-            ROS_ERROR("Short CDC frame write: %zu/%zu bytes", bytes_written, frame_len);
+            RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "Short CDC frame write: %zu/%zu bytes", bytes_written, frame_len);
             error_flag.store(true);
             init_flag.store(false);
             return false;
@@ -363,7 +363,7 @@ bool lively_serial::send_2(
     }
     catch(const std::exception& e)
     {
-        ROS_ERROR_THROTTLE(1.0, "Serial send failed on %s: %s",
+        RCLCPP_ERROR_THROTTLE(rclcpp::get_logger("livelybot_serial"), quadruped_common::steady_clock(), 1000, "Serial send failed on %s: %s",
                            port_name_.c_str(), e.what());
         init_flag.store(false);
         error_flag.store(true);
@@ -378,21 +378,21 @@ bool lively_serial::flush_output(const std::chrono::milliseconds timeout)
 {
     if (timeout.count() <= 0)
     {
-        ROS_ERROR("Serial output flush timeout must be positive");
+        RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "Serial output flush timeout must be positive");
         return false;
     }
 
     std::unique_lock<std::timed_mutex> write_lock(write_mutex_, std::defer_lock);
     if (!write_lock.try_lock_for(timeout))
     {
-        ROS_ERROR_THROTTLE(1.0,
+        RCLCPP_ERROR_THROTTLE(rclcpp::get_logger("livelybot_serial"), quadruped_common::steady_clock(), 1000,
                            "Timed out waiting for serial I/O lock while draining %s",
                            port_name_.c_str());
         return false;
     }
     if (!_ser.isOpen() || !init_flag.load())
     {
-        ROS_ERROR_THROTTLE(1.0, "Cannot drain serial output: serial port is closed");
+        RCLCPP_ERROR_THROTTLE(rclcpp::get_logger("livelybot_serial"), quadruped_common::steady_clock(), 1000, "Cannot drain serial output: serial port is closed");
         error_flag.store(true);
         init_flag.store(false);
         return false;
@@ -403,7 +403,7 @@ bool lively_serial::flush_output(const std::chrono::milliseconds timeout)
     const int observer_fd = ::open(port_name_.c_str(), O_RDWR | O_NOCTTY | O_NONBLOCK);
     if (observer_fd < 0)
     {
-        ROS_ERROR_THROTTLE(1.0, "Cannot observe serial output queue for %s: %s",
+        RCLCPP_ERROR_THROTTLE(rclcpp::get_logger("livelybot_serial"), quadruped_common::steady_clock(), 1000, "Cannot observe serial output queue for %s: %s",
                            port_name_.c_str(), std::strerror(errno));
         error_flag.store(true);
         return false;
@@ -417,7 +417,7 @@ bool lively_serial::flush_output(const std::chrono::milliseconds timeout)
         int pending = 0;
         if (::ioctl(observer_fd, TIOCOUTQ, &pending) != 0)
         {
-            ROS_ERROR_THROTTLE(1.0, "Cannot inspect serial output queue for %s: %s",
+            RCLCPP_ERROR_THROTTLE(rclcpp::get_logger("livelybot_serial"), quadruped_common::steady_clock(), 1000, "Cannot inspect serial output queue for %s: %s",
                                port_name_.c_str(), std::strerror(errno));
             break;
         }
@@ -438,7 +438,7 @@ bool lively_serial::flush_output(const std::chrono::milliseconds timeout)
         const int poll_result = ::poll(&poll_descriptor, 1, wait_ms);
         if (poll_result < 0 && errno != EINTR)
         {
-            ROS_ERROR_THROTTLE(1.0, "Cannot poll serial output queue for %s: %s",
+            RCLCPP_ERROR_THROTTLE(rclcpp::get_logger("livelybot_serial"), quadruped_common::steady_clock(), 1000, "Cannot poll serial output queue for %s: %s",
                                port_name_.c_str(), std::strerror(errno));
             break;
         }
@@ -447,13 +447,13 @@ bool lively_serial::flush_output(const std::chrono::milliseconds timeout)
     ::close(observer_fd);
     if (!drained)
     {
-        ROS_ERROR_THROTTLE(1.0, "Serial output queue did not drain within %ld ms on %s",
+        RCLCPP_ERROR_THROTTLE(rclcpp::get_logger("livelybot_serial"), quadruped_common::steady_clock(), 1000, "Serial output queue did not drain within %ld ms on %s",
                            static_cast<long>(timeout.count()), port_name_.c_str());
     }
     return drained;
 #else
     (void)timeout;
-    ROS_ERROR("Bounded serial output flush is unsupported on this platform");
+    RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "Bounded serial output flush is unsupported on this platform");
     return false;
 #endif
 }

@@ -2,7 +2,7 @@
 ## 1. 使用
 
 ```shell
-roslaunch yesense_imu test_yesense.launch
+ros2 launch yesense_imu run_without_rviz.launch.py
 ```
 
 ```html
@@ -33,31 +33,31 @@ roslaunch yesense_imu test_yesense.launch
 1. 查询软件版本号
 
 ```shell
-rostopic pub /production_query std_msgs/Int8 "data: 1" 
+ros2 topic pub --once /production_query std_msgs/msg/Int8 "data: 1"
 ```
 
 2. 查询产品型号
 
 ```shell
-rostopic pub /production_query std_msgs/Int8 "data: 2" 
+ros2 topic pub --once /production_query std_msgs/msg/Int8 "data: 2"
 ```
 
 #### 2.1.2 查询波特率(0x02)
 
 ```shell
-rostopic pub /baudrate_query std_msgs/Empty "{}"
+ros2 topic pub --once /baudrate_query std_msgs/msg/Empty "{}"
 ```
 
 #### 2.1.3 查询输出频率(0x03)
 
 ```
-rostopic pub /freequency_query std_msgs/Empty "{}"
+ros2 topic pub --once /freequency_query std_msgs/msg/Empty "{}"
 ```
 
 #### 2.1.4 查询输出内容(0x04)
 
 ```
-rostopic pub /output_content_query std_msgs/Empty "{}"
+ros2 topic pub --once /output_content_query std_msgs/msg/Empty "{}"
 ```
 
 #### 2.1.5 查询标准参数（0x05）
@@ -65,13 +65,13 @@ rostopic pub /output_content_query std_msgs/Empty "{}"
 1. 查询陀螺用户零偏
 
    ```
-   rostopic pub /standard_param_query std_msgs/UInt8 "data: 1"
+   ros2 topic pub --once /standard_param_query std_msgs/msg/UInt8 "data: 1"
    ```
 
 2. 读取静态阈值
 
    ```
-   rostopic pub /standard_param_query std_msgs/UInt8 "data: 2"
+   ros2 topic pub --once /standard_param_query std_msgs/msg/UInt8 "data: 2"
    ```
 
 #### 2.1.6 查询算法模式(0x4d)
@@ -79,19 +79,19 @@ rostopic pub /output_content_query std_msgs/Empty "{}"
 1. 算法模式
 
 ```
-rostopic pub /mode_query  std_msgs/UInt8 "data: 1"
+ros2 topic pub --once /mode_query  std_msgs/msg/UInt8 "data: 1"
 ```
 
 2. 动态模式查询
 
 ```
-rostopic pub /mode_query  std_msgs/UInt8 "data: 2"
+ros2 topic pub --once /mode_query  std_msgs/msg/UInt8 "data: 2"
 ```
 
 3. SYNC OUT 查询
 
 ```
-rostopic pub /mode_query  std_msgs/UInt8 "data: 3"
+ros2 topic pub --once /mode_query  std_msgs/msg/UInt8 "data: 3"
 ```
 
 
@@ -109,55 +109,55 @@ rostopic pub /mode_query  std_msgs/UInt8 "data: 3"
 1. 设置波特率为9600
 
    ```
-   rostopic pub /baudrate_setting std_msgs/UInt8 "data: 0x81"
+   ros2 topic pub --once /baudrate_setting std_msgs/msg/UInt8 "data: 0x81"
    ```
 
 2. 设置波特率为38400
 
    ```
-   rostopic pub /baudrate_setting std_msgs/UInt8 "data: 0x82"
+   ros2 topic pub --once /baudrate_setting std_msgs/msg/UInt8 "data: 0x82"
    ```
 
 3. 设置波特率为115200
 
    ```
-   rostopic pub /baudrate_setting std_msgs/UInt8 "data: 0x83"
+   ros2 topic pub --once /baudrate_setting std_msgs/msg/UInt8 "data: 0x83"
    ```
 
 4. 设置波特率为460800
 
    ```
-   rostopic pub /baudrate_setting std_msgs/UInt8 "data: 0x84"
+   ros2 topic pub --once /baudrate_setting std_msgs/msg/UInt8 "data: 0x84"
    ```
 
 5. 设置波特率为921600
 
    ```
-   rostopic pub /baudrate_setting std_msgs/UInt8 "data: 0x85"
+   ros2 topic pub --once /baudrate_setting std_msgs/msg/UInt8 "data: 0x85"
    ```
 
 6. 设置波特率为19200
 
    ```
-   rostopic pub /baudrate_setting std_msgs/UInt8 "data: 0x86"
+   ros2 topic pub --once /baudrate_setting std_msgs/msg/UInt8 "data: 0x86"
    ```
 
 7. 设置波特率为57600
 
    ```
-   rostopic pub /baudrate_setting std_msgs/UInt8 "data: 0x87"
+   ros2 topic pub --once /baudrate_setting std_msgs/msg/UInt8 "data: 0x87"
    ```
 
 8. 设置波特率为76800
 
    ```
-   rostopic pub /baudrate_setting std_msgs/UInt8 "data: 0x88"
+   ros2 topic pub --once /baudrate_setting std_msgs/msg/UInt8 "data: 0x88"
    ```
 
 9. 设置波特率为230400
 
    ```
-   rostopic pub /baudrate_setting std_msgs/UInt8 "data: 0x89"
+   ros2 topic pub --once /baudrate_setting std_msgs/msg/UInt8 "data: 0x89"
    ```
 
 #### 2.2.3 设置输出频率(0x03)
@@ -167,55 +167,55 @@ rostopic pub /mode_query  std_msgs/UInt8 "data: 3"
 1. 设置输出频率为1 HZ
 
    ```
-   rostopic pub /freequency_setting std_msgs/UInt8 "data: 0x81" 
+   ros2 topic pub --once /freequency_setting std_msgs/msg/UInt8 "data: 0x81"
    ```
 
 2. 设置输出频率为2 HZ
 
    ```
-   rostopic pub /freequency_setting std_msgs/UInt8 "data: 0x82"
+   ros2 topic pub --once /freequency_setting std_msgs/msg/UInt8 "data: 0x82"
    ```
 
 3. 设置输出频率为5 HZ
 
    ```
-   rostopic pub /freequency_setting std_msgs/UInt8 "data: 0x83"
+   ros2 topic pub --once /freequency_setting std_msgs/msg/UInt8 "data: 0x83"
    ```
 
 4. 设置输出频率为10 HZ
 
    ```
-   rostopic pub /freequency_setting std_msgs/UInt8 "data: 0x84"
+   ros2 topic pub --once /freequency_setting std_msgs/msg/UInt8 "data: 0x84"
    ```
 
 5. 设置输出频率为20 HZ
 
    ```
-   rostopic pub /freequency_setting std_msgs/UInt8 "data: 0x85"
+   ros2 topic pub --once /freequency_setting std_msgs/msg/UInt8 "data: 0x85"
    ```
 
 6. 设置输出频率为25 HZ
 
    ```
-   rostopic pub /freequency_setting std_msgs/UInt8 "data: 0x86"
+   ros2 topic pub --once /freequency_setting std_msgs/msg/UInt8 "data: 0x86"
    ```
 
 7. 设置输出频率为50 HZ
 
    ```
-   rostopic pub /freequency_setting std_msgs/UInt8 "data: 0x87"
+   ros2 topic pub --once /freequency_setting std_msgs/msg/UInt8 "data: 0x87"
    ```
 
 8. 设置输出频率为100 HZ
 
    ```
-   rostopic pub /freequency_setting std_msgs/UInt8 "data: 0x88"
+   ros2 topic pub --once /freequency_setting std_msgs/msg/UInt8 "data: 0x88"
    ```
 
 9. 设置输出频率为200 HZ
 
    ```
-   rostopic pub /freequency_setting std_msgs/UInt8 "data: 0x89"
+   ros2 topic pub --once /freequency_setting std_msgs/msg/UInt8 "data: 0x89"
    ```
 
 #### 2.2.4 设置输出内容(0x04)
@@ -223,19 +223,19 @@ rostopic pub /mode_query  std_msgs/UInt8 "data: 3"
 1. 全部不输出
 
    ```
-   rostopic pub /output_content_setting std_msgs/UInt8 "data: 0x80"
+   ros2 topic pub --once /output_content_setting std_msgs/msg/UInt8 "data: 0x80"
    ```
 
 2. 加计、陀螺、磁、欧拉、四元素
 
    ```
-   rostopic pub /output_content_setting std_msgs/UInt8 "data: 0x81"
+   ros2 topic pub --once /output_content_setting std_msgs/msg/UInt8 "data: 0x81"
    ```
 
 3. 位置、速度、UTC、加计、陀螺、磁、欧拉、四元素
 
    ```
-   rostopic pub /output_content_setting std_msgs/UInt8 "data: 0x82"
+   ros2 topic pub --once /output_content_setting std_msgs/msg/UInt8 "data: 0x82"
    ```
 
 #### 2.2.5 标准参数设置(0x05)
@@ -243,7 +243,7 @@ rostopic pub /mode_query  std_msgs/UInt8 "data: 3"
 1. 陀螺用户零偏差值
 
    ```
-   rostopic pub /standard_param_setting std_msgs/UInt8 "data: 0x80"
+   ros2 topic pub --once /standard_param_setting std_msgs/msg/UInt8 "data: 0x80"
    ```
 
 #### 2.2.6 设置算法模式(0x4d)
@@ -251,61 +251,61 @@ rostopic pub /mode_query  std_msgs/UInt8 "data: 3"
 1. AHRS
 
    ```\
-   rostopic pub /mode_setting std_msgs/UInt8 "data: 0x81"
+   ros2 topic pub --once /mode_setting std_msgs/msg/UInt8 "data: 0x81"
    ```
 
 2. VRU
 
    ```
-   rostopic pub /mode_setting std_msgs/UInt8 "data: 0x82"
+   ros2 topic pub --once /mode_setting std_msgs/msg/UInt8 "data: 0x82"
    ```
 
 3. IMU
 
    ```
-   rostopic pub /mode_setting std_msgs/UInt8 "data: 0x83"
+   ros2 topic pub --once /mode_setting std_msgs/msg/UInt8 "data: 0x83"
    ```
 
 4. GenerPos
 
    ```
-   rostopic pub /mode_setting std_msgs/UInt8 "data: 0x84"
+   ros2 topic pub --once /mode_setting std_msgs/msg/UInt8 "data: 0x84"
    ```
 
 5. AutoMotive
 
    ```
-   rostopic pub /mode_setting std_msgs/UInt8 "data: 0x85"
+   ros2 topic pub --once /mode_setting std_msgs/msg/UInt8 "data: 0x85"
    ```
 
 6. Data ready
 
    ```
-   rostopic pub /mode_setting std_msgs/UInt8 "data: 0x86"
+   ros2 topic pub --once /mode_setting std_msgs/msg/UInt8 "data: 0x86"
    ```
 
 7. pps
 
    ```
-   rostopic pub /mode_setting std_msgs/UInt8 "data: 0x87"
+   ros2 topic pub --once /mode_setting std_msgs/msg/UInt8 "data: 0x87"
    ```
 
 8. General mode
 
    ```
-   rostopic pub /mode_setting std_msgs/UInt8 "data: 0x88"
+   ros2 topic pub --once /mode_setting std_msgs/msg/UInt8 "data: 0x88"
    ```
 
 9. Quadruped_robot_mode
 
    ```
-   rostopic pub /mode_setting std_msgs/UInt8 "data: 0x89"
+   ros2 topic pub --once /mode_setting std_msgs/msg/UInt8 "data: 0x89"
    ```
 
 10. 嵌入式零偏校准
 
     ```
-    rostopic pub /mode_setting std_msgs/UInt8 "data: 0x8A"
+    ros2 topic pub --once /mode_setting std_msgs/msg/UInt8 "data: 0x8A"
     ```
 
 
@@ -322,55 +322,55 @@ rostopic pub /mode_query  std_msgs/UInt8 "data: 3"
 1. 设置波特率为9600
 
    ```
-   rostopic pub /baudrate_setting std_msgs/UInt8 "data: 0x01"
+   ros2 topic pub --once /baudrate_setting std_msgs/msg/UInt8 "data: 0x01"
    ```
 
 2. 设置波特率为38400
 
    ```
-   rostopic pub /baudrate_setting std_msgs/UInt8 "data: 0x02"
+   ros2 topic pub --once /baudrate_setting std_msgs/msg/UInt8 "data: 0x02"
    ```
 
 3. 设置波特率为115200
 
    ```
-   rostopic pub /baudrate_setting std_msgs/UInt8 "data: 0x03"
+   ros2 topic pub --once /baudrate_setting std_msgs/msg/UInt8 "data: 0x03"
    ```
 
 4. 设置波特率为460800
 
    ```
-   rostopic pub /baudrate_setting std_msgs/UInt8 "data: 0x04"
+   ros2 topic pub --once /baudrate_setting std_msgs/msg/UInt8 "data: 0x04"
    ```
 
 5. 设置波特率为921600
 
    ```
-   rostopic pub /baudrate_setting std_msgs/UInt8 "data: 0x05"
+   ros2 topic pub --once /baudrate_setting std_msgs/msg/UInt8 "data: 0x05"
    ```
 
 6. 设置波特率为19200
 
    ```
-   rostopic pub /baudrate_setting std_msgs/UInt8 "data: 0x06"
+   ros2 topic pub --once /baudrate_setting std_msgs/msg/UInt8 "data: 0x06"
    ```
 
 7. 设置波特率为57600
 
    ```
-   rostopic pub /baudrate_setting std_msgs/UInt8 "data: 0x07"
+   ros2 topic pub --once /baudrate_setting std_msgs/msg/UInt8 "data: 0x07"
    ```
 
 8. 设置波特率为76800
 
    ```
-   rostopic pub /baudrate_setting std_msgs/UInt8 "data: 0x08"
+   ros2 topic pub --once /baudrate_setting std_msgs/msg/UInt8 "data: 0x08"
    ```
 
 9. 设置波特率为230400
 
    ```
-   rostopic pub /baudrate_setting std_msgs/UInt8 "data: 0x09"
+   ros2 topic pub --once /baudrate_setting std_msgs/msg/UInt8 "data: 0x09"
    ```
 
 #### 2.3.3 设置输出频率(0x03)
@@ -380,55 +380,55 @@ rostopic pub /mode_query  std_msgs/UInt8 "data: 3"
 1. 设置输出频率为1 HZ
 
    ```
-   rostopic pub /freequency_setting std_msgs/UInt8 "data: 0x01" 
+   ros2 topic pub --once /freequency_setting std_msgs/msg/UInt8 "data: 0x01"
    ```
 
 2. 设置输出频率为2 HZ
 
    ```
-   rostopic pub /freequency_setting std_msgs/UInt8 "data: 0x02"
+   ros2 topic pub --once /freequency_setting std_msgs/msg/UInt8 "data: 0x02"
    ```
 
 3. 设置输出频率为5 HZ
 
    ```
-   rostopic pub /freequency_setting std_msgs/UInt8 "data: 0x03"
+   ros2 topic pub --once /freequency_setting std_msgs/msg/UInt8 "data: 0x03"
    ```
 
 4. 设置输出频率为10 HZ
 
    ```
-   rostopic pub /freequency_setting std_msgs/UInt8 "data: 0x04"
+   ros2 topic pub --once /freequency_setting std_msgs/msg/UInt8 "data: 0x04"
    ```
 
 5. 设置输出频率为20 HZ
 
    ```
-   rostopic pub /freequency_setting std_msgs/UInt8 "data: 0x05"
+   ros2 topic pub --once /freequency_setting std_msgs/msg/UInt8 "data: 0x05"
    ```
 
 6. 设置输出频率为25 HZ
 
    ```
-   rostopic pub /freequency_setting std_msgs/UInt8 "data: 0x06"
+   ros2 topic pub --once /freequency_setting std_msgs/msg/UInt8 "data: 0x06"
    ```
 
 7. 设置输出频率为50 HZ
 
    ```
-   rostopic pub /freequency_setting std_msgs/UInt8 "data: 0x07"
+   ros2 topic pub --once /freequency_setting std_msgs/msg/UInt8 "data: 0x07"
    ```
 
 8. 设置输出频率为100 HZ
 
    ```
-   rostopic pub /freequency_setting std_msgs/UInt8 "data: 0x08"
+   ros2 topic pub --once /freequency_setting std_msgs/msg/UInt8 "data: 0x08"
    ```
 
 9. 设置输出频率为200 HZ
 
    ```
-   rostopic pub /freequency_setting std_msgs/UInt8 "data: 0x09"
+   ros2 topic pub --once /freequency_setting std_msgs/msg/UInt8 "data: 0x09"
    ```
 
 #### 2.3.4 设置输出内容(0x04)
@@ -438,19 +438,19 @@ rostopic pub /mode_query  std_msgs/UInt8 "data: 3"
 1. 全部不输出
 
    ```
-   rostopic pub /output_content_setting std_msgs/UInt8 "data: 0x00"
+   ros2 topic pub --once /output_content_setting std_msgs/msg/UInt8 "data: 0x00"
    ```
 
 2. 加计、陀螺、磁、欧拉、四元素
 
    ```
-   rostopic pub /output_content_setting std_msgs/UInt8 "data: 0x01"
+   ros2 topic pub --once /output_content_setting std_msgs/msg/UInt8 "data: 0x01"
    ```
 
 3. 位置、速度、UTC、加计、陀螺、磁、欧拉、四元素
 
    ```
-   rostopic pub /output_content_setting std_msgs/UInt8 "data: 0x02"
+   ros2 topic pub --once /output_content_setting std_msgs/msg/UInt8 "data: 0x02"
    ```
 
 #### 2.3.5 标准参数设置(0x05)
@@ -460,19 +460,19 @@ rostopic pub /mode_query  std_msgs/UInt8 "data: 3"
 1. 姿态角设置为0
 
    ```
-   rostopic pub /standard_param_setting std_msgs/UInt8 "data: 0x01"
+   ros2 topic pub --once /standard_param_setting std_msgs/msg/UInt8 "data: 0x01"
    ```
 
 2. 航向角设置为零
 
    ```
-   rostopic pub /standard_param_setting std_msgs/UInt8 "data: 0x02"
+   ros2 topic pub --once /standard_param_setting std_msgs/msg/UInt8 "data: 0x02"
    ```
 
 3. 陀螺用户零偏差值
 
    ```
-   rostopic pub /standard_param_setting std_msgs/UInt8 "data: 0x03"
+   ros2 topic pub --once /standard_param_setting std_msgs/msg/UInt8 "data: 0x03"
    ```
 
 #### 2.3.6 设置算法模式(0x4d)
@@ -482,60 +482,60 @@ rostopic pub /mode_query  std_msgs/UInt8 "data: 3"
 1. AHRS
 
    ```\
-   rostopic pub /mode_setting std_msgs/UInt8 "data: 0x01"
+   ros2 topic pub --once /mode_setting std_msgs/msg/UInt8 "data: 0x01"
    ```
 
 2. VRU
 
    ```
-   rostopic pub /mode_setting std_msgs/UInt8 "data: 0x02"
+   ros2 topic pub --once /mode_setting std_msgs/msg/UInt8 "data: 0x02"
    ```
 
 3. IMU
 
    ```
-   rostopic pub /mode_setting std_msgs/UInt8 "data: 0x03"
+   ros2 topic pub --once /mode_setting std_msgs/msg/UInt8 "data: 0x03"
    ```
 
 4. GenerPos
 
    ```
-   rostopic pub /mode_setting std_msgs/UInt8 "data: 0x04"
+   ros2 topic pub --once /mode_setting std_msgs/msg/UInt8 "data: 0x04"
    ```
 
 5. AutoMotive
 
    ```
-   rostopic pub /mode_setting std_msgs/UInt8 "data: 0x05"
+   ros2 topic pub --once /mode_setting std_msgs/msg/UInt8 "data: 0x05"
    ```
 
 6. Data ready
 
    ```
-   rostopic pub /mode_setting std_msgs/UInt8 "data: 0x06"
+   ros2 topic pub --once /mode_setting std_msgs/msg/UInt8 "data: 0x06"
    ```
 
 7. pps
 
    ```
-   rostopic pub /mode_setting std_msgs/UInt8 "data: 0x07"
+   ros2 topic pub --once /mode_setting std_msgs/msg/UInt8 "data: 0x07"
    ```
 
 8. General mode
 
    ```
-   rostopic pub /mode_setting std_msgs/UInt8 "data: 0x08"
+   ros2 topic pub --once /mode_setting std_msgs/msg/UInt8 "data: 0x08"
    ```
 
 9. Quadruped_robot_mode
 
    ```
-   rostopic pub /mode_setting std_msgs/UInt8 "data: 0x09"
+   ros2 topic pub --once /mode_setting std_msgs/msg/UInt8 "data: 0x09"
    ```
 
 10. 嵌入式零偏校准
 
     ```
-    rostopic pub /mode_setting std_msgs/UInt8 "data: 0x0A"
+    ros2 topic pub --once /mode_setting std_msgs/msg/UInt8 "data: 0x0A"
     ```
 

@@ -1,3 +1,3 @@
 # 低层命令消息：机器人低层控制命令。
 
-MotorCmd[10] motorCmd  # 电机命令数组 (最多10个电机)
+MotorCmd[10] motor_cmd  # 电机命令数组 (最多10个电机)

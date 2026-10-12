@@ -1,25 +1,31 @@
 <?xml version="1.0"?>
-<package format="2">
+<package format="3">
   <name>quadruped_deploy</name>
   <version>0.1.0</version>
-  <description>ROS1 RI-4438 deployment coordinator for the HIM policy and lifecycle FSM.</description>
+  <description>ROS 2 RI-4438 deployment coordinator for the HIM policy and lifecycle FSM.</description>
   <maintainer email="dev@example.com">dev</maintainer>
   <license>MIT</license>
-
-  <buildtool_depend>catkin</buildtool_depend>
-
-  <depend>roscpp</depend>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <buildtool_depend>ament_cmake_python</buildtool_depend>
+  <depend>rclcpp</depend>
   <depend>sensor_msgs</depend>
   <depend>geometry_msgs</depend>
   <depend>std_msgs</depend>
   <depend>sim2real_msg</depend>
   <depend>livelybot_serial</depend>
-  <depend>livelybot_msg</depend>
   <depend>quadruped_policy</depend>
   <depend>quadruped_fsm</depend>
-
-  <exec_depend>rospy</exec_depend>
-
-  <test_depend>gtest</test_depend>
-  <test_depend>python3-nose</test_depend>
+  <depend>quadruped_common</depend>
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>rcl_interfaces</exec_depend>
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>ament_index_python</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
+  <exec_depend>yesense_imu</exec_depend>
+  <exec_depend>livelybot_bringup</exec_depend>
+  <test_depend>ament_cmake_gtest</test_depend>
+  <test_depend>yesense_imu</test_depend>
+  <test_depend>ament_cmake_pytest</test_depend>
+  <export><build_type>ament_cmake</build_type></export>
 </package>

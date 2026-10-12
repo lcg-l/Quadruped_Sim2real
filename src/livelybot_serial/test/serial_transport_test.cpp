@@ -6,7 +6,7 @@
 #include <unistd.h>
 
 #include <gtest/gtest.h>
-#include <ros/ros.h>
+#include <quadruped_common/parameters.h>
 
 #include "livelybot_serial/hardware/stop_command.h"
 #include "livelybot_serial/lively_serial.h"
@@ -16,12 +16,12 @@ namespace
 
 void initializeRosForTest()
 {
-    if (!ros::isInitialized())
+    if (!rclcpp::ok())
     {
         int argc = 1;
         char node_name[] = "livelybot_serial_serial_transport_test";
         char* argv[] = {node_name, nullptr};
-        ros::init(argc, argv, node_name, ros::init_options::NoSigintHandler);
+        rclcpp::init(argc, argv);
     }
 }
 

@@ -1,122 +1,58 @@
-cmake_minimum_required(VERSION 3.0.2)
+cmake_minimum_required(VERSION 3.16)
 project(quadruped_deploy)
 
-add_compile_options(-std=c++17 -O2 -Wall -Wextra -Wpedantic
-  -Wno-deprecated-declarations)
-
-find_package(catkin REQUIRED COMPONENTS
-  roscpp
-  sensor_msgs
-  geometry_msgs
-  sim2real_msg
-  livelybot_serial
-  livelybot_msg
-  quadruped_policy
-  quadruped_fsm
-)
-
-catkin_package(
-  INCLUDE_DIRS include
-  LIBRARIES quadruped_deploy_support
-  CATKIN_DEPENDS roscpp sensor_msgs geometry_msgs sim2real_msg livelybot_serial livelybot_msg quadruped_policy quadruped_fsm
-)
-
-include_directories(
-  include
-  ${catkin_INCLUDE_DIRS}
-  ${CMAKE_CURRENT_SOURCE_DIR}/../../
-)
-
-# livelybot_serial 安装时把头文件放到 install/include/livelybot_serial/{crc,hardware,...}
-# 但里面的 .h 互相用 #include "crc16.h"/"motor.h"，需要把这些子目录显式加入搜索路径
-foreach(_d ${catkin_INCLUDE_DIRS})
-  if(EXISTS "${_d}/livelybot_serial/crc")
-    include_directories("${_d}/livelybot_serial/crc")
-    include_directories("${_d}/livelybot_serial/hardware")
-    include_directories("${_d}/livelybot_serial")
-  endif()
-endforeach()
-
-add_library(quadruped_deploy_support
-  src/command_limiter.cpp
-  src/motor_feedback_safety.cpp
-  src/obs_recorder.cpp
-  src/observation_synchronizer.cpp
-  src/robot_backend.cpp
-  src/safety_monitor.cpp
-)
-target_compile_features(quadruped_deploy_support PUBLIC cxx_std_17)
-add_dependencies(quadruped_deploy_support ${catkin_EXPORTED_TARGETS})
-target_link_libraries(quadruped_deploy_support
-  ${catkin_LIBRARIES}
-  pthread
-)
-
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+find_package(ament_cmake REQUIRED)
+find_package(ament_cmake_python REQUIRED)
+ament_python_install_package(quadruped_deploy_launch)
+find_package(rclcpp REQUIRED)
+find_package(sensor_msgs REQUIRED)
+find_package(geometry_msgs REQUIRED)
+find_package(std_msgs REQUIRED)
+find_package(sim2real_msg REQUIRED)
+find_package(livelybot_serial REQUIRED)
+find_package(quadruped_policy REQUIRED)
+find_package(quadruped_fsm REQUIRED)
+find_package(quadruped_common REQUIRED)
+add_library(quadruped_deploy_support SHARED src/command_limiter.cpp
+  src/motor_feedback_safety.cpp src/obs_recorder.cpp src/observation_synchronizer.cpp
+  src/robot_backend.cpp src/safety_monitor.cpp)
+ament_target_dependencies(quadruped_deploy_support rclcpp sensor_msgs geometry_msgs
+  sim2real_msg livelybot_serial quadruped_policy quadruped_fsm quadruped_common)
+target_link_libraries(quadruped_deploy_support pthread)
+target_include_directories(quadruped_deploy_support PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+  $<INSTALL_INTERFACE:include>)
+install(DIRECTORY include/ DESTINATION include)
+install(TARGETS quadruped_deploy_support EXPORT export_${PROJECT_NAME}
+  ARCHIVE DESTINATION lib LIBRARY DESTINATION lib RUNTIME DESTINATION lib/${PROJECT_NAME})
+ament_export_targets(export_${PROJECT_NAME} HAS_LIBRARY_TARGET)
+ament_export_dependencies(rclcpp sensor_msgs geometry_msgs sim2real_msg livelybot_serial
+  quadruped_policy quadruped_fsm quadruped_common)
 add_executable(quadruped_deploy_node src/quadruped_deploy_node.cpp)
-add_dependencies(quadruped_deploy_node ${catkin_EXPORTED_TARGETS})
-target_link_libraries(quadruped_deploy_node
-  quadruped_deploy_support
-  ${catkin_LIBRARIES}
-  pthread
-)
-
-if(CATKIN_ENABLE_TESTING)
-  catkin_add_nosetests(test/joystick_adapter_test.py)
-  find_package(GTest REQUIRED)
-  catkin_add_gtest(quadruped_deploy_tests
-    test/command_limiter_test.cpp
-    test/deploy_fsm_integration_test.cpp
-    test/obs_recorder_test.cpp
-    test/robot_backend_safety_test.cpp
-    test/observation_synchronizer_test.cpp
-    test/safety_monitor_test.cpp
-  )
-  if(TARGET quadruped_deploy_tests)
-    target_compile_features(quadruped_deploy_tests PRIVATE cxx_std_17)
-    target_compile_definitions(quadruped_deploy_tests PRIVATE
-      QUADRUPED_DEPLOY_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
-    )
-    target_include_directories(quadruped_deploy_tests PRIVATE include)
-    target_link_libraries(quadruped_deploy_tests
-      quadruped_deploy_support
-      ${catkin_LIBRARIES}
-      GTest::Main
-    )
-  endif()
-endif()
-
-install(
-  DIRECTORY include/${PROJECT_NAME}/
-  DESTINATION ${CATKIN_PACKAGE_INCLUDE_DESTINATION}
-)
-
-install(
-  TARGETS quadruped_deploy_support quadruped_deploy_node
-  ARCHIVE DESTINATION ${CATKIN_PACKAGE_LIB_DESTINATION}
-  LIBRARY DESTINATION ${CATKIN_PACKAGE_LIB_DESTINATION}
-  RUNTIME DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}
-)
-
-set(SIM2REAL_POLICY_SOURCE_DIR
-  "${CMAKE_CURRENT_SOURCE_DIR}/../../policy"
-  CACHE PATH "Path to the shared Sim2Real policy tree"
-)
-get_filename_component(SIM2REAL_POLICY_SOURCE_DIR
-  "${SIM2REAL_POLICY_SOURCE_DIR}" ABSOLUTE
-)
+target_link_libraries(quadruped_deploy_node quadruped_deploy_support)
+install(TARGETS quadruped_deploy_node RUNTIME DESTINATION lib/${PROJECT_NAME})
+set(SIM2REAL_POLICY_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../policy"
+    CACHE PATH "Path to the shared Sim2Real policy tree")
 if(NOT EXISTS "${SIM2REAL_POLICY_SOURCE_DIR}/registry.yaml")
-  message(FATAL_ERROR
-    "Shared policy tree is missing registry.yaml: ${SIM2REAL_POLICY_SOURCE_DIR}")
+  message(FATAL_ERROR "Shared policy tree is missing registry.yaml: ${SIM2REAL_POLICY_SOURCE_DIR}")
 endif()
-
-install(DIRECTORY launch/
-  DESTINATION ${CATKIN_PACKAGE_SHARE_DESTINATION}/launch
-)
-install(DIRECTORY "${SIM2REAL_POLICY_SOURCE_DIR}/"
-  DESTINATION ${CATKIN_PACKAGE_SHARE_DESTINATION}/policy
-)
-
-# 同时支持源码、devel 和 install 空间中的手柄节点。
-catkin_install_python(PROGRAMS scripts/joystick_adapter.py
-  DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}
-)
+install(DIRECTORY "${SIM2REAL_POLICY_SOURCE_DIR}/" DESTINATION share/${PROJECT_NAME}/policy)
+install(DIRECTORY launch DESTINATION share/${PROJECT_NAME})
+install(PROGRAMS scripts/joystick_adapter.py DESTINATION lib/${PROJECT_NAME})
+if(BUILD_TESTING)
+  find_package(ament_cmake_gtest REQUIRED)
+  find_package(ament_cmake_pytest REQUIRED)
+  ament_add_pytest_test(joystick_adapter_test test/joystick_adapter_test.py)
+  ament_add_pytest_test(launch_config_test test/launch_config_test.py)
+  ament_add_pytest_test(ros2_runtime_test test/ros2_runtime_test.py TIMEOUT 60
+    ENV "QUADRUPED_DEPLOY_EXECUTABLE=$<TARGET_FILE:quadruped_deploy_node>")
+  ament_add_gtest(quadruped_deploy_tests test/command_limiter_test.cpp
+    test/deploy_fsm_integration_test.cpp test/obs_recorder_test.cpp
+    test/robot_backend_safety_test.cpp test/observation_synchronizer_test.cpp test/safety_monitor_test.cpp)
+  target_compile_definitions(quadruped_deploy_tests PRIVATE
+    QUADRUPED_DEPLOY_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+  target_link_libraries(quadruped_deploy_tests quadruped_deploy_support)
+endif()
+ament_package()

@@ -5,9 +5,8 @@
 > 限位和所有电机、串口、IMU、供电状态后再由人工检查和授权。软件 `Center`、`FAULT_STOP`、`MODE_STOP` 或 UART
 > drain 都不能替代物理急停、支撑和人工监护。
 
-本文说明当前仓库中已经落地的 ROS1/catkin 四足实车部署架构。内容依据仓库源码、配置、launch 文件和根目录的
-[`ARCHITECTURE_CONTEXT.md`](../ARCHITECTURE_CONTEXT.md) 整理，最后核对日期为 2026-09-21。文档描述的是代码结构和接口
-契约，不代表已经完成仿真或实机验证；当前开发主机上的 ROS1 Noetic 构建和机器人硬件执行仍需在目标环境确认。
+本文说明当前仓库中已经落地的 ROS 2/ament 四足实车部署架构。内容依据仓库源码、配置和 launch 文件整理；ROS 2 迁移更新于 2026-10-12。文档描述的是代码结构和接口
+契约，不代表已经完成仿真或实机验证；构建与无硬件测试结果见 [迁移说明](ros2_migration.md)，机器人执行仍需实机验收。
 
 ## 1. 项目定位与目标运行环境
 
@@ -27,16 +26,16 @@
 
 | 项目 | 当前契约/默认值 | 依据 |
 | --- | --- | --- |
-| ROS/构建 | ROS1 Noetic、catkin、C++17；`./build.sh` 使用 Release 配置 | [`build.sh`](../build.sh)、[`src/quadruped_deploy/CMakeLists.txt`](../src/quadruped_deploy/CMakeLists.txt) |
+| ROS/构建 | ROS 2 Humble、ament/colcon、C++17；`./build.sh` 使用 Release 配置 | [`build.sh`](../build.sh)、[`src/quadruped_deploy/CMakeLists.txt`](../src/quadruped_deploy/CMakeLists.txt) |
 | 目标计算平台 | Rockchip RK3588/RK3588S；ARM 构建时启用 RKNN 运行时 | [`README.md`](../README.md)、[`src/quadruped_policy/CMakeLists.txt`](../src/quadruped_policy/CMakeLists.txt)、[`rknn/`](../rknn/) |
-| 电机串口 | 参考项目的 `/dev/ttyACM` 前缀发现，波特率 4,000,000；按 CAN port 的 `serial_id` 映射，缺少前缀时回退到显式稳定绑定 | [`policy/ri_4438_hardware.yaml`](../policy/ri_4438_hardware.yaml)、[`src/livelybot_serial/src/hardware/robot.cc`](../src/livelybot_serial/src/hardware/robot.cc) |
-| IMU 串口 | 主 launch 默认 `/dev/ttyS7`、460800 baud | [`src/quadruped_deploy/launch/deploy_ri_4438.launch`](../src/quadruped_deploy/launch/deploy_ri_4438.launch) |
+| 电机串口 | 默认使用 devices.yaml 的四路 by-id 稳定绑定，波特率 4,000,000；仍支持显式配置 Serial_Type 前缀发现 | [`policy/ri_4438_hardware.yaml`](../policy/ri_4438_hardware.yaml)、[`src/livelybot_serial/src/hardware/robot.cc`](../src/livelybot_serial/src/hardware/robot.cc) |
+| IMU 串口 | 主 launch 默认 `/dev/ttyS7`、460800 baud | [`src/quadruped_deploy/launch/deploy_ri_4438.launch.py`](../src/quadruped_deploy/launch/deploy_ri_4438.launch.py) |
 | 手柄设备 | 显式 `/dev/input/by-id` 路径；当前仍是 `CONFIGURE_GAMEPAD-joystick` 占位值 | [`policy/devices.yaml`](../policy/devices.yaml) |
 | 硬件协议 | 一块 CAN board、四个 CAN port、每个 port 三个电机；CAN 类型为 `CAN-FD BRS`，由 UART 承载 | [`policy/ri_4438_hardware.yaml`](../policy/ri_4438_hardware.yaml) |
 
-仓库使用 Ubuntu 20.04/ROS Noetic 原生构建路径：[`build.sh`](../build.sh) 统一调用
-[`scripts/build_noetic.sh`](../scripts/build_noetic.sh)。需要预先安装 `/opt/ros/noetic`
-和 `python3-catkin-tools`；构建成功不代替 RK3588 实机验证。
+仓库使用 Ubuntu 22.04/ROS 2 Humble 原生构建路径：[`build.sh`](../build.sh) 统一调用
+[`scripts/build_humble.sh`](../scripts/build_humble.sh)。需要预先安装 `/opt/ros/humble`
+和 `python3-colcon-common-extensions`；构建成功不代替 RK3588 实机验证。
 
 ## 2. 系统总体框架
 
@@ -45,13 +44,13 @@
 ```mermaid
 flowchart LR
     IMU_HW["Yesense IMU\n/dev/ttyS7"] --> IMU_NODE["yesense_imu_node"]
-    JOY_HW["手柄\n/dev/input/by-id"] --> JOY_NODE["joy_node"]
+    JOY_HW["手柄\n/dev/input/by-id"] --> JOY_NODE["joystick_adapter.py"]
     JOY_NODE --> TELEOP["joy_teleop"]
     IMU_NODE -- "/imu/data\nsensor_msgs/Imu" --> DEPLOY["quadruped_deploy_node\nDeployNode"]
     TELEOP -- "/cmd_vel\ngeometry_msgs/Twist" --> DEPLOY
     TELEOP -- "/joy_msg\nsim2real_msg/Joy" --> DEPLOY
     MODEL["RKNN policy\nobs_history [1,282] -> actions [1,12]"] --> DEPLOY
-    DEPLOY --> FSM["FSM + safety\nros::Rate soft target: PD 1000 Hz / policy 50 Hz"]
+    DEPLOY --> FSM["FSM + safety\nrclcpp::WallRate soft target: PD 1000 Hz / policy 50 Hz"]
     FSM -- "targets + Kp/Kd" --> BACKEND["RobotBackend"]
     BACKEND --> SDK["livelybot_serial::robot\nUART/CAN-FD"]
     SDK --> MOTORS["12 个 4438_30 电机"]
@@ -60,9 +59,8 @@ flowchart LR
     DEPLOY -- "qd_motor_target\nsensor_msgs/JointState" --> TARGET_TOPIC["目标 Topic"]
 ```
 
-主 launch 是 [`src/quadruped_deploy/launch/deploy_ri_4438.launch`](../src/quadruped_deploy/launch/deploy_ri_4438.launch)：先加载
-硬件参数，再启动 IMU、手柄映射和部署节点。`joy_node`/`joy_teleop` 属于外部 ROS1 包，当前 `quadruped_deploy/package.xml`
-没有声明它们，这是部署前需要确认的依赖项。
+主 launch 是 [`src/quadruped_deploy/launch/deploy_ri_4438.launch.py`](../src/quadruped_deploy/launch/deploy_ri_4438.launch.py)：先加载
+硬件参数，再启动 IMU、手柄映射和部署节点。手柄使用本包的 `joystick_adapter.py`（rclpy + Linux evdev），`quadruped_deploy/package.xml` 已声明运行依赖。
 
 ## 3. 核心包和目录职责
 
@@ -79,7 +77,7 @@ flowchart LR
 | [`src/livelybot_bringup/`](../src/livelybot_bringup/) | 只读反馈、版本查询和电机调零工具 | [`src/motor_feedback.cpp`](../src/livelybot_bringup/src/motor_feedback.cpp)、[`src/motor_set_zero.cpp`](../src/livelybot_bringup/src/motor_set_zero.cpp) |
 | [`tools/model_convert/`](../tools/model_convert/) | PT/ONNX 到 RKNN 的转换和严格模型契约检查 | [`convert_model.sh`](../tools/model_convert/convert_model.sh)、[`model_contract.py`](../tools/model_convert/model_contract.py) |
 | [`actions/`](../actions/) | 关键帧动作头文件候选；当前未接入部署节点 | [`action_sequence.h`](../actions/action_sequence.h)、[`quadruped_jump.h`](../actions/quadruped_jump.h)、[`quadruped_stair_step.h`](../actions/quadruped_stair_step.h) |
-| [`scripts/`](../scripts/) | 构建、部署、停止、调零、反馈的运维入口 | [`deploy.sh`](../scripts/deploy.sh)、[`build_noetic.sh`](../scripts/build_noetic.sh) |
+| [`scripts/`](../scripts/) | 构建、部署、停止、调零、反馈的运维入口 | [`deploy.sh`](../scripts/deploy.sh)、[`build_humble.sh`](../scripts/build_humble.sh) |
 
 ## 4. ROS 节点、Topic 和消息类型
 
@@ -87,27 +85,27 @@ flowchart LR
 
 | 节点 | 方向 | Topic | 消息类型 | 用途 |
 | --- | --- | --- | --- | --- |
-| `quadruped_deploy_node` | 订阅 | `/imu/data` | `sensor_msgs/Imu` | 取四元数、角速度，并计算策略使用的投影重力；安全线程检查新鲜度和重力范数 |
+| `quadruped_deploy_node` | 订阅 | `/imu/data` | `sensor_msgs/msg/Imu` | 取四元数、角速度，并计算策略使用的投影重力；安全线程检查新鲜度和重力范数 |
 | `quadruped_deploy_node` | 订阅 | `/joy_msg` | `sim2real_msg/Joy` | 手柄轴和按键；部署节点将触发器阈值化，交给参考项目的 Start/RB/LB 模式 FSM |
-| `quadruped_deploy_node` | 订阅 | `/cmd_vel` | `geometry_msgs/Twist` | 外部速度命令；`linear.x/y`、`angular.z` 被限幅，可作为手柄命令失效时的回退 |
-| `quadruped_deploy_node` | 发布 | `qd_motor_state`（默认解析为 `/qd_motor_state`） | `sensor_msgs/JointState` | `ros::Rate` 软目标 10 Hz，发布 12 个关节的反馈位置/速度 |
-| `quadruped_deploy_node` | 发布 | `qd_motor_target`（默认解析为 `/qd_motor_target`） | `sensor_msgs/JointState` | `ros::Rate` 软目标 10 Hz，发布 12 个关节目标位置 |
+| `quadruped_deploy_node` | 订阅 | `/cmd_vel` | `geometry_msgs/msg/Twist` | 外部速度命令；`linear.x/y`、`angular.z` 被限幅，可作为手柄命令失效时的回退 |
+| `quadruped_deploy_node` | 发布 | `qd_motor_state`（默认解析为 `/qd_motor_state`） | `sensor_msgs/msg/JointState` | `rclcpp::WallRate` 软目标 10 Hz，发布 12 个关节的反馈位置/速度 |
+| `quadruped_deploy_node` | 发布 | `qd_motor_target`（默认解析为 `/qd_motor_target`） | `sensor_msgs/msg/JointState` | `rclcpp::WallRate` 软目标 10 Hz，发布 12 个关节目标位置 |
 
 对应代码在 [`quadruped_deploy_node.cpp`](../src/quadruped_deploy/src/quadruped_deploy_node.cpp) 的 `init()`、`onImu()`、
 `onJoy()`、`onCmdVel()` 和 `logLoop()` 中；消息定义见 [`Joy.msg`](../src/sim2real_msg/msg/Joy.msg)。部署节点使用
-`ros::AsyncSpinner(2)` 处理订阅回调，四条控制/监测线程不通过 ROS Timer 驱动。
+`rclcpp::executors::MultiThreadedExecutor（2 个线程）` 处理订阅回调，四条控制/监测线程不通过 ROS Timer 驱动。
 
 ### 4.2 launch 中的外围节点和 Topic
 
 | 节点/组件 | 主要 Topic | 消息类型 | 说明 |
 | --- | --- | --- | --- |
-| `yesense_imu_node` | `imu/data` | `sensor_msgs/Imu` | 主部署输入；由 [`yesense_driver.cpp`](../src/yesense_imu/src/yesense_driver.cpp) 发布 |
-| `yesense_imu_node` | `pose`、`imu/marker`、`imu/paths` | `geometry_msgs/PoseStamped`、`visualization_msgs/Marker`、`nav_msgs/Path` | 可视化/路径辅助输出 |
+| `yesense_imu_node` | `imu/data` | `sensor_msgs/msg/Imu` | 主部署输入；由 [`yesense_driver.cpp`](../src/yesense_imu/src/yesense_driver.cpp) 发布 |
+| `yesense_imu_node` | `pose`、`imu/marker`、`imu/paths` | `geometry_msgs/msg/PoseStamped`、`visualization_msgs/Marker`、`nav_msgs/Path` | 可视化/路径辅助输出 |
 | `yesense_imu_node` | `imu/original_data`、`yesense/all_data` | `yesense_imu/YesenseImuAllData` | 原始/组合 IMU 数据 |
 | `yesense_imu_node` | `yesense/gnss_data`、`yesense/gps_data`、`yesense/imu_status`、`yesense/sensor_data`、`yesense/command_resp` | 对应 `YesenseImuGnssData`、`YesenseImuGpsData`、`YesenseImuStatus`、`YesenseImuSensorData`、`YesenseImuCmdResp` | 驱动的扩展输出，不是当前策略输入 |
-| `joy_node` | `/joy` | `sensor_msgs/Joy` | 外部 `joy` 包提供原始手柄消息 |
-| `joy_teleop` | `/cmd_vel`、`/joy_msg` | `geometry_msgs/Twist`、`sim2real_msg/Joy` | [`policy/joy.yaml`](../policy/joy.yaml) 定义轴/按键映射 |
-| SDK 内部 `livelybot_serial::robot` | `error_joint_states` | `sensor_msgs/JointState` | SDK 自带的 `ros::Rate` 软目标 10 Hz 反馈发布线程；主部署接口仍以 `RobotBackend` 读值为准 |
+| `joy_teleop` | `/joy` | `sensor_msgs/msg/Joy` | 本包 evdev 适配器提供原始手柄消息 |
+| `joy_teleop` | `/cmd_vel`、`/joy_msg` | `geometry_msgs/msg/Twist`、`sim2real_msg/Joy` | [`policy/joy.yaml`](../policy/joy.yaml) 定义轴/按键映射 |
+| SDK 内部 `livelybot_serial::robot` | `error_joint_states` | `sensor_msgs/msg/JointState` | SDK 自带的 `rclcpp::WallRate` 软目标 10 Hz 反馈发布线程；主部署接口仍以 `RobotBackend` 读值为准 |
 
 `livelybot_msg` 中的 `LowCmd`/`MotorCmd`/`HighState` 等消息仍保留，但主部署节点直接调用
 `livelybot_serial::robot`，没有以这些消息作为当前电机控制总线。参见 [`src/livelybot_msg/msg/`](../src/livelybot_msg/msg/)。
@@ -125,10 +123,10 @@ flowchart TD
     CB --> CMD
 
     subgraph DN["quadruped_deploy_node / DeployNode"]
-        PD["PD loop\nros::Rate soft target 1000 Hz"]
-        RL["Policy loop\nros::Rate soft target 50 Hz"]
-        SAFE["Safety monitor\nros::Rate soft target 50 Hz"]
-        LOG["Log/publish loop\nros::Rate soft target 10 Hz"]
+        PD["PD loop\nrclcpp::WallRate soft target 1000 Hz"]
+        RL["Policy loop\nrclcpp::WallRate soft target 50 Hz"]
+        SAFE["Safety monitor\nrclcpp::WallRate soft target 50 Hz"]
+        LOG["Log/publish loop\nrclcpp::WallRate soft target 10 Hz"]
         FSM["FSM + policy_generation"]
         TARGET["target_mutex_\ntarget + hold_target"]
         JOINT["joint_mutex_\nposition + velocity"]
@@ -158,20 +156,20 @@ flowchart TD
 
 ### 5.2 各循环的职责和时序
 
-| 循环 | `ros::Rate` 软目标频率 | 主要动作 | 共享数据/安全边界 |
+| 循环 | `rclcpp::WallRate` 软目标频率 | 主要动作 | 共享数据/安全边界 |
 | --- | ---: | --- | --- |
-| `pdLoop()` | `ros::Rate` 软目标 1000 Hz | 读取电机反馈；按 FSM 选择失能、保持、起立/趴下插值、站立或 RL 目标；检查 generation 后发送位置/Kp/Kd | 写 `joint_position_`/`joint_velocity_`；读 `target_`；通过 `hardware_io_mutex_` 与停止操作互斥 |
-| `rlLoop()` | `ros::Rate` 软目标 50 Hz | 仅在 `RL_ACTIVE` 且模型 ready 时读取反馈/IMU/速度命令，构造 47 维帧，推进历史，调用 RKNN，转换动作为目标 | 受 `policy_mutex_` 保护；写 `target_` 和 `last_action_`；FSM generation 变化时丢弃旧推理结果 |
-| `motorMonitorLoop()` | `ros::Rate` 软目标 50 Hz（`safety/monitor_hz`） | 检查电机反馈时间戳/位置/速度和 IMU 新鲜度/角速度/投影重力；更新健康原子并触发 FSM fault | 安全失败进入 `FAULT_STOP`，调用有界 `stop_and_flush` |
-| `logLoop()` | `ros::Rate` 软目标 10 Hz | 复制共享反馈和目标，发布两个 `sensor_msgs/JointState` | 只读 `joint_mutex_`、`target_mutex_`，不直接触碰 SDK |
+| `pdLoop()` | `rclcpp::WallRate` 软目标 1000 Hz | 读取电机反馈；按 FSM 选择失能、保持、起立/趴下插值、站立或 RL 目标；检查 generation 后发送位置/Kp/Kd | 写 `joint_position_`/`joint_velocity_`；读 `target_`；通过 `hardware_io_mutex_` 与停止操作互斥 |
+| `rlLoop()` | `rclcpp::WallRate` 软目标 50 Hz | 仅在 `RL_ACTIVE` 且模型 ready 时读取反馈/IMU/速度命令，构造 47 维帧，推进历史，调用 RKNN，转换动作为目标 | 受 `policy_mutex_` 保护；写 `target_` 和 `last_action_`；FSM generation 变化时丢弃旧推理结果 |
+| `motorMonitorLoop()` | `rclcpp::WallRate` 软目标 50 Hz（`safety/monitor_hz`） | 检查电机反馈时间戳/位置/速度和 IMU 新鲜度/角速度/投影重力；更新健康原子并触发 FSM fault | 安全失败进入 `FAULT_STOP`，调用有界 `stop_and_flush` |
+| `logLoop()` | `rclcpp::WallRate` 软目标 10 Hz | 复制共享反馈和目标，发布两个 `sensor_msgs/msg/JointState` | 只读 `joint_mutex_`、`target_mutex_`，不直接触碰 SDK |
 
-这里的 1000/50/50/10 Hz 分别是 PD、策略、安全和日志循环的 `ros::Rate` 软目标频率，不是实时 deadline。当前没有证据表明线程具有实时
+这里的 1000/50/50/10 Hz 分别是 PD、策略、安全和日志循环的 `rclcpp::WallRate` 软目标频率，不是实时 deadline。当前没有证据表明线程具有实时
 优先级、最坏情况执行时间或端到端延迟上界，也没有独立 watchdog 在循环超时后切断硬件；调度抖动、推理耗时、串口阻塞
 和系统负载都可能使实际周期偏离目标。
 
 回调线程的写入关系是：`onImu()` 写 IMU 快照，`onJoy()` 写手柄命令并派发边沿事件，`onCmdVel()` 写外部命令。
-手柄/外部命令超过 `command/timeout_sec`（当前 0.20 s）后，策略看到零速度命令。`target_mutex_` 使 `ros::Rate` 软目标 50 Hz
-策略生产者与 `ros::Rate` 软目标 1000 Hz PD 消费者之间只交换完整的数组；`policy_generation_` 防止 FSM 切换期间的旧动作落到电机上。
+手柄/外部命令超过 `command/timeout_sec`（当前 0.20 s）后，策略看到零速度命令。`target_mutex_` 使 `rclcpp::WallRate` 软目标 50 Hz
+策略生产者与 `rclcpp::WallRate` 软目标 1000 Hz PD 消费者之间只交换完整的数组；`policy_generation_` 防止 FSM 切换期间的旧动作落到电机上。
 
 在单个 `quadruped_deploy_node` 进程内，`RobotBackend` 负责持有该进程创建的 `livelybot_serial::robot`，正常发送和软件停止
 共用 `hardware_io_mutex_`；但这不是跨进程串口独占，也没有阻止其他工具节点同时创建 SDK 实例。`stop_and_flush()` 可能因
@@ -216,7 +214,7 @@ stateDiagram-v2
 | `PRONE_ENABLED` | 参考项目的 `SIT`；完成趴下插值后保持 `sit_angles`，使用 `sit_kp/sit_kd`。 |
 | `STANDING_UP` | 从当前姿态向 `default_angles` 做有限时间插值，默认 3 s，使用站立增益。 |
 | `STAND_HOLD` | 参考项目的 `STAND`；站立目标保持在 `default_angles`，只有合法的策略和 RL gate ready 时才接受 RUN 进入请求。 |
-| `RL_ACTIVE` | 策略循环以 `ros::Rate` 50 Hz 为软目标更新目标，PD 循环以 `ros::Rate` 1000 Hz 为软目标发送目标；进入/离开 RL 会递增 generation 并重置历史。 |
+| `RL_ACTIVE` | 策略循环以 `rclcpp::WallRate` 50 Hz 为软目标更新目标，PD 循环以 `rclcpp::WallRate` 1000 Hz 为软目标发送目标；进入/离开 RL 会递增 generation 并重置历史。 |
 | `LYING_DOWN` | 参考项目的 `SIT_TRANSITION`；从当前目标向 `sit_angles` 做有限时间插值，默认 3 s；完成后回到 `PRONE_ENABLED`。 |
 | `FAULT_STOP` | 故障停止锁存状态；发出软件停止请求、清空上下文，不会被普通 Back/Center 按键悄悄恢复到 enabled 状态，需人工检查并重启进程/重新初始化。 |
 
@@ -329,7 +327,7 @@ flowchart LR
 | 3 | `RL_hip` | `RL_thigh` | `RL_calf` |
 | 4 | `RR_hip` | `RR_thigh` | `RR_calf` |
 
-硬件配置中的 `robot/motor_timeout_ms` 当前为 `0`，表示没有启用驱动侧通信 watchdog；部署节点的 `ros::Rate` 软目标 50 Hz
+硬件配置中的 `robot/motor_timeout_ms` 当前为 `0`，表示没有启用驱动侧通信 watchdog；部署节点的 `rclcpp::WallRate` 软目标 50 Hz
 `feedbackHealthy()` 监控只能在软件层发现缓存反馈异常，不能替代驱动器内部通信 watchdog 或独立硬件保护。
 
 读取和发送的部署边界由 [`robot_backend.h`](../src/quadruped_deploy/include/quadruped_deploy/robot_backend.h) 提供；
@@ -341,14 +339,14 @@ flowchart LR
 
 ### 9.1 构建与启动顺序
 
-1. **准备 ROS1 环境**：安装原生 `/opt/ros/noetic` 和 `python3-catkin-tools`。
+1. **准备 ROS 2 环境**：安装原生 `/opt/ros/humble` 和 `python3-colcon-common-extensions`。
    可先执行 `./build.sh --dry-run` 查看构建命令。
-2. **编译工作区**：`./build.sh` 加载 Noetic 环境，在工程根目录运行
-   `catkin build --cmake-args -DCMAKE_BUILD_TYPE=Release`；依赖缺失时直接报错。
-   成功后执行 `source devel/setup.bash`。
+2. **编译工作区**：`./build.sh` 加载 Humble 环境，在工程根目录运行
+   `colcon build --cmake-args -DCMAKE_BUILD_TYPE=Release`；依赖缺失时直接报错。
+   成功后执行 `source install/setup.bash`。
 3. **准备硬件权限**：部署脚本读取 `policy/devices.yaml` 并尝试设置已配置设备的权限；也可手工检查设备存在、串口波特率和手柄节点。
 4. **启动主链路**：`./scripts/deploy.sh` 加载环境并执行
-   `roslaunch quadruped_deploy deploy_ri_4438.launch`。脚本显式传入仓库根 `policy_root`；launch 加载
+   `ros2 launch quadruped_deploy deploy_ri_4438.launch.py`。脚本显式传入仓库根 `policy_root`；launch 加载
    [`devices.yaml`](../policy/devices.yaml)、[`ri_4438_hardware.yaml`](../policy/ri_4438_hardware.yaml)、
    [`joy.yaml`](../policy/joy.yaml)、[`safety.yaml`](../policy/safety.yaml) 和所选策略的 `config.yaml`。
 5. **部署节点初始化**：创建 `RobotBackend`，检查 12 电机并先执行一次停止/排空；若模型路径为空、文件不存在或张量契约不符，
@@ -360,11 +358,11 @@ flowchart LR
 
 | 命令 | 作用 | 注意 |
 | --- | --- | --- |
-| `./build.sh` | 一键构建 catkin 工作区 | 依赖原生 Noetic 和 catkin |
-| `./scripts/build_noetic.sh --dry-run` | 只打印构建命令 | 不执行编译、不修改文件 |
-| `./scripts/deploy.sh` | 权限准备并启动主部署 | 依赖 `devel/setup.bash` 和 ROS1 launch |
+| `./build.sh` | 一键构建 ament/colcon 工作区 | 依赖原生 Humble 和 ament/colcon |
+| `./scripts/build_humble.sh --dry-run` | 只打印构建命令 | 不执行编译、不修改文件 |
+| `./scripts/deploy.sh` | 加锁并启动主部署 | 依赖 `install/setup.bash` 和 ROS 2 launch |
 | `./scripts/stop.sh` | ROS kill 后等待清理，必要时发送 TERM | 超时后报错并保留进程，不使用 SIGKILL 绕过停止/排空 |
-| `./scripts/feedback.sh` | 查询电机版本/反馈 | 使用 `feedback_ri_4438.launch`，不会替代实机安全检查 |
+| `./scripts/feedback.sh` | 查询电机版本/反馈 | 使用 `feedback_ri_4438.launch.py`，不会替代实机安全检查 |
 | `./scripts/set_zero.sh` | 将当前姿态写入电气零位 | 必须先摆到 `motor_zero_angles`，且不能有其他控制节点占用电机 |
 | `./tools/model_convert/convert_model.sh --dry-run` | 打印 PT/ONNX→RKNN 检查/转换命令 | RKNN Toolkit2 是外部依赖，运行时库不等于转换工具 |
 | `python3 tools/motor_error_debug/record_motor_errors.py --duration 10` | 记录/绘制电机误差 | 输出写入 `tools/motor_error_debug/motor_error_logs/` |
@@ -373,29 +371,20 @@ flowchart LR
 
 ### 10.1 当前代码已实现/可静态确认的范围
 
-- ROS1 主部署节点、`PRONE_DISABLED` 到 `RL_ACTIVE` 的生命周期 FSM，以及硬件故障停止路径；
-- `ros::Rate` 软目标 1000 Hz 位置 PD、`ros::Rate` 软目标 50 Hz 观测构造/RKNN 推理、`ros::Rate` 软目标 50 Hz 安全检查和
-  `ros::Rate` 软目标 10 Hz 状态/目标发布；
+- ROS 2 主部署节点、`PRONE_DISABLED` 到 `RL_ACTIVE` 的生命周期 FSM，以及硬件故障停止路径；
+- `rclcpp::WallRate` 软目标 1000 Hz 位置 PD、`rclcpp::WallRate` 软目标 50 Hz 观测构造/RKNN 推理、`rclcpp::WallRate` 软目标 50 Hz 安全检查和
+  `rclcpp::WallRate` 软目标 10 Hz 状态/目标发布；
 - 47 维单帧、6 帧 `frame_major_current_first` 历史、`[1,282]`→`[1,12]` 模型契约和每关节动作缩放；
 - 12 电机方向/零位/限位、阻尼/摩擦前馈、UART/CAN-FD 拓扑和有界 stop-and-flush；
 - Yesense IMU 驱动、手柄到 `sim2real_msg/Joy`/`cmd_vel` 的 ROS 接口，以及主机侧 FSM/策略/串口测试源码。
 
 “已实现”表示源码和单元测试中存在对应逻辑，不表示目标机器人已上电运行或策略效果已验证。
 
-### 10.2 未接入的 actions 和明确边界
+### 10.2 动作与仿真边界
 
-[`actions/action_sequence.h`](../actions/action_sequence.h)、[`actions/quadruped_jump.h`](../actions/quadruped_jump.h) 和
-[`actions/quadruped_stair_step.h`](../actions/quadruped_stair_step.h) 当前没有被
-`quadruped_deploy_node.cpp` 引用，也没有出现在 [`src/quadruped_deploy/CMakeLists.txt`](../src/quadruped_deploy/CMakeLists.txt) 的目标中。
-因此当前运行时：
-
-- 没有 jump/stair action server、action topic 或 FSM action state；
-- X/Y 不触发动作；LB/RB/Start 通过 LT+RT 扳机组合进入参考项目的 RUN/站立/趴下流程，部署层同时保留 A/B 字段但不将其用于模式切换；
-- 不应把 README 中描述的跳跃/上楼梯段落当作已经可启动的实车行为；
-- 动作头文件即使可以独立阅读，也不能绕过当前 `RobotBackend`、FSM generation、限位和停止协议直接控制电机。
-
-同理，仓库当前是部署侧工程，不包含与该节点配套的仿真环境、仿真传感器发布器或自动域随机化运行模块；模型转换工具
-只负责模型格式/张量契约，不等于仿真训练流水线。
+`RUN` 中 LT+RT+X/B/A 分别请求左/右/后空翻，Y 请求前空翻。前空翻默认禁用，
+其 CPU 回放尚未通过。轨迹、FSM 和执行限制见 [空翻说明](stage_wise_flips.md)。
+仓库不包含配套的训练/仿真环境；模型转换工具只负责格式和张量契约。
 
 ## 11. 已知风险与待确认项
 
@@ -404,47 +393,45 @@ flowchart LR
 ### 11.1 当前代码的安全边界（不是安全认证）
 
 - **电机健康判定不覆盖全部故障状态**：`RobotBackend::feedbackHealthy()` 主要检查反馈指针、位置/速度/力矩/时间戳的有限性、
-  新鲜度、软件关节限位和速度阈值；当前路径没有把电机 fault bit、驱动 mode、使能状态、温度或电流状态纳入健康判定。
+  新鲜度、软件关节限位和速度阈值；当前路径检查已验证的反馈 mode、fault bit 和 SDK 限位标记，但温度、电流与物理使能状态仍未全面覆盖。
 - **停止命令不是物理停机证明**：`MODE_STOP`、`stop_and_flush()` 和 UART output queue drain 只能说明停止帧已尝试发送、传输队列已在
   有界时间内排空；锁竞争、拓扑缺失、发送失败或排空超时都可能让 `stop_and_flush()` 返回 `false`。调用方除初始化失败时拒绝启动外，
   运行中/收尾路径当前主要记录错误，没有可靠重试/fallback、设备 ACK 或制动保证；这些动作也不确认驱动器已经执行、刹车/机械系统已停下
   或机器人不会继续运动。
 - **软件停止不是物理急停**：Center 只触发非锁存的软件停止/失能事件；`FAULT_STOP` 是 FSM 的锁存故障状态，但它仍依赖软件进程和
   通信链路，恢复前必须进程重启并由人工检查。两者都不能替代独立硬件 E-stop。
-- **停止脚本不等于停机确认**：[`scripts/stop.sh`](../scripts/stop.sh) 会先请求 ROS 正常退出，超时后发送 TERM，
-  但不会使用 SIGKILL 绕过 `DeployNode::stop()`、析构或有界停止/排空。若仍有残留进程，脚本返回失败；即使退出成功，
+- **停止脚本不等于停机确认**：[`scripts/stop.sh`](../scripts/stop.sh) 会向记录的 launch 进程发送 SIGINT，等待正常退出；超时报告失败。脚本不发送 SIGKILL 绕过 `DeployNode::stop()`、析构或有界停止/排空。若仍有残留进程，脚本返回失败；即使退出成功，
   当前协议没有 STOP ACK，也不能把脚本退出当作电机物理停机确认。
 - **IMU 检查有限**：`onImu()` 会先把四元数归一化，再计算 `projected_gravity`；因此投影重力范数门限本身较弱，主要只检查数值 finite、
   新鲜度、角速度有限性和范数范围。它不是方向、倾角、线加速度、传感器状态或序列号的 plausibility 检查，不能证明四元数方向、安装方向、
   坐标系符号或传感器朝向与训练约定一致。启动阶段电机保护有 `startup_grace_sec`，在 grace 期间即使没有新反馈，健康值也可能暂时保持为真以允许初始化继续。
 - **反馈读取可能陈旧**：`readJointState()` 读取 SDK 缓存的位置/速度，但该控制/使能读取路径本身不检查反馈时间戳；PD/策略可能消费陈旧反馈。
-  时间戳新鲜度只在 `ros::Rate` 软目标 50 Hz 的 `feedbackHealthy()` 中检查，而启动 grace 期间该检查尚未生效，因此不能把 `readJointState()` 成功
+  时间戳新鲜度只在 `rclcpp::WallRate` 软目标 50 Hz 的 `feedbackHealthy()` 中检查，而启动 grace 期间该检查尚未生效，因此不能把 `readJointState()` 成功
   或短暂的健康原子值当作“刚收到新反馈”。
 - **策略和动作保护有限**：策略 runner 和命令限制器会检查 finite、张量契约、动作幅值/斜率、目标斜率与软件关节位置；仍没有经过台架确认的
   力矩/电流/温度保护或独立 watchdog。硬件 YAML 中各电机的 `pos_limit_enable` 和 `tor_limit_enable` 默认关闭；软件
   `joint_lower/joint_upper` 不能代替驱动器内部保护。硬件 `motor_timeout_ms=0` 也表示驱动侧通信 watchdog 未启用，软件 50 Hz feedback
   监控不能补足该保护。
-- **串口没有跨进程独占**：`hardware_io_mutex_` 只保护同一部署进程内的线程，不能阻止 `feedback_ri_4438.launch`、`set_zero_ri_4438.launch`
-  或其他程序同时打开已发现的 `/dev/ttyACM*` 设备。部署期间禁止并行运行 `feedback.sh`、`set_zero.sh` 或任何其他电机控制/查询进程。
-- **调度频率不是实时保证**：PD 1000 Hz、策略 50 Hz、安全 50 Hz、日志 10 Hz 均只是 `ros::Rate` 软目标；没有线程实时优先级、deadline watchdog
+- **脚本外的串口访问**：部署、反馈、调零脚本共用文件锁；直接运行 ROS 2 launch 或其他程序不受该脚本锁约束。
+  必须避免其他进程同时占用电机串口。
+- **调度频率不是实时保证**：PD 1000 Hz、策略 50 Hz、安全 50 Hz、日志 10 Hz 均只是 `rclcpp::WallRate` 软目标；没有线程实时优先级、deadline watchdog
   或最坏情况延迟证据，不能据此推出控制周期、停止延迟或策略达到 50 Hz。
 
 ### 11.2 具体风险和待确认项
 
 1. **模型文件/契约/性能需在目标板闭环**：`policy/himloco/` 中的 profile、metadata、ONNX 和 RKNN 必须来自同一导出/转换链，
    并验证 `[1,282]`、`float32`、`obs_history`/`actions` 契约与 50 Hz 软目标下的实测推理耗时。
-2. **当前主机未验证 Noetic/实机**：仓库记录的 Ubuntu 22.04 + ROS2 Humble 主机不提供 ROS1 Noetic 运行证明；RKNN、串口权限、设备枚举、四路 CAN 接线、IMU 姿态约定都需在目标机确认。
+2. **实机验收边界**：构建与无硬件测试记录见 [迁移说明](ros2_migration.md)；RKNN、串口权限、设备枚举、四路 CAN 接线、IMU 姿态约定都需在目标机确认。
 3. **反馈 mode 尚未闭环**：部署与工具已改用 SDK 公共快照接口，相关旧编译阻断已解除；但固件可接受的反馈
    mode 值尚无协议记录和带动力台架证据，`feedback_mode_verified` 仍为 `false`，执行器 gate 因此保持关闭。
-4. **外部 launch 依赖未声明**：主 launch 使用 `joy` 和 `joy_teleop`，但 `quadruped_deploy/package.xml` 没有声明这两个运行依赖；目标系统需手工安装并确认 `joy_teleop` 输出字段和版本。
-6. **UART/CAN 身份尚未完成实机登记且无跨进程锁**：代码按参考项目枚举四个支持的
-   `/dev/ttyACM*` 控制器，再依据 `serial_id` 建立 FL/FR/RL/RR 映射；仍需逐路实物核对，部署期间也必须禁止
-   反馈/调零工具并行打开串口。
+4. **手柄输入适配**：本包 rclpy 节点直接读取 evdev，运行依赖已声明；新增手柄布局仍须校准。
+6. **UART/CAN 身份尚需实机核对**：当前配置通过四个 by-id 路径与 serial_id 绑定 FL/FR/RL/RR。
+   迁移保留该映射，首次运行前仍需逐路核对实物。
 7. **停止和健康阈值仍需标定**：当前 `motor_feedback_timeout=0.15 s`、IMU timeout=0.20 s、重力范数范围 0.80–1.20、关节/速度阈值来自配置/代码；
    电机 fault/mode、温度、电流未纳入健康判断，`readJointState()` 可能读取陈旧缓存，且 `startup_grace_sec` 会暂时延后电机保护。硬件
    `motor_timeout_ms=0` 未启用驱动侧通信 watchdog；这些软件检查不能替代针对机械结构和通信延迟的实测验证。
 8. **策略归一化边界**：`ObservationBuilder` 不做训练时噪声/归一化/裁剪，注释约定由导出的 ONNX 图负责；需要确认训练导出图确实包含相同预处理，避免实车输入分布错配。
-9. **遗留代码不要当契约**：`src/livelybot_serial/src/robot_node.cpp` 是未列入当前 CMake 的遗留代码；运行合同以 `policy/`、launch 和当前 C++ 源码为准。
+9. **配置契约**：运行合同以 `policy/`、ROS 2 launch 和当前 C++ 源码为准。
 10. **调零/并行控制风险**：`set_zero.sh` 是改变电机电气零位的操作，必须在机械姿态、限位和其他控制进程均确认后执行；部署期间不得运行
     `feedback.sh` 或 `set_zero.sh`，调零后要用反馈工具在独占串口窗口复核 12 个电机。
 
@@ -454,7 +441,7 @@ flowchart LR
 
 1. [`ARCHITECTURE_CONTEXT.md`](../ARCHITECTURE_CONTEXT.md)：先看系统状态、接口契约和已知技术债；
 2. [`README.md`](../README.md)：了解仓库布局、常用命令和目标设备背景；
-3. [`src/quadruped_deploy/launch/deploy_ri_4438.launch`](../src/quadruped_deploy/launch/deploy_ri_4438.launch)、
+3. [`src/quadruped_deploy/launch/deploy_ri_4438.launch.py`](../src/quadruped_deploy/launch/deploy_ri_4438.launch.py)、
    [`policy/registry.yaml`](../policy/registry.yaml)、[`policy/himloco/config.yaml`](../policy/himloco/config.yaml) 和
    [`policy/ri_4438_hardware.yaml`](../policy/ri_4438_hardware.yaml)：确认策略、参数、设备和启动顺序；
 4. [`src/quadruped_deploy/src/quadruped_deploy_node.cpp`](../src/quadruped_deploy/src/quadruped_deploy_node.cpp)：阅读初始化、回调、FSM 应用和四条工作循环；

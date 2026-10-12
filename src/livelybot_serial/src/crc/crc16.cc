@@ -1,4 +1,4 @@
-#include "crc16.h"
+#include "livelybot_serial/crc/crc16.h"
 
 /* 此表记录所有可能字节的 CRC，可用标准逐位算法计算。第 128 项 0x8408 对应多项式 x^0 + x^5 + x^12；加上隐含的 x^16，即标准 CRC-CCITT。参考：https://github.com/torvalds/linux/blob/5bfc75d92efd494db37f5c4c173d3639d4772966/lib/crc-ccitt.c */
 uint16_t const crc_ccitt_table[256] = {

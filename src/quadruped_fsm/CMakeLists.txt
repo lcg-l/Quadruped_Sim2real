@@ -1,52 +1,24 @@
-cmake_minimum_required(VERSION 3.0.2)
+cmake_minimum_required(VERSION 3.16)
 project(quadruped_fsm)
 
-add_compile_options(-std=c++17 -Wall -Wextra -Wpedantic)
-
-find_package(catkin REQUIRED)
-
-catkin_package(
-  INCLUDE_DIRS include
-  LIBRARIES quadruped_fsm
-)
-
-add_library(quadruped_fsm
-  src/control_state_machine.cpp
-  src/joystick_interpreter.cpp
-  src/flip_trajectory.cpp
-  src/pose_interpolator.cpp
-)
-
-target_include_directories(quadruped_fsm
-  PUBLIC
-    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-    $<INSTALL_INTERFACE:include>
-)
-
-target_compile_features(quadruped_fsm PUBLIC cxx_std_17)
-
-if(CATKIN_ENABLE_TESTING)
-  find_package(GTest REQUIRED)
-  catkin_add_gtest(quadruped_fsm_tests
-    test/control_state_machine_test.cpp
-    test/joystick_interpreter_test.cpp
-    test/flip_trajectory_test.cpp
-    test/pose_interpolator_test.cpp
-  )
-  if(TARGET quadruped_fsm_tests)
-    target_link_libraries(quadruped_fsm_tests quadruped_fsm GTest::Main)
-    target_include_directories(quadruped_fsm_tests PRIVATE include)
-  endif()
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+find_package(ament_cmake REQUIRED)
+add_library(quadruped_fsm SHARED
+  src/control_state_machine.cpp src/joystick_interpreter.cpp
+  src/flip_trajectory.cpp src/pose_interpolator.cpp)
+target_include_directories(quadruped_fsm PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+  $<INSTALL_INTERFACE:include>)
+install(DIRECTORY include/ DESTINATION include)
+install(TARGETS quadruped_fsm EXPORT export_${PROJECT_NAME}
+  ARCHIVE DESTINATION lib LIBRARY DESTINATION lib RUNTIME DESTINATION lib/${PROJECT_NAME})
+ament_export_targets(export_${PROJECT_NAME} HAS_LIBRARY_TARGET)
+if(BUILD_TESTING)
+  find_package(ament_cmake_gtest REQUIRED)
+  ament_add_gtest(quadruped_fsm_tests
+    test/control_state_machine_test.cpp test/joystick_interpreter_test.cpp
+    test/flip_trajectory_test.cpp test/pose_interpolator_test.cpp)
+  target_link_libraries(quadruped_fsm_tests quadruped_fsm)
 endif()
-
-install(
-  DIRECTORY include/${PROJECT_NAME}/
-  DESTINATION ${CATKIN_PACKAGE_INCLUDE_DESTINATION}
-)
-
-install(
-  TARGETS quadruped_fsm
-  ARCHIVE DESTINATION ${CATKIN_PACKAGE_LIB_DESTINATION}
-  LIBRARY DESTINATION ${CATKIN_PACKAGE_LIB_DESTINATION}
-  RUNTIME DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}
-)
+ament_package()

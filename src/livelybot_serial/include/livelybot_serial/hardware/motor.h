@@ -13,8 +13,8 @@
 #include <cstdint>
 #include <mutex>
 #include <unordered_map>
-#include "ros/ros.h"
-#include "livelybot_msg/MotorState.h"
+#include <quadruped_common/parameters.h>
+#include "livelybot_msg/msg/motor_state.hpp"
 
 
 #define my_2pi (6.28318530717f)  // 2π 常量
@@ -93,7 +93,7 @@ const std::unordered_map<std::string, motor_type> motor_type2 =  // 注释掉的
 };
 
 // 电机力矩调整系数映射：不同电机型号的力矩修正系数
-const std::unordered_map<motor_type, float> motor_tqe_adj = 
+const std::unordered_map<motor_type, float> motor_tqe_adj =
 {
     {motor_type::m3536_32,   0.4581f},
     {motor_type::m5046_20,   0.5280f},
@@ -126,10 +126,10 @@ class motor
 {
 private:
     int type = 0, id = 0, num = 0, CANport_num = 0, CANboard_num = 0;
-    ros::NodeHandle n;
+    rclcpp::Node::SharedPtr n;
     motor_back_t data;
-    ros::Publisher _motor_pub;
-    livelybot_msg::MotorState p_msg;
+    rclcpp::Publisher<livelybot_msg::msg::MotorState>::SharedPtr _motor_pub;
+    livelybot_msg::msg::MotorState p_msg;
     mutable std::mutex state_mutex_;
     // 仅供主机使用的元数据，不得修改紧凑排列的通信结构体。
     std::uint64_t receive_sequence_ = 0U;
@@ -141,8 +141,8 @@ private:
     std::mutex *p_command_mutex = nullptr;
     int id_max = 0;
     int control_type = 0;
-    pos_vel_convert_type pos_vel_type = radian_2pi; 
-    bool pos_limit_enable = false; 
+    pos_vel_convert_type pos_vel_type = radian_2pi;
+    bool pos_limit_enable = false;
     float pos_upper = 0.0f;
     float pos_lower = 0.0f;
     bool tor_limit_enable = false;
@@ -157,7 +157,7 @@ public:
     // 原子限位标志包含在机器人反馈快照中。
     std::atomic<int> pos_limit_flag{0}; // 0 正常，1 上限，-1 下限
     std::atomic<int> tor_limit_flag{0}; // 0 正常，1 上限，-1 下限
-    motor(int _motor_num, int _CANport_num, int _CANboard_num,
+    motor(const rclcpp::Node::SharedPtr& node, int _motor_num, int _CANport_num, int _CANboard_num,
           cdc_tr_message_s *_p_cdc_tx_message, int _id_max,
           std::mutex *_p_command_mutex = nullptr);
     ~motor() {}

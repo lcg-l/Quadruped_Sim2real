@@ -1,12 +1,16 @@
 #include "yesense_driver.h"
 
-int main(int argc, char** argv)
-{
-    ros::init(argc,argv,"yesense_imu");
-    ros::NodeHandle nh, nh_private("~");
-
-    yesense::YesenseDriver yesense_dirver(nh,nh_private);
-    yesense_dirver.run();
-
-    return 0;
+int main(int argc, char** argv) {
+    rclcpp::init(argc, argv);
+    auto node = std::make_shared<rclcpp::Node>("yesense_imu_node");
+    int result = 0;
+    try {
+        yesense::YesenseDriver driver(node);
+        driver.run();
+    } catch (const std::exception& error) {
+        RCLCPP_ERROR(node->get_logger(), "IMU driver failed: %s", error.what());
+        result = 1;
+    }
+    rclcpp::shutdown();
+    return result;
 }

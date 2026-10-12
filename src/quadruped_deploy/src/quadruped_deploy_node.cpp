@@ -1,11 +1,11 @@
 #include <quadruped_fsm/flip_trajectory.h>
-// RI-4438 HIM 策略的 ROS1 部署协调节点。它是唯一高层部署进程，拥有机器人传输，运行 1 kHz 指令循环和 50 Hz 策略循环；独立于传输的 FSM 和策略库分别提供生命周期与观测约定。
+// RI-4438 HIM 策略的 ROS 2 部署协调节点。它是唯一高层部署进程，拥有机器人传输，运行 1 kHz 指令循环和 50 Hz 策略循环；独立于传输的 FSM 和策略库分别提供生命周期与观测约定。
 
-#include <ros/ros.h>
-#include <sensor_msgs/Imu.h>
-#include <sensor_msgs/JointState.h>
-#include <geometry_msgs/Twist.h>
-#include <sim2real_msg/Joy.h>
+#include <quadruped_common/parameters.h>
+#include <sensor_msgs/msg/imu.hpp>
+#include <sensor_msgs/msg/joint_state.hpp>
+#include <geometry_msgs/msg/twist.hpp>
+#include <sim2real_msg/msg/joy.hpp>
 
 #include <quadruped_fsm/control_state_machine.h>
 #include <quadruped_fsm/joystick_interpreter.h>
@@ -55,14 +55,14 @@ static_assert(kObsJointCount == kCommandJointCount,
               "observation log joint width must match the command contract");
 
 template <typename T, std::size_t N>
-bool readArrayParam(const ros::NodeHandle& nh,
+bool readArrayParam(const rclcpp::Node::SharedPtr& nh,
                     const std::string& name,
                     std::array<T, N>& destination,
                     const bool required,
                     std::string& error)
 {
     std::vector<T> values;
-    if (!nh.getParam(name, values)) {
+    if (!quadruped_common::get_param(nh, name, values)) {
         if (required) {
             error = "missing parameter: " + name;
             return false;
@@ -209,7 +209,7 @@ struct DeployConfig
     std::string policy_model_path;
     std::string policy_metadata_path;
 
-    bool loadFromRos(const ros::NodeHandle& nh)
+    bool loadFromRos(const rclcpp::Node::SharedPtr& nh)
     {
         std::string error;
         int stop_repetitions_param = static_cast<int>(stop_repetitions);
@@ -223,7 +223,7 @@ struct DeployConfig
             !readArrayParam(nh, "kd", kd, true, error) ||
             !readArrayParam(nh, "joint_lower", joint_lower, true, error) ||
             !readArrayParam(nh, "joint_upper", joint_upper, true, error)) {
-            ROS_ERROR("[Config] %s", error.c_str());
+            RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"), "[Config] %s", error.c_str());
             return false;
         }
         if (!readArrayParam(nh, "stand_kp", stand_kp, false, error) ||
@@ -233,103 +233,103 @@ struct DeployConfig
             !readArrayParam(nh, "joint_damping", joint_damping, false, error) ||
             !readArrayParam(nh, "joint_frictionloss", joint_frictionloss,
                             false, error)) {
-            ROS_ERROR("[Config] %s", error.c_str());
+            RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"), "[Config] %s", error.c_str());
             return false;
         }
 
-        if (!nh.hasParam("stand_kp")) {
+        if (!quadruped_common::has_param(nh, "stand_kp")) {
             stand_kp = kp;
         }
-        if (!nh.hasParam("stand_kd")) {
+        if (!quadruped_common::has_param(nh, "stand_kd")) {
             stand_kd = kd;
         }
-        if (!nh.hasParam("sit_kp")) {
+        if (!quadruped_common::has_param(nh, "sit_kp")) {
             sit_kp = stand_kp;
         }
-        if (!nh.hasParam("sit_kd")) {
+        if (!quadruped_common::has_param(nh, "sit_kd")) {
             sit_kd = stand_kd;
         }
 
-        nh.param("pd_hz", pd_hz, pd_hz);
-        nh.param("rl_hz", rl_hz, rl_hz);
-        nh.param("stand_duration", stand_duration, stand_duration);
-        nh.param("sit_duration", sit_duration, sit_duration);
-        nh.param("cmd_vx_max", cmd_vx_max, cmd_vx_max);
-        nh.param("cmd_vy_max", cmd_vy_max, cmd_vy_max);
-        nh.param("cmd_wz_max", cmd_wz_max, cmd_wz_max);
-        nh.param("command/timeout_sec", command_timeout, command_timeout);
-        nh.param("motor_protection/enabled", motor_protection_enabled,
+        quadruped_common::param(nh, "pd_hz", pd_hz, pd_hz);
+        quadruped_common::param(nh, "rl_hz", rl_hz, rl_hz);
+        quadruped_common::param(nh, "stand_duration", stand_duration, stand_duration);
+        quadruped_common::param(nh, "sit_duration", sit_duration, sit_duration);
+        quadruped_common::param(nh, "cmd_vx_max", cmd_vx_max, cmd_vx_max);
+        quadruped_common::param(nh, "cmd_vy_max", cmd_vy_max, cmd_vy_max);
+        quadruped_common::param(nh, "cmd_wz_max", cmd_wz_max, cmd_wz_max);
+        quadruped_common::param(nh, "command/timeout_sec", command_timeout, command_timeout);
+        quadruped_common::param(nh, "motor_protection/enabled", motor_protection_enabled,
                  motor_protection_enabled);
-        nh.param("motor_protection/timeout_sec", motor_feedback_timeout,
+        quadruped_common::param(nh, "motor_protection/timeout_sec", motor_feedback_timeout,
                  motor_feedback_timeout);
-        nh.param("motor_protection/position_threshold", motor_position_threshold,
+        quadruped_common::param(nh, "motor_protection/position_threshold", motor_position_threshold,
                  motor_position_threshold);
-        nh.param("motor_protection/velocity_threshold", motor_velocity_threshold,
+        quadruped_common::param(nh, "motor_protection/velocity_threshold", motor_velocity_threshold,
                  motor_velocity_threshold);
-        nh.param("motor_protection/startup_grace_sec", motor_startup_grace,
+        quadruped_common::param(nh, "motor_protection/startup_grace_sec", motor_startup_grace,
                  motor_startup_grace);
-        nh.param("motor_protection/feedback_mode_verified",
+        quadruped_common::param(nh, "motor_protection/feedback_mode_verified",
                  feedback_mode_verified, feedback_mode_verified);
-        nh.getParam("motor_protection/allowed_feedback_modes",
+        quadruped_common::get_param(nh, "motor_protection/allowed_feedback_modes",
                     allowed_feedback_mode_values);
-        nh.param("safety/imu_timeout_sec", imu_timeout, imu_timeout);
-        nh.param("safety/monitor_hz", safety_monitor_hz, safety_monitor_hz);
-        nh.param("safety/stop_repetitions", stop_repetitions_param,
+        quadruped_common::param(nh, "safety/imu_timeout_sec", imu_timeout, imu_timeout);
+        quadruped_common::param(nh, "safety/monitor_hz", safety_monitor_hz, safety_monitor_hz);
+        quadruped_common::param(nh, "safety/stop_repetitions", stop_repetitions_param,
                  stop_repetitions_param);
-        nh.param("safety/joystick_timeout_sec", joystick_timeout,
+        quadruped_common::param(nh, "safety/joystick_timeout_sec", joystick_timeout,
                  joystick_timeout);
-        nh.param("safety/max_kp", max_kp, max_kp);
-        nh.param("safety/max_kd", max_kd, max_kd);
-        nh.param("safety/max_target_position_error_rad",
+        quadruped_common::param(nh, "safety/max_kp", max_kp, max_kp);
+        quadruped_common::param(nh, "safety/max_kd", max_kd, max_kd);
+        quadruped_common::param(nh, "safety/max_target_position_error_rad",
                  max_target_position_error, max_target_position_error);
-        nh.param("safety/max_action_magnitude", max_action_magnitude,
+        quadruped_common::param(nh, "safety/max_action_magnitude", max_action_magnitude,
                  max_action_magnitude);
-        nh.param("safety/max_action_rate_per_second",
+        quadruped_common::param(nh, "safety/max_action_rate_per_second",
                  max_action_rate_per_second, max_action_rate_per_second);
-        nh.param("safety/max_target_rate_rad_per_second",
+        quadruped_common::param(nh, "safety/max_target_rate_rad_per_second",
                  max_target_rate_rad_per_second,
                  max_target_rate_rad_per_second);
-        nh.param("safety/joint_limit_margin_rad", joint_limit_margin_rad,
+        quadruped_common::param(nh, "safety/joint_limit_margin_rad", joint_limit_margin_rad,
                  joint_limit_margin_rad);
-        nh.param("safety/expected_rl_hz", expected_rl_hz, expected_rl_hz);
-        nh.param("safety/reference_project_compatibility",
+        quadruped_common::param(nh, "safety/expected_rl_hz", expected_rl_hz, expected_rl_hz);
+        quadruped_common::param(nh, "safety/reference_project_compatibility",
                  reference_project_compatibility,
                  reference_project_compatibility);
-        nh.param("runtime_validation/command_protocol_verified",
+        quadruped_common::param(nh, "runtime_validation/command_protocol_verified",
                  command_protocol_verified, command_protocol_verified);
-        nh.param("runtime_validation/torque_limit_verified",
+        quadruped_common::param(nh, "runtime_validation/torque_limit_verified",
                  torque_limit_verified, torque_limit_verified);
-        nh.param("runtime_validation/watchdog_verified", watchdog_verified,
+        quadruped_common::param(nh, "runtime_validation/watchdog_verified", watchdog_verified,
                  watchdog_verified);
-        nh.param("runtime_validation/rl_control_gains_verified",
+        quadruped_common::param(nh, "runtime_validation/rl_control_gains_verified",
                  rl_control_gains_verified, rl_control_gains_verified);
-        nh.param("policy_metadata/board_runtime_verified",
+        quadruped_common::param(nh, "policy_metadata/board_runtime_verified",
                  board_runtime_verified, board_runtime_verified);
-        nh.param("fsm/require_healthy_imu_for_enable",
+        quadruped_common::param(nh, "fsm/require_healthy_imu_for_enable",
                  require_healthy_imu_for_enable, require_healthy_imu_for_enable);
 
-        nh.param("command/use_joystick", use_joystick_command,
+        quadruped_common::param(nh, "command/use_joystick", use_joystick_command,
                  use_joystick_command);
-        nh.param("joystick/deadzone", joy_deadzone, joy_deadzone);
-        nh.param("joystick/vel_x_limit", joy_vel_x_limit, joy_vel_x_limit);
-        nh.param("joystick/vel_y_limit", joy_vel_y_limit, joy_vel_y_limit);
-        nh.param("joystick/ang_limit", joy_ang_limit, joy_ang_limit);
-        nh.param("joystick/invert_vel_x", joy_invert_vel_x, joy_invert_vel_x);
-        nh.param("joystick/invert_vel_y", joy_invert_vel_y, joy_invert_vel_y);
-        nh.param("joystick/invert_ang", joy_invert_ang, joy_invert_ang);
-        nh.param("joystick/button_threshold", button_threshold, button_threshold);
-        nh.param("joystick/trigger_threshold", trigger_threshold,
+        quadruped_common::param(nh, "joystick/deadzone", joy_deadzone, joy_deadzone);
+        quadruped_common::param(nh, "joystick/vel_x_limit", joy_vel_x_limit, joy_vel_x_limit);
+        quadruped_common::param(nh, "joystick/vel_y_limit", joy_vel_y_limit, joy_vel_y_limit);
+        quadruped_common::param(nh, "joystick/ang_limit", joy_ang_limit, joy_ang_limit);
+        quadruped_common::param(nh, "joystick/invert_vel_x", joy_invert_vel_x, joy_invert_vel_x);
+        quadruped_common::param(nh, "joystick/invert_vel_y", joy_invert_vel_y, joy_invert_vel_y);
+        quadruped_common::param(nh, "joystick/invert_ang", joy_invert_ang, joy_invert_ang);
+        quadruped_common::param(nh, "joystick/button_threshold", button_threshold, button_threshold);
+        quadruped_common::param(nh, "joystick/trigger_threshold", trigger_threshold,
                  trigger_threshold);
-        nh.param("joystick/trigger_pressed_when_negative",
+        quadruped_common::param(nh, "joystick/trigger_pressed_when_negative",
                  trigger_pressed_when_negative, trigger_pressed_when_negative);
 
-        nh.param("policy_name", policy_name, std::string());
-        nh.param("policy_config_path", policy_config_path, std::string());
-        nh.param("policy_model_path", policy_model_path, std::string());
-        nh.param("policy_metadata_path", policy_metadata_path, std::string());
+        quadruped_common::param(nh, "policy_name", policy_name, std::string());
+        quadruped_common::param(nh, "policy_config_path", policy_config_path, std::string());
+        quadruped_common::param(nh, "policy_model_path", policy_model_path, std::string());
+        quadruped_common::param(nh, "policy_metadata_path", policy_metadata_path, std::string());
         if (policy_name.empty() || policy_config_path.empty() ||
             policy_model_path.empty() || policy_metadata_path.empty()) {
-            ROS_ERROR("[Config] policy_name, policy_config_path, "
+            RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"), "[Config] policy_name, policy_config_path, "
                       "policy_model_path and policy_metadata_path are required");
             return false;
         }
@@ -340,13 +340,13 @@ struct DeployConfig
             (home != nullptr && home[0] != '\0')
                 ? std::string(home) + "/sim2real_logs"
                 : std::string("/tmp/sim2real_logs");
-        nh.param("obs_logging/save_path", obs_logging_save_path,
+        quadruped_common::param(nh, "obs_logging/save_path", obs_logging_save_path,
                  default_log_root);
-        nh.param("obs_logging/enabled", obs_logging_enabled, true);
-        nh.param("obs_logging/max_storage_gb", obs_logging_max_storage_gb, 0.5);
+        quadruped_common::param(nh, "obs_logging/enabled", obs_logging_enabled, true);
+        quadruped_common::param(nh, "obs_logging/max_storage_gb", obs_logging_max_storage_gb, 0.5);
         if (obs_logging_enabled &&
             (!(obs_logging_max_storage_gb >= 0.0))) {
-            ROS_ERROR("[Config] obs_logging/max_storage_gb must not be negative");
+            RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"), "[Config] obs_logging/max_storage_gb must not be negative");
             return false;
         }
 
@@ -356,18 +356,18 @@ struct DeployConfig
             !finiteArray(sit_kp) || !finiteArray(sit_kd) ||
             !finiteArray(joint_lower) || !finiteArray(joint_upper) ||
             !finiteArray(joint_damping) || !finiteArray(joint_frictionloss)) {
-            ROS_ERROR("[Config] non-finite control parameter");
+            RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"), "[Config] non-finite control parameter");
             return false;
         }
         for (const int mode : allowed_feedback_mode_values) {
             if (mode < 0 || mode > 255) {
-                ROS_ERROR("[Config] feedback mode %d is outside uint8 range", mode);
+                RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"), "[Config] feedback mode %d is outside uint8 range", mode);
                 return false;
             }
             allowed_feedback_modes[static_cast<std::size_t>(mode)] = true;
         }
         if (feedback_mode_verified && allowed_feedback_mode_values.empty()) {
-            ROS_ERROR("[Config] verified feedback mode requires a non-empty "
+            RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"), "[Config] verified feedback mode requires a non-empty "
                       "motor_protection/allowed_feedback_modes list");
             return false;
         }
@@ -377,7 +377,7 @@ struct DeployConfig
                 stand_kp[i] < 0.0 || stand_kd[i] < 0.0 || sit_kp[i] < 0.0 ||
                 sit_kd[i] < 0.0 || joint_damping[i] < 0.0 ||
                 joint_frictionloss[i] < 0.0) {
-                ROS_ERROR("[Config] invalid joint/gain parameter at index %zu", i);
+                RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"), "[Config] invalid joint/gain parameter at index %zu", i);
                 return false;
             }
         }
@@ -407,17 +407,17 @@ struct DeployConfig
             !std::isfinite(joint_limit_margin_rad) ||
             joint_limit_margin_rad < 0.0 || !std::isfinite(expected_rl_hz) ||
             expected_rl_hz <= 0.0 || std::abs(rl_hz - expected_rl_hz) > 1.0e-6) {
-            ROS_ERROR("[Config] invalid timing, limit, or safety parameter");
+            RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"), "[Config] invalid timing, limit, or safety parameter");
             return false;
         }
         if (!poseWithinJointLimits(sit_angles, joint_lower, joint_upper, &error)) {
-            ROS_ERROR("[Config] sit pose rejected: %s", error.c_str());
+            RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"), "[Config] sit pose rejected: %s", error.c_str());
             return false;
         }
         if (!gainsWithinLimits(kp, kd, max_kp, max_kd, &error) ||
             !gainsWithinLimits(stand_kp, stand_kd, max_kp, max_kd, &error) ||
             !gainsWithinLimits(sit_kp, sit_kd, max_kp, max_kd, &error)) {
-            ROS_ERROR("[Config] gain envelope rejected: %s", error.c_str());
+            RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"), "[Config] gain envelope rejected: %s", error.c_str());
             return false;
         }
         stop_repetitions = static_cast<unsigned int>(stop_repetitions_param);
@@ -510,8 +510,8 @@ struct DeployConfig
 class DeployNode
 {
 public:
-    DeployNode(ros::NodeHandle& nh, ros::NodeHandle& private_nh)
-        : nh_(nh), private_nh_(private_nh),
+    explicit DeployNode(const rclcpp::Node::SharedPtr& nh)
+        : nh_(nh), private_nh_(nh),
           fsm_(quadruped_fsm::StateMachineConfig{}),
           joystick_(quadruped_fsm::JoystickConfig{}),
           observation_builder_(), safety_monitor_()
@@ -529,9 +529,9 @@ public:
             return false;
         }
 
-        private_nh_.param("front_flip_enabled", front_flip_enabled_, false);
+        quadruped_common::param(private_nh_, "front_flip_enabled", front_flip_enabled_, false);
         std::string flip_dir;
-        private_nh_.param("flip_trajectory_dir", flip_dir, std::string());
+        quadruped_common::param(private_nh_, "flip_trajectory_dir", flip_dir, std::string());
         flip_ready_ = !flip_dir.empty();
         for (int i = 1; i <= 4 && flip_ready_; ++i) {
             const auto motion = static_cast<quadruped_fsm::FlipMotion>(i);
@@ -539,20 +539,20 @@ public:
             flip_ready_ = flip_trajectories_[i].load(
                 flip_dir + "/" + quadruped_fsm::flipMotionName(motion) + ".csv",
                 config_.joint_lower, config_.joint_upper, i == 4 ? 9.5 : 9.0, &error);
-            if (!flip_ready_) ROS_ERROR("[Flip] trajectories unavailable: %s", error.c_str());
+            if (!flip_ready_) RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"), "[Flip] trajectories unavailable: %s", error.c_str());
         }
-        if (flip_ready_) ROS_INFO("[Flip] four Stage_Wise trajectories loaded from %s", flip_dir.c_str());
+        if (flip_ready_) RCLCPP_INFO(rclcpp::get_logger("quadruped_deploy"), "[Flip] four Stage_Wise trajectories loaded from %s", flip_dir.c_str());
 
         std::string policy_error;
         if (!quadruped_policy::PolicyProfile::load(
                 config_.policy_config_path, config_.policy_name,
                 policy_profile_, &policy_error)) {
-            ROS_ERROR("[Config] policy profile rejected: %s",
+            RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"), "[Config] policy profile rejected: %s",
                       policy_error.c_str());
             return false;
         }
         if (!config_.applyPolicyProfile(policy_profile_, policy_error)) {
-            ROS_ERROR("[Config] policy/hardware contract rejected: %s",
+            RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"), "[Config] policy/hardware contract rejected: %s",
                       policy_error.c_str());
             return false;
         }
@@ -588,23 +588,23 @@ public:
         safety_config.imu_timeout_seconds = config_.imu_timeout;
         safety_monitor_ = SafetyMonitor(safety_config);
 
-        backend_ = std::make_shared<RobotBackend>(config_.backendConfig());
-        ROS_INFO("[Deploy] creating livelybot_serial::robot ...");
+        backend_ = std::make_shared<RobotBackend>(config_.backendConfig(), nh_);
+        RCLCPP_INFO(rclcpp::get_logger("quadruped_deploy"), "[Deploy] creating livelybot_serial::robot ...");
         std::string backend_error;
         if (!backend_->initialize(&backend_error)) {
-            ROS_ERROR("[Deploy] %s", backend_error.c_str());
+            RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"), "[Deploy] %s", backend_error.c_str());
             backend_.reset();
             return false;
         }
-        ROS_INFO("[Deploy] %zu motors ready", backend_->motorCount());
+        RCLCPP_INFO(rclcpp::get_logger("quadruped_deploy"), "[Deploy] %zu motors ready", backend_->motorCount());
         if (!backend_->stopAndFlush(config_.stop_repetitions)) {
-            ROS_ERROR("[Deploy] initial stop_and_flush failed; refusing to start control");
+            RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"), "[Deploy] initial stop_and_flush failed; refusing to start control");
             backend_.reset();
             return false;
         }
         logStartupMotorConnections();
 
-        ROS_INFO("[Safety] actuation gate=%s (motor=%s feedback_mode=%s "
+        RCLCPP_INFO(rclcpp::get_logger("quadruped_deploy"), "[Safety] actuation gate=%s (motor=%s feedback_mode=%s "
                  "command=%s torque=%s watchdog=%s); RL gate=%s "
                  "(gains=%s board_runtime=%s)",
                  config_.actuationPermitted() ? "OPEN" : "CLOSED",
@@ -617,18 +617,18 @@ public:
                  config_.rl_control_gains_verified ? "verified" : "unverified",
                  config_.board_runtime_verified ? "verified" : "unverified");
         if (config_.reference_project_compatibility) {
-            ROS_WARN("[Safety] reference-project compatibility enabled; "
+            RCLCPP_WARN(rclcpp::get_logger("quadruped_deploy"), "[Safety] reference-project compatibility enabled; "
                      "protocol/RL verification gates are bypassed");
         }
         if (policy_.load(config_.policy_model_path, config_.policy_metadata_path,
                          policy_profile_, &policy_error)) {
             policy_ready_.store(true);
-            ROS_INFO("[Deploy] policy '%s' loaded: %s",
+            RCLCPP_INFO(rclcpp::get_logger("quadruped_deploy"), "[Deploy] policy '%s' loaded: %s",
                      config_.policy_name.c_str(),
                      config_.policy_model_path.c_str());
         } else {
             policy_ready_.store(false);
-            ROS_WARN("[Deploy] policy unavailable (%s); node will remain "
+            RCLCPP_WARN(rclcpp::get_logger("quadruped_deploy"), "[Deploy] policy unavailable (%s); node will remain "
                      "usable outside RL", policy_error.c_str());
         }
 
@@ -636,7 +636,7 @@ public:
         if (policy_ready_.load()) {
             startObsLogging();
         } else {
-            ROS_WARN("[ObsLog] no policy loaded; observation log not started");
+            RCLCPP_WARN(rclcpp::get_logger("quadruped_deploy"), "[ObsLog] no policy loaded; observation log not started");
         }
 
         JointArray initial_position{};
@@ -648,7 +648,7 @@ public:
             hold_target_ = initial_position;
         } else {
             // robot 构造函数异步启动反馈采集；配置的启动宽限期内允许继续初始化。
-            ROS_WARN("[Deploy] initial feedback unavailable: %s",
+            RCLCPP_WARN(rclcpp::get_logger("quadruped_deploy"), "[Deploy] initial feedback unavailable: %s",
                      backend_error.c_str());
             hold_target_ = config_.sit_angles;
         }
@@ -661,15 +661,14 @@ public:
         joystick_updated_at_.store(0.0);
         state_snapshot_.store(static_cast<int>(fsm_.state()));
         policy_generation_.store(fsm_.generation());
-        initialized_at_ = ros::Time::now();
+        initialized_at_ = quadruped_common::system_now();
 
-        sub_imu_ = nh_.subscribe("/imu/data", 1, &DeployNode::onImu, this);
+        sub_imu_ = nh_->create_subscription<sensor_msgs::msg::Imu>("/imu/data", rclcpp::SensorDataQoS().keep_last(1), std::bind(&DeployNode::onImu, this, std::placeholders::_1));
         // 保留短按的按下与松开帧，避免小队列覆盖模式切换边沿。
-        sub_joy_ = nh_.subscribe("/joy_msg", 32, &DeployNode::onJoy, this,
-                                 ros::TransportHints().tcpNoDelay());
-        sub_cmd_ = nh_.subscribe("/cmd_vel", 5, &DeployNode::onCmdVel, this);
-        pub_state_ = nh_.advertise<sensor_msgs::JointState>("qd_motor_state", 10);
-        pub_target_ = nh_.advertise<sensor_msgs::JointState>("qd_motor_target", 10);
+        sub_joy_ = nh_->create_subscription<sim2real_msg::msg::Joy>("/joy_msg", rclcpp::QoS(32).reliable(), std::bind(&DeployNode::onJoy, this, std::placeholders::_1));
+        sub_cmd_ = nh_->create_subscription<geometry_msgs::msg::Twist>("/cmd_vel", 5, std::bind(&DeployNode::onCmdVel, this, std::placeholders::_1));
+        pub_state_ = nh_->create_publisher<sensor_msgs::msg::JointState>("qd_motor_state", 10);
+        pub_target_ = nh_->create_publisher<sensor_msgs::msg::JointState>("qd_motor_target", 10);
         return true;
     }
 
@@ -682,7 +681,7 @@ public:
         rl_thread_ = std::thread(&DeployNode::rlLoop, this);
         monitor_thread_ = std::thread(&DeployNode::motorMonitorLoop, this);
         log_thread_ = std::thread(&DeployNode::logLoop, this);
-        ROS_INFO("[Deploy] started in %s; policy_ready=%s",
+        RCLCPP_INFO(rclcpp::get_logger("quadruped_deploy"), "[Deploy] started in %s; policy_ready=%s",
                  quadruped_fsm::controlStateName(fsm_.state()),
                  policy_ready_.load() ? "true" : "false");
     }
@@ -708,7 +707,7 @@ public:
         if (obs_recorder_.started()) {
             obs_recorder_.stop();
             const ObsRecorder::Stats stats = obs_recorder_.stats();
-            ROS_INFO("[ObsLog] recorded %llu observations (%llu dropped, "
+            RCLCPP_INFO(rclcpp::get_logger("quadruped_deploy"), "[ObsLog] recorded %llu observations (%llu dropped, "
                      "%llu write errors) to %s",
                      static_cast<unsigned long long>(stats.written),
                      static_cast<unsigned long long>(stats.dropped),
@@ -716,7 +715,7 @@ public:
                      obs_recorder_.path().c_str());
         }
         if (backend_ != nullptr && !stopHardwareNow()) {
-            ROS_ERROR("[Deploy] final stop_and_flush failed");
+            RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"), "[Deploy] final stop_and_flush failed");
         }
     }
 
@@ -731,13 +730,13 @@ private:
         std::size_t connected_count = 0U;
         bool snapshot_available = false;
 
-        ROS_INFO("[Startup][Motor] checking feedback from %zu configured motors "
+        RCLCPP_INFO(rclcpp::get_logger("quadruped_deploy"), "[Startup][Motor] checking feedback from %zu configured motors "
                  "(timeout %.1fs)",
                  backend_->motorCount(), kStartupCheckTimeoutSeconds);
-        while (ros::ok() && std::chrono::steady_clock::now() < deadline) {
+        while (rclcpp::ok() && std::chrono::steady_clock::now() < deadline) {
             std::string error;
             if (backend_->readMotorConnectionStatus(
-                    ros::Time::now().toSec(), config_.motor_feedback_timeout,
+                    quadruped_common::system_now().seconds(), config_.motor_feedback_timeout,
                     statuses, &error)) {
                 snapshot_available = true;
                 connected_count = 0U;
@@ -750,19 +749,19 @@ private:
                     break;
                 }
             } else if (!error.empty()) {
-                ROS_WARN_THROTTLE(0.5, "[Startup][Motor] feedback snapshot unavailable: %s",
+                RCLCPP_WARN_THROTTLE(rclcpp::get_logger("quadruped_deploy"), quadruped_common::steady_clock(), 500, "[Startup][Motor] feedback snapshot unavailable: %s",
                                   error.c_str());
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(50));
         }
 
         if (!snapshot_available || statuses.empty()) {
-            ROS_ERROR("[Startup][Motor] unable to read the configured motor "
+            RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"), "[Startup][Motor] unable to read the configured motor "
                       "feedback snapshot; connection cannot be confirmed");
             return;
         }
 
-        ROS_INFO("[Startup][Motor] feedback connection: %zu/%zu motors responding",
+        RCLCPP_INFO(rclcpp::get_logger("quadruped_deploy"), "[Startup][Motor] feedback connection: %zu/%zu motors responding",
                  connected_count, statuses.size());
         for (const MotorConnectionStatus& status : statuses) {
             std::ostringstream line;
@@ -785,18 +784,18 @@ private:
                 line << " age_ms=n/a";
             }
             if (status.connected) {
-                ROS_INFO("%s", line.str().c_str());
+                RCLCPP_INFO(rclcpp::get_logger("quadruped_deploy"), "%s", line.str().c_str());
             } else {
-                ROS_WARN("%s", line.str().c_str());
+                RCLCPP_WARN(rclcpp::get_logger("quadruped_deploy"), "%s", line.str().c_str());
             }
         }
         if (connected_count != statuses.size()) {
-            ROS_WARN("[Startup][Motor] %zu motor(s) did not answer the startup "
+            RCLCPP_WARN(rclcpp::get_logger("quadruped_deploy"), "[Startup][Motor] %zu motor(s) did not answer the startup "
                      "feedback query; powered enable remains blocked until "
                      "the safety monitor sees all feedback as healthy",
                      statuses.size() - connected_count);
         } else {
-            ROS_INFO("[Startup][Motor] all configured motors answered; this "
+            RCLCPP_INFO(rclcpp::get_logger("quadruped_deploy"), "[Startup][Motor] all configured motors answered; this "
                      "confirms communication only, not fault-free operation");
         }
     }
@@ -826,14 +825,14 @@ private:
             event == quadruped_fsm::ControlEvent::BACK_FLIP_REQUEST;
         if (flip_event) {
             if (event == quadruped_fsm::ControlEvent::FRONT_FLIP_REQUEST && !front_flip_enabled_) {
-                ROS_WARN("[Flip] frontflip is disabled: CPU trajectory replay has not passed validation");
+                RCLCPP_WARN(rclcpp::get_logger("quadruped_deploy"), "[Flip] frontflip is disabled: CPU trajectory replay has not passed validation");
                 return;
             }
             if (state() != quadruped_fsm::ControlState::RL_ACTIVE) return;
             std::lock_guard<std::mutex> lock(imu_mutex_);
             const double speed = std::hypot(std::hypot(angular_velocity_[0], angular_velocity_[1]), angular_velocity_[2]);
             if (!flip_ready_ || !config_.rlPermitted() || projected_gravity_[2] > -0.94 || speed > 1.5) {
-                ROS_WARN("[Flip] rejected: trajectory/runtime unavailable or robot not upright and stable");
+                RCLCPP_WARN(rclcpp::get_logger("quadruped_deploy"), "[Flip] rejected: trajectory/runtime unavailable or robot not upright and stable");
                 return;
             }
         }
@@ -842,8 +841,7 @@ private:
             event == quadruped_fsm::ControlEvent::SIT_REQUEST ||
             event == quadruped_fsm::ControlEvent::TOGGLE_RUN_REQUEST;
         if (powered_event && !config_.actuationPermitted()) {
-            ROS_ERROR_THROTTLE(
-                1.0, "[FSM] %s rejected: hardware actuation verification "
+            RCLCPP_ERROR_THROTTLE(rclcpp::get_logger("quadruped_deploy"), quadruped_common::steady_clock(), 1000, "[FSM] %s rejected: hardware actuation verification "
                      "gate is closed",
                 quadruped_fsm::controlEventName(event));
         }
@@ -853,7 +851,7 @@ private:
              state() == quadruped_fsm::ControlState::STANDING_UP);
         if (entering_rl &&
             (!policy_ready_.load() || !config_.rlPermitted())) {
-            ROS_WARN_THROTTLE(1.0,
+            RCLCPP_WARN_THROTTLE(rclcpp::get_logger("quadruped_deploy"), quadruped_common::steady_clock(), 1000,
                               "[FSM] RL request ignored: policy or runtime "
                               "verification gate is not ready");
             return;
@@ -899,7 +897,7 @@ private:
             flip_rotation_ = flip_stable_since_ = 0.0;
             flip_inverted_ = false;
             flip_generation_ = output.generation;
-            ROS_INFO("[Flip] starting %s", quadruped_fsm::flipMotionName(flip_motion_));
+            RCLCPP_INFO(rclcpp::get_logger("quadruped_deploy"), "[Flip] starting %s", quadruped_fsm::flipMotionName(flip_motion_));
         }
 
         if (output.request_stop) {
@@ -911,8 +909,8 @@ private:
                 std::lock_guard<std::mutex> lock(command_mutex_);
                 joystick_command_ = quadruped_fsm::VelocityCommand{};
                 external_command_ = quadruped_fsm::VelocityCommand{};
-                joystick_command_updated_at_ = ros::Time();
-                external_command_updated_at_ = ros::Time();
+                joystick_command_updated_at_ = rclcpp::Time(0, 0, RCL_SYSTEM_TIME);
+                external_command_updated_at_ = rclcpp::Time(0, 0, RCL_SYSTEM_TIME);
             }
             {
                 std::lock_guard<std::mutex> lock(policy_mutex_);
@@ -927,13 +925,13 @@ private:
             }
             if (!stopHardwareNow()) {
                 if (output.state != quadruped_fsm::ControlState::FAULT_STOP) {
-                    ROS_ERROR("[FSM] stop_and_flush was not confirmed; "
+                    RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"), "[FSM] stop_and_flush was not confirmed; "
                               "latching FAULT_STOP");
                     // 调用者持有 transition_mutex_。通过非递归辅助函数升级为故障后立即返回，避免陈旧 PRONE_DISABLED 输出覆盖故障状态。
                     forceHardwareFault();
                     return;
                 }
-                ROS_ERROR("[FSM] stop_and_flush remains unconfirmed while "
+                RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"), "[FSM] stop_and_flush remains unconfirmed while "
                           "FAULT_STOP is latched; remove power and restart "
                           "after inspection");
             }
@@ -958,12 +956,12 @@ private:
                 std::lock_guard<std::mutex> lock(trajectory_mutex_);
                 started = pose_interpolator_.start(from, destination, duration);
                 if (started) {
-                    trajectory_started_at_ = ros::Time::now();
+                    trajectory_started_at_ = quadruped_common::system_now();
                     trajectory_target_ = output.pose_target;
                 }
             }
             if (!started) {
-                ROS_ERROR("[FSM] failed to start finite pose interpolation");
+                RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"), "[FSM] failed to start finite pose interpolation");
                 forceHardwareFault();
                 return;
             }
@@ -987,7 +985,7 @@ private:
         }
 
         if (output.state_changed) {
-            ROS_INFO("[FSM] -> %s (generation=%llu)",
+            RCLCPP_INFO(rclcpp::get_logger("quadruped_deploy"), "[FSM] -> %s (generation=%llu)",
                      quadruped_fsm::controlStateName(output.state),
                      static_cast<unsigned long long>(output.generation));
         }
@@ -1033,7 +1031,7 @@ private:
     }
 
     quadruped_fsm::JoystickSnapshot joystickSnapshot(
-        const sim2real_msg::Joy::ConstPtr& message) const noexcept
+        const sim2real_msg::msg::Joy::ConstSharedPtr& message) const noexcept
     {
         quadruped_fsm::JoystickSnapshot snapshot{};
         snapshot.lt_pressed = triggerPressed(message->lt);
@@ -1047,7 +1045,7 @@ private:
         snapshot.x_pressed = buttonPressed(message->x, config_.button_threshold);
         snapshot.y_pressed = buttonPressed(message->y, config_.button_threshold);
         snapshot.center_pressed = buttonPressed(message->center, config_.button_threshold) ||
-                                  buttonPressed(message->R, config_.button_threshold);
+                                  buttonPressed(message->r, config_.button_threshold);
         snapshot.left_x = finiteOrZero(message->l_horizontal);
         snapshot.left_y = finiteOrZero(message->l_vertical);
         snapshot.right_x = finiteOrZero(message->r_horizontal);
@@ -1055,7 +1053,7 @@ private:
     }
 
     static bool joystickMessageFinite(
-        const sim2real_msg::Joy::ConstPtr& message) noexcept
+        const sim2real_msg::msg::Joy::ConstSharedPtr& message) noexcept
     {
         return message != nullptr && std::isfinite(message->lt) &&
                std::isfinite(message->rt) && std::isfinite(message->start) &&
@@ -1063,13 +1061,13 @@ private:
                std::isfinite(message->lb) && std::isfinite(message->rb) &&
                std::isfinite(message->b) && std::isfinite(message->x) &&
                std::isfinite(message->y) && std::isfinite(message->center) &&
-               std::isfinite(message->R) &&
+               std::isfinite(message->r) &&
                std::isfinite(message->l_horizontal) &&
                std::isfinite(message->l_vertical) &&
                std::isfinite(message->r_horizontal);
     }
 
-    void onImu(const sensor_msgs::Imu::ConstPtr& message)
+    void onImu(const sensor_msgs::msg::Imu::ConstSharedPtr& message)
     {
         if (message == nullptr) {
             imu_healthy_.store(false);
@@ -1113,13 +1111,13 @@ private:
             angular_velocity_ = angular_velocity;
             projected_gravity_ = gravity;
             imu_received_monotonic_seconds_ = monotonicSeconds();
-            imu_updated_at_.store(ros::Time::now().toSec());
+            imu_updated_at_.store(quadruped_common::system_now().seconds());
             observation_sync_.pushImu(imu_received_monotonic_seconds_,
                                       angular_velocity, gravity);
         }
     }
 
-    void onCmdVel(const geometry_msgs::Twist::ConstPtr& message)
+    void onCmdVel(const geometry_msgs::msg::Twist::ConstSharedPtr& message)
     {
         if (message == nullptr) {
             return;
@@ -1133,10 +1131,10 @@ private:
                                   config_.cmd_wz_max);
         std::lock_guard<std::mutex> lock(command_mutex_);
         external_command_ = command;
-        external_command_updated_at_ = ros::Time::now();
+        external_command_updated_at_ = quadruped_common::system_now();
     }
 
-    void onJoy(const sim2real_msg::Joy::ConstPtr& message)
+    void onJoy(const sim2real_msg::msg::Joy::ConstSharedPtr& message)
     {
         if (!joystickMessageFinite(message)) {
             joystick_fresh_.store(false);
@@ -1151,7 +1149,7 @@ private:
             std::lock_guard<std::mutex> lock(joystick_mutex_);
             const double last = joystick_updated_at_.load();
             if (last > 0.0 && (!joystick_fresh_.load() ||
-                ros::Time::now().toSec() - last > config_.joystick_timeout)) {
+                quadruped_common::system_now().seconds() - last > config_.joystick_timeout)) {
                 joystick_.synchronize(snapshot);
             }
             command = joystick_.velocityCommand(snapshot);
@@ -1162,10 +1160,10 @@ private:
             // 仅平滑手柄速度变化。新数据流从零开始；停止和超时路径仍立即返回零。
             constexpr double kFilterTimeConstantSeconds = 0.25;
             constexpr double kNominalJoyPeriodSeconds = 0.05;  // 仅用于新数据流的首帧，后续使用实际消息间隔。
-            const ros::Time now = ros::Time::now();
-            const double elapsed = joystick_command_updated_at_.isZero()
+            const rclcpp::Time now = quadruped_common::system_now();
+            const double elapsed = joystick_command_updated_at_.nanoseconds() == 0
                 ? kNominalJoyPeriodSeconds
-                : (now - joystick_command_updated_at_).toSec();
+                : (now - joystick_command_updated_at_).seconds();
             const bool restart = !std::isfinite(elapsed) || elapsed < 0.0 ||
                                  elapsed > config_.command_timeout;
             if (restart) {
@@ -1178,26 +1176,26 @@ private:
             joystick_command_.ang += alpha * (command.ang - joystick_command_.ang);
             joystick_command_updated_at_ = now;
         }
-        joystick_updated_at_.store(ros::Time::now().toSec());
+        joystick_updated_at_.store(quadruped_common::system_now().seconds());
         joystick_fresh_.store(true);
         dispatchEvent(event);
     }
 
     quadruped_fsm::VelocityCommand currentCommand() const
     {
-        const ros::Time now = ros::Time::now();
+        const rclcpp::Time now = quadruped_common::system_now();
         std::lock_guard<std::mutex> lock(command_mutex_);
         if (config_.use_joystick_command) {
             if (joystick_fresh_.load() &&
-                !joystick_command_updated_at_.isZero() &&
-                (now - joystick_command_updated_at_).toSec() <=
+                joystick_command_updated_at_.nanoseconds() != 0 &&
+                (now - joystick_command_updated_at_).seconds() <=
                     config_.command_timeout) {
                 return joystick_command_;
             }
             return quadruped_fsm::VelocityCommand{};
         }
-        if (!external_command_updated_at_.isZero() &&
-            (now - external_command_updated_at_).toSec() <= config_.command_timeout) {
+        if (external_command_updated_at_.nanoseconds() != 0 &&
+            (now - external_command_updated_at_).seconds() <= config_.command_timeout) {
             return external_command_;
         }
         return quadruped_fsm::VelocityCommand{};
@@ -1244,7 +1242,7 @@ private:
         if (!pose_interpolator_.active()) {
             return false;
         }
-        const double elapsed = (ros::Time::now() - trajectory_started_at_).toSec();
+        const double elapsed = (quadruped_common::system_now() - trajectory_started_at_).seconds();
         target = pose_interpolator_.sample(elapsed);
         finished = pose_interpolator_.finished(elapsed);
         return true;
@@ -1314,8 +1312,8 @@ private:
 
     void pdLoop()
     {
-        ros::Rate rate(config_.pd_hz);
-        while (ros::ok() && running_.load()) {
+        rclcpp::WallRate rate(config_.pd_hz);
+        while (rclcpp::ok() && running_.load()) {
             const bool feedback_read = readJointState();
             const quadruped_fsm::ControlState feedback_state = state();
             if (!feedback_read &&
@@ -1488,7 +1486,7 @@ private:
         const double now = monotonicSeconds();
         if (now - timing.window_started >= 1.0) {
             const ObsRecorder::Stats obs_stats = obs_recorder_.stats();
-            ROS_INFO("[Timing] RL samples=%llu max_feedback_age_ms=%.3f oldest_joint=%zu "
+            RCLCPP_INFO(rclcpp::get_logger("quadruped_deploy"), "[Timing] RL samples=%llu max_feedback_age_ms=%.3f oldest_joint=%zu "
                      "max_feedback_span_ms=%.3f repeated_joint_samples=%llu/%llu "
                      "missing_joint_samples=%llu max_imu_age_ms=%.3f "
                      "max_policy_period_ms=%.3f max_inference_ms=%.3f "
@@ -1555,15 +1553,15 @@ private:
 
         std::string error;
         if (!obs_recorder_.start(config, provenance, &error)) {
-            ROS_WARN("[ObsLog] observation logging unavailable: %s",
+            RCLCPP_WARN(rclcpp::get_logger("quadruped_deploy"), "[ObsLog] observation logging unavailable: %s",
                      error.c_str());
             return;
         }
         if (!obs_recorder_.enabled()) {
-            ROS_INFO("[ObsLog] observation logging disabled by configuration");
+            RCLCPP_INFO(rclcpp::get_logger("quadruped_deploy"), "[ObsLog] observation logging disabled by configuration");
             return;
         }
-        ROS_INFO("[ObsLog] recording to %s (policy=%s sha256=%s)",
+        RCLCPP_INFO(rclcpp::get_logger("quadruped_deploy"), "[ObsLog] recording to %s (policy=%s sha256=%s)",
                  obs_recorder_.path().c_str(), config_.policy_name.c_str(),
                  policy_.modelSha256().c_str());
     }
@@ -1600,7 +1598,7 @@ private:
 
     void rlLoop()
     {
-        ros::Rate rate(config_.rl_hz);
+        rclcpp::WallRate rate(config_.rl_hz);
         std::uint64_t sync_generation = 0U;
         std::uint64_t sync_skips = 0U;
         double sync_time_origin = 0.0;
@@ -1608,7 +1606,7 @@ private:
         double last_sync_progress = 0.0;
         const double sync_timeout = std::min(config_.motor_feedback_timeout,
                                              config_.imu_timeout);
-        while (ros::ok() && running_.load()) {
+        while (rclcpp::ok() && running_.load()) {
             if (state() != quadruped_fsm::ControlState::RL_ACTIVE ||
                 !policy_ready_.load() || !config_.rlPermitted()) {
                 rate.sleep();
@@ -1652,7 +1650,7 @@ private:
                 if (monotonicSeconds() - last_sync_progress > sync_timeout) {
                     requestHardwareFault("synchronized observation timed out: " + error);
                 } else {
-                    ROS_WARN_THROTTLE(1.0, "[Timing] waiting for synchronized observation: %s",
+                    RCLCPP_WARN_THROTTLE(rclcpp::get_logger("quadruped_deploy"), quadruped_common::steady_clock(), 1000, "[Timing] waiting for synchronized observation: %s",
                                       error.c_str());
                 }
                 rate.sleep();
@@ -1770,8 +1768,8 @@ private:
 
     void motorMonitorLoop()
     {
-        ros::Rate rate(config_.safety_monitor_hz);
-        while (ros::ok() && running_.load()) {
+        rclcpp::WallRate rate(config_.safety_monitor_hz);
+        while (rclcpp::ok() && running_.load()) {
             bool motor_healthy = false;
             std::string motor_error;
             // SDK 以缓存提供反馈。即使在启动宽限期也要持续轮询，否则初始查询最终过期，节点只会重复发布陈旧值。
@@ -1789,17 +1787,17 @@ private:
                     feedback_polls_busy_.fetch_add(1U);
                 } else {
                     feedback_polls_failed_.fetch_add(1U);
-                    ROS_WARN_THROTTLE(1.0,
+                    RCLCPP_WARN_THROTTLE(rclcpp::get_logger("quadruped_deploy"), quadruped_common::steady_clock(), 1000,
                                       "[Safety] motor feedback poll failed: %s",
                                       poll_error.c_str());
                 }
             }
             // 查询写入期间可能收到响应，因此不能用写入前捕获的时间判断响应接收时间。
-            const ros::Time now = ros::Time::now();
+            const rclcpp::Time now = quadruped_common::system_now();
             if (config_.motor_protection_enabled && backend_ != nullptr &&
-                (now - initialized_at_).toSec() >= config_.motor_startup_grace) {
+                (now - initialized_at_).seconds() >= config_.motor_startup_grace) {
                 motor_healthy = backend_->feedbackHealthy(
-                    now.toSec(), config_.motor_feedback_timeout,
+                    now.seconds(), config_.motor_feedback_timeout,
                     config_.motor_position_threshold,
                     config_.motor_velocity_threshold, &motor_error);
             } else if (!config_.motor_protection_enabled) {
@@ -1814,12 +1812,12 @@ private:
             }
             std::string imu_error;
             const bool imu_healthy = safety_monitor_.imuHealthy(
-                now.toSec(), imu_updated_at_.load(), angular_velocity, gravity,
+                now.seconds(), imu_updated_at_.load(), angular_velocity, gravity,
                 &imu_error);
             bool joystick_fresh = true;
             if (config_.use_joystick_command) {
                 const double updated = joystick_updated_at_.load();
-                const double age = now.toSec() - updated;
+                const double age = now.seconds() - updated;
                 joystick_fresh = std::isfinite(updated) && updated > 0.0 &&
                                  std::isfinite(age) && age >= -0.05 &&
                                  age <= config_.joystick_timeout;
@@ -1830,28 +1828,28 @@ private:
                 joystick_fresh_.exchange(joystick_fresh);
             if (old_motor != motor_healthy) {
                 if (motor_healthy) {
-                    ROS_INFO("[Safety] motor feedback is healthy");
+                    RCLCPP_INFO(rclcpp::get_logger("quadruped_deploy"), "[Safety] motor feedback is healthy");
                 } else {
-                    ROS_WARN("[Safety] motor feedback is unhealthy%s%s",
+                    RCLCPP_WARN(rclcpp::get_logger("quadruped_deploy"), "[Safety] motor feedback is unhealthy%s%s",
                              motor_error.empty() ? "" : ": ",
                              motor_error.empty() ? "" : motor_error.c_str());
                 }
             }
             if (old_imu != imu_healthy) {
                 if (imu_healthy) {
-                    ROS_INFO("[Safety] IMU is now healthy");
+                    RCLCPP_INFO(rclcpp::get_logger("quadruped_deploy"), "[Safety] IMU is now healthy");
                 } else {
-                    ROS_WARN("[Safety] IMU is unhealthy%s%s",
+                    RCLCPP_WARN(rclcpp::get_logger("quadruped_deploy"), "[Safety] IMU is unhealthy%s%s",
                              imu_error.empty() ? "" : ": ",
                              imu_error.empty() ? "" : imu_error.c_str());
                 }
             }
             if (old_joystick != joystick_fresh) {
                 if (joystick_fresh) {
-                    ROS_INFO("[Joystick] stream restored; fresh button commands accepted "
+                    RCLCPP_INFO(rclcpp::get_logger("quadruped_deploy"), "[Joystick] stream restored; fresh button commands accepted "
                              "without neutral rearm");
                 } else {
-                    ROS_WARN("[Joystick] stream timed out; lowering to SIT "
+                    RCLCPP_WARN(rclcpp::get_logger("quadruped_deploy"), "[Joystick] stream timed out; lowering to SIT "
                              "(an active flip completes before lowering)");
                 }
             }
@@ -1866,7 +1864,7 @@ private:
         if (current == quadruped_fsm::ControlState::FAULT_STOP) {
             return;
         }
-        ROS_ERROR_THROTTLE(1.0, "[Safety] %s", reason.c_str());
+        RCLCPP_ERROR_THROTTLE(rclcpp::get_logger("quadruped_deploy"), quadruped_common::steady_clock(), 1000, "[Safety] %s", reason.c_str());
         dispatchEvent(quadruped_fsm::ControlEvent::HARDWARE_FAULT);
     }
 
@@ -1879,11 +1877,11 @@ private:
 
     void logLoop()
     {
-        ros::Rate rate(10.0);
-        while (ros::ok() && running_.load()) {
-            sensor_msgs::JointState state_message;
-            sensor_msgs::JointState target_message;
-            state_message.header.stamp = ros::Time::now();
+        rclcpp::WallRate rate(10.0);
+        while (rclcpp::ok() && running_.load()) {
+            sensor_msgs::msg::JointState state_message;
+            sensor_msgs::msg::JointState target_message;
+            state_message.header.stamp = quadruped_common::system_now();
             target_message.header.stamp = state_message.header.stamp;
             JointArray position{};
             JointArray velocity{};
@@ -1907,15 +1905,15 @@ private:
                 state_message.velocity.push_back(velocity[i]);
                 target_message.position.push_back(target[i]);
             }
-            pub_state_.publish(state_message);
-            pub_target_.publish(target_message);
+            pub_state_->publish(state_message);
+            pub_target_->publish(target_message);
             rate.sleep();
         }
     }
 
 private:
-    ros::NodeHandle nh_;
-    ros::NodeHandle private_nh_;
+    rclcpp::Node::SharedPtr nh_;
+    rclcpp::Node::SharedPtr private_nh_;
     DeployConfig config_{};
     std::shared_ptr<RobotBackend> backend_;
 
@@ -1976,10 +1974,10 @@ private:
     JointArray hold_target_{};
     quadruped_fsm::VelocityCommand joystick_command_{};
     quadruped_fsm::VelocityCommand external_command_{};
-    ros::Time joystick_command_updated_at_;
-    ros::Time external_command_updated_at_;
-    ros::Time initialized_at_;
-    ros::Time trajectory_started_at_;
+    rclcpp::Time joystick_command_updated_at_;
+    rclcpp::Time external_command_updated_at_;
+    rclcpp::Time initialized_at_;
+    rclcpp::Time trajectory_started_at_;
     quadruped_fsm::PoseTarget trajectory_target_{quadruped_fsm::PoseTarget::NONE};
 
     quadruped_policy::Action last_action_{};
@@ -1987,11 +1985,11 @@ private:
     std::uint64_t policy_context_generation_{0U};
     PolicyFeedbackTiming policy_feedback_timing_{};  // 仅由 RL 线程访问。
 
-    ros::Subscriber sub_imu_;
-    ros::Subscriber sub_joy_;
-    ros::Subscriber sub_cmd_;
-    ros::Publisher pub_state_;
-    ros::Publisher pub_target_;
+    rclcpp::Subscription<sensor_msgs::msg::Imu>::SharedPtr sub_imu_;
+    rclcpp::Subscription<sim2real_msg::msg::Joy>::SharedPtr sub_joy_;
+    rclcpp::Subscription<geometry_msgs::msg::Twist>::SharedPtr sub_cmd_;
+    rclcpp::Publisher<sensor_msgs::msg::JointState>::SharedPtr pub_state_;
+    rclcpp::Publisher<sensor_msgs::msg::JointState>::SharedPtr pub_target_;
     std::thread pd_thread_;
     std::thread rl_thread_;
     std::thread monitor_thread_;
@@ -2002,19 +2000,25 @@ private:
 
 int main(int argc, char** argv)
 {
-    ros::init(argc, argv, "quadruped_deploy_node");
-    ros::NodeHandle nh;
-    ros::NodeHandle private_nh("~");
-
-    quadruped_deploy::DeployNode node(nh, private_nh);
-    if (!node.init()) {
-        ROS_ERROR("quadruped_deploy_node initialization failed");
-        return 1;
+    rclcpp::init(argc, argv);
+    auto nh = std::make_shared<rclcpp::Node>("quadruped_deploy_node");
+    int result = 0;
+    try {
+        quadruped_deploy::DeployNode node(nh);
+        if (!node.init()) {
+            RCLCPP_ERROR(nh->get_logger(), "quadruped_deploy_node initialization failed");
+            result = 1;
+        } else {
+            node.start();
+            rclcpp::executors::MultiThreadedExecutor executor(rclcpp::ExecutorOptions(), 2);
+            executor.add_node(nh);
+            executor.spin();
+            node.stop();
+        }
+    } catch (const std::exception& error) {
+        RCLCPP_ERROR(nh->get_logger(), "Deployment failed: %s", error.what());
+        result = 1;
     }
-    node.start();
-    ros::AsyncSpinner spinner(2);
-    spinner.start();
-    ros::waitForShutdown();
-    node.stop();
-    return 0;
+    rclcpp::shutdown();
+    return result;
 }

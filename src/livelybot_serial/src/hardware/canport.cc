@@ -2,11 +2,11 @@
  * @file canport.cc
  * @brief CAN端口类实现
  * @details 实现了CAN端口的管理功能，包括电机控制、命令发送、状态获取等
- * @author -  
+ * @author -
  * @version 1.0
- * @date -  
+ * @date -
  */
-#include "canport.h" // 包含头文件
+#include "livelybot_serial/hardware/canport.h" // 包含头文件
 
 #include <memory>
 
@@ -17,29 +17,29 @@
  * @param _ser 串口指针
  * @details 初始化CAN端口，获取电机数量和ID，创建电机对象
  */
-canport::canport(int _CANport_num, int _CANboard_num, lively_serial *_ser) : ser(_ser)
+canport::canport(const rclcpp::Node::SharedPtr& node, int _CANport_num, int _CANboard_num, lively_serial *_ser) : n(node), ser(_ser)
 {
     // 保存CAN板ID和CAN端口ID
     canboard_id = _CANboard_num;
     canport_id = _CANport_num;
-    
+
     if (ser == nullptr || !ser->is_ready())
     {
         error_message_ = "CAN port has no ready serial transport";
-        ROS_ERROR("CANboard(%d) CANport(%d): %s", canboard_id, canport_id,
+        RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "CANboard(%d) CANport(%d): %s", canboard_id, canport_id,
                   error_message_.c_str());
         return;
     }
 
     // 从参数服务器获取电机数量
-    if (n.getParam("robot/CANboard/No_" + std::to_string(_CANboard_num) + "_CANboard/CANport/CANport_" + std::to_string(_CANport_num) + "/motor_num", motor_num))
+    if (quadruped_common::get_param(n, "robot/CANboard/No_" + std::to_string(_CANboard_num) + "_CANboard/CANport/CANport_" + std::to_string(_CANport_num) + "/motor_num", motor_num))
     {
         // 保留的代码示例（当前未启用）：
-        // ROS_INFO("Got params motor_num: %d",motor_num);
+        // RCLCPP_INFO(rclcpp::get_logger("livelybot_serial"), "Got params motor_num: %d",motor_num);
     }
     else
     {
-        ROS_ERROR("Faile to get params motor_num");
+        RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "Faile to get params motor_num");
         error_message_ = "missing motor_num parameter";
         return;
     }
@@ -47,15 +47,15 @@ canport::canport(int _CANport_num, int _CANboard_num, lively_serial *_ser) : ser
     // 检查电机数量是否超过最大值
     if (PORT_MOTOR_NUM_MAX < motor_num)
     {
-        ROS_ERROR("Too many motors, Supports up to %d motors, but there are actually %d motors", PORT_MOTOR_NUM_MAX, motor_num);
+        RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "Too many motors, Supports up to %d motors, but there are actually %d motors", PORT_MOTOR_NUM_MAX, motor_num);
         error_message_ = "motor_num exceeds PORT_MOTOR_NUM_MAX";
         return;
-    }        
+    }
 
     if (motor_num <= 0)
     {
         error_message_ = "motor_num must be positive";
-        ROS_ERROR("CANboard(%d) CANport(%d): %s", canboard_id, canport_id,
+        RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "CANboard(%d) CANport(%d): %s", canboard_id, canport_id,
                   error_message_.c_str());
         return;
     }
@@ -64,7 +64,7 @@ canport::canport(int _CANport_num, int _CANboard_num, lively_serial *_ser) : ser
     for (int i = 1; i <= motor_num; i++)
     {
         int temp_id = 0;
-        if (n.getParam("robot/CANboard/No_" + std::to_string(_CANboard_num) + "_CANboard/CANport/CANport_" + std::to_string(_CANport_num) + "/motor/motor" + std::to_string(i) + "/id", temp_id))
+        if (quadruped_common::get_param(n, "robot/CANboard/No_" + std::to_string(_CANboard_num) + "_CANboard/CANport/CANport_" + std::to_string(_CANport_num) + "/motor/motor" + std::to_string(i) + "/id", temp_id))
         {
             port_motor_id.push_back(temp_id);
             if (id_max < temp_id)
@@ -74,7 +74,7 @@ canport::canport(int _CANport_num, int _CANboard_num, lively_serial *_ser) : ser
         }
         else
         {
-            ROS_ERROR("Faile to get params id");
+            RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "Faile to get params id");
             error_message_ = "missing motor id parameter";
             return;
         }
@@ -86,7 +86,7 @@ canport::canport(int _CANport_num, int _CANboard_num, lively_serial *_ser) : ser
         if (motor_id <= 0 || motor_id > 127 || !seen_ids.insert(motor_id).second)
         {
             error_message_ = "motor id is invalid or duplicated";
-            ROS_ERROR("CANboard(%d) CANport(%d): %s", canboard_id, canport_id,
+            RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "CANboard(%d) CANport(%d): %s", canboard_id, canport_id,
                       error_message_.c_str());
             return;
         }
@@ -97,22 +97,22 @@ canport::canport(int _CANport_num, int _CANboard_num, lively_serial *_ser) : ser
     if (id_max > kMaxCommandMotorId)
     {
         error_message_ = "motor id exceeds the fixed CDC command payload capacity";
-        ROS_ERROR("CANboard(%d) CANport(%d): %s (max id %d)",
+        RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "CANboard(%d) CANport(%d): %s (max id %d)",
                   canboard_id, canport_id, error_message_.c_str(),
                   kMaxCommandMotorId);
         return;
     }
-    
+
     // 整个端口验证完成前，由局部 unique_ptr 持有所有权。构造异常（例如 ROS 发布器分配失败）不得泄漏先前槽位创建的电机。
     std::vector<std::unique_ptr<motor>> owned_motors;
     owned_motors.reserve(static_cast<std::size_t>(motor_num));
     for (size_t i = 1; i <= static_cast<size_t>(motor_num); i++)
     {
-        owned_motors.emplace_back(new motor(i, _CANport_num, _CANboard_num,
+        owned_motors.emplace_back(new motor(n, i, _CANport_num, _CANboard_num,
                                              &cdc_tr_message, id_max,
                                              &command_mutex_));
     }
-    
+
     // 构建电机ID到电机对象的映射
     for (const std::unique_ptr<motor>& owned_motor : owned_motors)
     {
@@ -123,7 +123,7 @@ canport::canport(int _CANport_num, int _CANboard_num, lively_serial *_ser) : ser
             error_message_ = (m != nullptr && !m->is_valid())
                                   ? m->error_message()
                                   : "failed to construct a unique motor map";
-            ROS_ERROR("CANboard(%d) CANport(%d): %s", canboard_id, canport_id,
+            RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "CANboard(%d) CANport(%d): %s", canboard_id, canport_id,
                       error_message_.c_str());
             return;
         }
@@ -198,12 +198,12 @@ float canport::set_motor_num()
         {
             break;
         }
-        ros::Duration(0.02).sleep();
+        rclcpp::sleep_for(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::duration<double>(0.02)));
         std::lock_guard<std::mutex> state_lock(state_mutex_);
         if (port_version >= 2)
         {
             // 保留的代码示例（当前未启用）：
-            // ROS_INFO("\033[1;32m ttt %d\033[0m", t);
+            // RCLCPP_INFO(rclcpp::get_logger("livelybot_serial"), "\033[1;32m ttt %d\033[0m", t);
             break;
         }
     }
@@ -216,11 +216,11 @@ float canport::set_motor_num()
     }
     if (version >= 2.0f)
     {
-        ROS_INFO("\033[1;32mCANboard(%d) version is: v%.1f\033[0m", canboard_id, version);
+        RCLCPP_INFO(rclcpp::get_logger("livelybot_serial"), "\033[1;32mCANboard(%d) version is: v%.1f\033[0m", canboard_id, version);
     }
     else
     {
-        ROS_ERROR("CANboard(%d) CANport(%d) Connection disconnected!!!", canboard_id, canport_id);
+        RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "CANboard(%d) CANport(%d) Connection disconnected!!!", canboard_id, canport_id);
     }
 
     return version;
@@ -256,7 +256,7 @@ int canport::set_reset_zero()
     while (t++ < max_delay)
     {
         motor_send_2_unlocked();
-        ros::Duration(0.02).sleep();
+        rclcpp::sleep_for(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::duration<double>(0.02)));
         num = 0;
         std::lock_guard<std::mutex> state_lock(state_mutex_);
         if (mode_flag == MODE_RESET_ZERO)
@@ -280,12 +280,12 @@ int canport::set_reset_zero()
     // 检查是否所有电机都成功复位零位
     if (num == motor_num)
     {
-        ROS_INFO("\033[1;32mMotor zero position reset successfully, waiting for the motor to save the settings.\033[0m");
+        RCLCPP_INFO(rclcpp::get_logger("livelybot_serial"), "\033[1;32mMotor zero position reset successfully, waiting for the motor to save the settings.\033[0m");
         return 0;
     }
-    else 
+    else
     {
-        ROS_ERROR("Motor reset to zero position failed.");
+        RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "Motor reset to zero position failed.");
         return 1;
     }
 }
@@ -320,7 +320,7 @@ int canport::set_reset_zero(int id)
     while (t++ < max_delay)
     {
         motor_send_2_unlocked();
-        ros::Duration(0.02).sleep();
+        rclcpp::sleep_for(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::duration<double>(0.02)));
         std::lock_guard<std::mutex> state_lock(state_mutex_);
         if (mode_flag == MODE_RESET_ZERO && motors_id.count(id) == 1)
         {
@@ -437,7 +437,7 @@ void canport::set_conf_write()
     while (t++ < max_delay)
     {
         motor_send_2_unlocked();
-        ros::Duration(0.02).sleep();
+        rclcpp::sleep_for(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::duration<double>(0.02)));
         num = 0;
         std::lock_guard<std::mutex> state_lock(state_mutex_);
         if (mode_flag == MODE_CONF_WRITE)
@@ -461,12 +461,12 @@ void canport::set_conf_write()
     // 检查是否所有电机都成功写入配置
     if (num == motor_num)
     {
-        ROS_INFO("\033[1;32mSettings saved successfully.\033[0m");
+        RCLCPP_INFO(rclcpp::get_logger("livelybot_serial"), "\033[1;32mSettings saved successfully.\033[0m");
     }
-    else 
+    else
     {
-        ROS_INFO("\033[1;32mFailed to save settings.\033[0m");
-        ROS_ERROR("CANboard(%d) CANport(%d) configuration write timed out",
+        RCLCPP_INFO(rclcpp::get_logger("livelybot_serial"), "\033[1;32mFailed to save settings.\033[0m");
+        RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "CANboard(%d) CANport(%d) configuration write timed out",
                   canboard_id, canport_id);
     }
 }
@@ -501,7 +501,7 @@ int canport::set_conf_write(int id)
     while (t++ < max_delay)
     {
         motor_send_2_unlocked();
-        ros::Duration(0.02).sleep();
+        rclcpp::sleep_for(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::duration<double>(0.02)));
         std::lock_guard<std::mutex> state_lock(state_mutex_);
         if (mode_flag == MODE_CONF_WRITE && motors_id.count(id) == 1)
         {
@@ -593,12 +593,12 @@ void canport::set_fun_v(fun_version v)
         {
             break;
         }
-        ros::Duration(0.02).sleep();
+        rclcpp::sleep_for(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::duration<double>(0.02)));
         std::lock_guard<std::mutex> state_lock(state_mutex_);
         if (v == fun_v)
         {
             // 保留的代码示例（当前未启用）：
-            // ROS_INFO("\033[1;32m ttt %d\033[0m", t);
+            // RCLCPP_INFO(rclcpp::get_logger("livelybot_serial"), "\033[1;32m ttt %d\033[0m", t);
             break;
         }
     }
@@ -606,7 +606,7 @@ void canport::set_fun_v(fun_version v)
     // 检查是否成功设置功能版本
     if (t == MAX_DALAY)
     {
-        ROS_ERROR("CANboard(%d) CANport(%d) fun_v err!!!", canboard_id, canport_id);
+        RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "CANboard(%d) CANport(%d) fun_v err!!!", canboard_id, canport_id);
     }
 }
 
@@ -674,7 +674,7 @@ bool canport::motor_send_2_unlocked(
 {
     if (ser == nullptr)
     {
-        ROS_ERROR("CANboard(%d) CANport(%d) has no serial transport",
+        RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "CANboard(%d) CANport(%d) has no serial transport",
                   canboard_id, canport_id);
         return false;
     }
@@ -726,7 +726,7 @@ void canport::canboard_bootloader()
         cdc_tr_message.head.s.len = 1;
         memset(&cdc_tr_message.data, 0, cdc_tr_message.head.s.len);
     }
-    
+
     // 发送三次命令确保执行
     motor_send_2_unlocked();
     motor_send_2_unlocked();
@@ -748,7 +748,7 @@ void canport::canboard_fdcan_reset()
         cdc_tr_message.head.s.len = 1;
         memset(&cdc_tr_message.data, 0, cdc_tr_message.head.s.len);
     }
-    
+
     // 发送三次命令确保执行
     motor_send_2_unlocked();
     motor_send_2_unlocked();

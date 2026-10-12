@@ -1,21 +1,12 @@
-cmake_minimum_required(VERSION 3.0.2)
+cmake_minimum_required(VERSION 3.16)
 project(sim2real_msg)
 
-find_package(catkin REQUIRED COMPONENTS
-  message_generation
-  std_msgs
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+find_package(ament_cmake REQUIRED)
+find_package(rosidl_default_generators REQUIRED)
+rosidl_generate_interfaces(${PROJECT_NAME}
+  "msg/Joy.msg"
 )
-
-add_message_files(
-  FILES
-  Joy.msg
-)
-
-generate_messages(
-  DEPENDENCIES
-  std_msgs
-)
-
-catkin_package(
-  CATKIN_DEPENDS message_runtime std_msgs
-)
+ament_export_dependencies(rosidl_default_runtime)
+ament_package()

@@ -61,7 +61,7 @@ struct RobotBackendConfig
 class RobotBackend
 {
 public:
-    explicit RobotBackend(const RobotBackendConfig& config);
+    explicit RobotBackend(const RobotBackendConfig& config, const rclcpp::Node::SharedPtr& node);
     ~RobotBackend() = default;
 
     RobotBackend(const RobotBackend&) = delete;
@@ -111,6 +111,7 @@ private:
     static bool finiteArray(const JointArray& values) noexcept;
 
     RobotBackendConfig config_{};
+    rclcpp::Node::SharedPtr node_;
     std::shared_ptr<livelybot_serial::robot> robot_;
 };
 

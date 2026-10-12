@@ -1,8 +1,8 @@
 # Sim2Real 运行时诊断指南
 
-本文档用于在 ROS1 Noetic 目标机上只读检查手柄输入、FSM 日志、电机反馈和 IMU 数据。文中的 `rostopic echo`、`rostopic hz`、`rostopic info`、`rosnode list` 等命令只读取 ROS 状态；按 `Ctrl+C` 结束持续输出。
+本文档用于在 ROS 2 Humble 目标机上只读检查手柄输入、FSM 日志、电机反馈和 IMU 数据。文中的 `ros2 topic echo`、`ros2 topic hz`、`ros2 topic info`、`ros2 node list` 等命令只读取 ROS 状态；按 `Ctrl+C` 结束持续输出。
 
-> 当前检查环境只有 ROS2 Humble，没有 ROS1 Noetic 和本项目的 `devel` 工作空间，因此本文命令依据源码接口整理，未在当前主机上实际运行。应在已经完成 catkin 编译的 ROS1 Noetic 目标机上执行。
+> 本分支使用 ROS 2 Humble；验证记录见 [迁移说明](ros2_migration.md)。硬件读数仍须在实机检查。
 
 ## 1. 环境准备
 
@@ -10,47 +10,35 @@
 
 ```bash
 export SIM2REAL_WS=/absolute/path/to/Sim2real_master
-source /opt/ros/noetic/setup.bash
-source "$SIM2REAL_WS/devel/setup.bash"
+source /opt/ros/humble/setup.bash
+source "$SIM2REAL_WS/install/setup.bash"
 ```
 
 将 `SIM2REAL_WS` 替换为实际工作空间路径。
 
-检查 ROS master 是否可用：
-
-```bash
-rosnode list
-```
-
-如果提示无法连接 master，并且当前没有其他终端运行 `roscore`，在一个独立终端中执行：
-
-```bash
-source /opt/ros/noetic/setup.bash
-roscore
-```
-
-保持该终端运行。已有 master 时不要再启动第二个 `roscore`。
+ROS 2 使用 DDS 发现，不需要 roscore。各终端必须加载同一工作区，并使用相同的
+`ROS_DOMAIN_ID`；跨机通信还需要一致的 RMW 配置和可用网络。
 
 先查看当前节点和话题，有助于判断后续应该检查哪一层：
 
 ```bash
-rosnode list
-rostopic list
+ros2 node list
+ros2 topic list
 ```
 
 ## 2. 快速命令索引
 
 | 检查对象 | 一帧或当前状态 | 持续观察或频率 |
 | --- | --- | --- |
-| 原始手柄 | `rostopic echo -n 1 /joy` | `rostopic hz /joy` |
-| 映射后手柄 | `rostopic echo -n 1 /joy_msg` | `rostopic hz /joy_msg` |
-| 速度命令 | `rostopic echo -n 1 /cmd_vel` | `rostopic echo /cmd_vel` |
-| FSM 和安全日志 | `rostopic echo -n 1 /rosout` | 见 [第 4 节](#4-fsm-状态与安全日志)的过滤命令 |
-| 关节反馈 | `rostopic echo -n 1 /qd_motor_state` | `rostopic hz /qd_motor_state` |
-| 关节目标 | `rostopic echo -n 1 /qd_motor_target` | `rostopic hz /qd_motor_target` |
-| 底层电机反馈 | `rostopic echo -n 1 /error_joint_states` | `rostopic hz /error_joint_states` |
-| 变换后 IMU | `rostopic echo -n 1 /imu/data` | `rostopic hz /imu/data` |
-| 厂家原始 IMU | `rostopic echo -n 1 /imu/original_data` | `rostopic hz /imu/original_data` |
+| 原始手柄 | `ros2 topic echo --once /joy` | `ros2 topic hz /joy` |
+| 映射后手柄 | `ros2 topic echo --once /joy_msg` | `ros2 topic hz /joy_msg` |
+| 速度命令 | `ros2 topic echo --once /cmd_vel` | `ros2 topic echo /cmd_vel` |
+| FSM 和安全日志 | `ros2 topic echo --once /rosout` | 见 [第 4 节](#4-fsm-状态与安全日志)的过滤命令 |
+| 关节反馈 | `ros2 topic echo --once /qd_motor_state` | `ros2 topic hz /qd_motor_state` |
+| 关节目标 | `ros2 topic echo --once /qd_motor_target` | `ros2 topic hz /qd_motor_target` |
+| 底层电机反馈 | `ros2 topic echo --once /error_joint_states` | `ros2 topic hz /error_joint_states` |
+| 变换后 IMU | `ros2 topic echo --once /imu/data` | `ros2 topic hz /imu/data` |
+| 厂家原始 IMU | `ros2 topic echo --once /imu/original_data` | `ros2 topic hz /imu/original_data` |
 | 观测日志 | `python3 tools/read_obs_log.py --list ~/sim2real_logs/obs` | 见 [第 8 节](#8-观测日志obs-log) |
 
 ## 3. 手柄输入
@@ -72,26 +60,26 @@ ls -l "$JOY_DEVICE"
 > 仅在部署节点未运行的独立测试环境中执行下面的手柄启动及逐键测试；部署节点运行时，手柄映射是主动控制输入，以下 `echo`/`hz` 本身只读，但不要为了观察而逐个触发按钮或使能组合。
 
 ```bash
-roslaunch quadruped_deploy joy_teleop.launch \
+ros2 launch quadruped_deploy joy_teleop.launch.py \
   policy_root:="$SIM2REAL_WS/policy" policy_name:=himloco
 ```
 
-这个 launch 会启动 `joy_node` 和 `joy_teleop`，配置见 [joy_teleop.launch](../src/quadruped_deploy/launch/joy_teleop.launch)、[devices.yaml](../policy/devices.yaml) 与 [joy.yaml](../policy/joy.yaml)。如果已有节点占用同一个手柄设备，不要重复启动。
+这个 launch 会启动读取 Linux evdev 的 `joy_teleop` 适配器，配置见 [joy_teleop.launch.py](../src/quadruped_deploy/launch/joy_teleop.launch.py)、[devices.yaml](../policy/devices.yaml) 与 [joy.yaml](../policy/joy.yaml)。如果已有节点占用同一个手柄设备，不要重复启动。
 
 ### 3.2 查看三层输入
 
 查看驱动输出的原始轴和按钮数组：
 
 ```bash
-rostopic echo /joy
+ros2 topic echo /joy
 ```
 
-`/joy` 的类型是 `sensor_msgs/Joy`，主要字段为 `axes[]` 和 `buttons[]`。按键或推动摇杆时，相应数组元素应发生变化。
+`/joy` 的类型是 `sensor_msgs/msg/Joy`，主要字段为 `axes[]` 和 `buttons[]`。按键或推动摇杆时，相应数组元素应发生变化。
 
 查看映射后的具名字段：
 
 ```bash
-rostopic echo /joy_msg
+ros2 topic echo /joy_msg
 ```
 
 `/joy_msg` 的类型是 `sim2real_msg/Joy`，包含左右摇杆、扳机、十字键以及 A/B/X/Y、LB/RB 等字段。字段定义见 [Joy.msg](../src/sim2real_msg/msg/Joy.msg)。
@@ -99,10 +87,10 @@ rostopic echo /joy_msg
 查看映射后的速度命令：
 
 ```bash
-rostopic echo /cmd_vel
+ros2 topic echo /cmd_vel
 ```
 
-`/cmd_vel` 的类型是 `geometry_msgs/Twist`。当前配置主要使用：
+`/cmd_vel` 的类型是 `geometry_msgs/msg/Twist`。当前配置主要使用：
 
 | 字段 | 含义 |
 | --- | --- |
@@ -113,26 +101,26 @@ rostopic echo /cmd_vel
 可分别查看话题频率：
 
 ```bash
-rostopic hz /joy
-rostopic hz /joy_msg
-rostopic hz /cmd_vel
+ros2 topic hz /joy
+ros2 topic hz /joy_msg
+ros2 topic hz /cmd_vel
 ```
 
-`joy_node` 当前配置了 20 Hz 自动重复；手柄静止时是否持续输出，还取决于节点配置和映射行为。
+`joystick_adapter.py` 当前配置了 50 Hz 自动重复；手柄静止时是否持续输出，还取决于节点配置和映射行为。
 
 ### 3.3 手柄无输出时
 
 按以下顺序检查：
 
 ```bash
-rostopic info /joy
-rostopic info /joy_msg
-rostopic info /cmd_vel
-rosnode list
+ros2 topic info /joy
+ros2 topic info /joy_msg
+ros2 topic info /cmd_vel
+ros2 node list
 ls -l /dev/input/by-id/
 ```
 
-- `/joy` 没有 publisher：检查 `joy_node` 是否启动、设备路径是否正确。
+- `/joy` 没有 publisher：检查 `joy_teleop` 是否启动、设备路径是否正确。
 - `/joy` 有数据但 `/joy_msg` 没有：检查 `joy_teleop` 是否启动，以及工作空间消息是否已编译并加载。
 - `/joy_msg` 正常但 `/cmd_vel` 不变化：检查 [joy.yaml](../policy/joy.yaml) 中的轴映射和实际手柄型号。
 
@@ -143,7 +131,7 @@ ls -l /dev/input/by-id/
 只显示相关日志：
 
 ```bash
-rostopic echo /rosout --filter "'[FSM]' in m.msg or '[Safety]' in m.msg or '[Deploy]' in m.msg"
+ros2 topic echo /rosout --filter "'[FSM]' in m.msg or '[Safety]' in m.msg or '[Deploy]' in m.msg"
 ```
 
 典型启动日志格式：
@@ -175,11 +163,11 @@ FSM 日志在节点启动、状态变化或异常发生时才产生，并不是�
 如果需要确认发布日志的节点，可以先查看所有节点，再检查目标节点的订阅和发布关系：
 
 ```bash
-rosnode list
-rosnode info NODE_NAME
+ros2 node list
+ros2 node info NODE_NAME
 ```
 
-将 `NODE_NAME` 替换为 `rosnode list` 中的实际名称。
+将 `NODE_NAME` 替换为 `ros2 node list` 中的实际名称。
 
 ## 5. 电机状态
 
@@ -190,17 +178,17 @@ rosnode info NODE_NAME
 查看完整一帧：
 
 ```bash
-rostopic echo -n 1 /qd_motor_state
+ros2 topic echo --once /qd_motor_state
 ```
 
 持续查看位置或速度数组：
 
 ```bash
-rostopic echo /qd_motor_state/position
-rostopic echo /qd_motor_state/velocity
+ros2 topic echo /qd_motor_state --field position
+ros2 topic echo /qd_motor_state --field velocity
 ```
 
-`/qd_motor_state` 是 `sensor_msgs/JointState`，当前发布内容为：
+`/qd_motor_state` 是 `sensor_msgs/msg/JointState`，当前发布内容为：
 
 - `name`：`j0` 至 `j11`；
 - `position`：12 个经过方向和零位换算的关节角；
@@ -210,8 +198,8 @@ rostopic echo /qd_motor_state/velocity
 ### 5.2 部署层关节目标
 
 ```bash
-rostopic echo -n 1 /qd_motor_target
-rostopic echo /qd_motor_target/position
+ros2 topic echo --once /qd_motor_target
+ros2 topic echo /qd_motor_target --field position
 ```
 
 `/qd_motor_target` 只填充 12 个 `position`。它表示部署节点当前准备发送的关节目标，不是实测关节位置，也没有填充关节名称、速度或力矩。
@@ -219,25 +207,25 @@ rostopic echo /qd_motor_target/position
 ### 5.3 底层电机反馈
 
 ```bash
-rostopic echo -n 1 /error_joint_states
-rostopic echo /error_joint_states/position
-rostopic echo /error_joint_states/velocity
-rostopic echo /error_joint_states/effort
+ros2 topic echo --once /error_joint_states
+ros2 topic echo /error_joint_states --field position
+ros2 topic echo /error_joint_states --field velocity
+ros2 topic echo /error_joint_states --field effort
 ```
 
-`/error_joint_states` 也是 `sensor_msgs/JointState`，名称来自底层电机配置，`position`、`velocity` 和 `effort` 分别包含底层位置、速度和反馈力矩。通信超时的电机可能出现位置 `-999`、速度和力矩为 `0`。
+`/error_joint_states` 也是 `sensor_msgs/msg/JointState`，名称来自底层电机配置，`position`、`velocity` 和 `effort` 分别包含底层位置、速度和反馈力矩。通信超时的电机可能出现位置 `-999`、速度和力矩为 `0`。
 
 这组数据处于底层电机坐标；`/qd_motor_state` 处于换算后的关节坐标。两者不能不经过方向和零位关系就逐项直接比较。
 
 ### 5.4 检查监控话题频率
 
 ```bash
-rostopic hz /qd_motor_state
-rostopic hz /qd_motor_target
-rostopic hz /error_joint_states
+ros2 topic hz /qd_motor_state
+ros2 topic hz /qd_motor_target
+ros2 topic hz /error_joint_states
 ```
 
-这些监控话题的软件发布目标约为 10 Hz。这里测到的频率不代表 1000 Hz PD 循环、50 Hz 策略推理频率或硬件总线实际控制频率，也不能单凭 `rostopic hz` 判断实时控制是否达标。发布实现见 [部署节点](../src/quadruped_deploy/src/quadruped_deploy_node.cpp) 和 [底层 Robot 实现](../src/livelybot_serial/src/hardware/robot.cc)。
+这些监控话题的软件发布目标约为 10 Hz。这里测到的频率不代表 1000 Hz PD 循环、50 Hz 策略推理频率或硬件总线实际控制频率，也不能单凭 `ros2 topic hz` 判断实时控制是否达标。发布实现见 [部署节点](../src/quadruped_deploy/src/quadruped_deploy_node.cpp) 和 [底层 Robot 实现](../src/livelybot_serial/src/hardware/robot.cc)。
 
 ## 6. IMU 数据
 
@@ -249,24 +237,24 @@ rostopic hz /error_joint_states
 ls -l /dev/ttyS7
 ```
 
-确认 ROS master 已运行、没有其他进程占用同一串口、也没有另一个 Yesense 节点运行后，可单独启动：
+确认 ROS 2 环境已加载、没有其他进程占用同一串口、也没有另一个 Yesense 节点运行后，可单独启动：
 
 ```bash
-rosrun yesense_imu yesense_imu_node \
-  _yesense_port:=/dev/ttyS7 \
-  _yesense_baudrate:=460800
+ros2 run yesense_imu yesense_imu_node --ros-args \
+  -p yesense_port:=/dev/ttyS7 \
+  -p yesense_baudrate:=460800
 ```
 
 如需显式展示当前支持的安装参数，可以在启动时写全默认值：
 
 ```bash
-rosrun yesense_imu yesense_imu_node \
-  _yesense_port:=/dev/ttyS7 \
-  _yesense_baudrate:=460800 \
-  _frame_id:=base_link \
-  _imu_to_base_roll_deg:=90.0 \
-  _imu_to_base_pitch_deg:=0.0 \
-  _imu_to_base_yaw_deg:=0.0
+ros2 run yesense_imu yesense_imu_node --ros-args \
+  -p yesense_port:=/dev/ttyS7 \
+  -p yesense_baudrate:=460800 \
+  -p frame_id:=base_link \
+  -p imu_to_base_roll_deg:=90.0 \
+  -p imu_to_base_pitch_deg:=0.0 \
+  -p imu_to_base_yaw_deg:=0.0
 ```
 
 这只是显式写出当前默认安装关系，不表示任何其他安装姿态都应使用该值。安装角必须与实物方向一致。
@@ -276,24 +264,24 @@ rosrun yesense_imu yesense_imu_node \
 查看完整一帧，并确认 `header.frame_id` 为 `base_link`：
 
 ```bash
-rostopic echo -n 1 /imu/data
-rostopic echo -n 1 /imu/data/header
+ros2 topic echo --once /imu/data
+ros2 topic echo --once /imu/data --field header
 ```
 
 分别查看角速度、线加速度和姿态四元数：
 
 ```bash
-rostopic echo /imu/data/angular_velocity
-rostopic echo /imu/data/linear_acceleration
-rostopic echo /imu/data/orientation
+ros2 topic echo /imu/data --field angular_velocity
+ros2 topic echo /imu/data --field linear_acceleration
+ros2 topic echo /imu/data --field orientation
 ```
 
 检查发布频率和话题类型：
 
 ```bash
-rostopic hz /imu/data
-rostopic type /imu/data
-rosmsg show sensor_msgs/Imu
+ros2 topic hz /imu/data
+ros2 topic type /imu/data
+rosmsg show sensor_msgs/msg/Imu
 ```
 
 `/imu/data` 当前含义为：
@@ -315,31 +303,31 @@ rosmsg show sensor_msgs/Imu
 ### 6.3 查看厂家原始数据
 
 ```bash
-rostopic echo -n 1 /imu/original_data
-rostopic echo -n 1 /yesense/all_data
+ros2 topic echo --once /imu/original_data
+ros2 topic echo --once /yesense/all_data
 ```
 
 这两个话题保留厂家原始结构，其中陀螺仪为 deg/s、加速度为 m/s²，而且消息没有标准 `Header`。它们没有应用 `/imu/data` 中的安装坐标变换。因此不能把原始字段与 `/imu/data` 按相同坐标和相同单位直接逐列比较。
 
-安装变换在 [yesense_driver.cpp](../src/yesense_imu/src/yesense_driver.cpp) 中执行。三个 `imu_to_base_*_deg` 参数在第一帧数据到达时缓存；节点运行后再执行 `rosparam set` 不会立即改变输出，需要使用正确参数重启节点。`Yesense.cfg` 控制传感器动态配置，不控制该固定安装旋转。
+安装变换在 [yesense_driver.cpp](../src/yesense_imu/src/yesense_driver.cpp) 中执行。三个 `imu_to_base_*_deg` 参数在第一帧数据到达时缓存；节点运行后再执行 `ros2 param set` 会被只读参数约束拒绝；修改配置后重启节点。传感器设置仍通过驱动的 query/setting 话题完成。
 
 ## 7. 通用排查
 
 ### 7.1 话题不存在或没有数据
 
 ```bash
-rosnode list
-rostopic list
-rostopic info /TOPIC_NAME
-rostopic type /TOPIC_NAME
-rosnode info NODE_NAME
+ros2 node list
+ros2 topic list
+ros2 topic info /TOPIC_NAME
+ros2 topic type /TOPIC_NAME
+ros2 node info NODE_NAME
 ```
 
 排查顺序：
 
-1. `rosnode list` 是否能连接 master；
+1. `ros2 node list` 是否使用相同 ROS_DOMAIN_ID 和网络发现设置；
 2. 对应节点是否存在；
-3. `rostopic info` 是否显示 publisher；
+3. `ros2 topic info` 是否显示 publisher；
 4. publisher 是否连接到期望的设备；
 5. 消息类型是否已在当前工作空间编译并正确加载。
 
@@ -349,23 +337,23 @@ rosnode info NODE_NAME
 
 | 现象 | 优先检查 |
 | --- | --- |
-| `rostopic: command not found` | 是否加载 `/opt/ros/noetic/setup.bash` |
-| 找不到项目消息或 launch | 是否加载本项目 `devel/setup.bash`，项目是否已成功 catkin 编译 |
-| `Unable to communicate with master` | `roscore` 是否运行、`ROS_MASTER_URI` 是否正确 |
-| 话题存在但没有消息 | `rostopic info` 中是否有 publisher，设备是否存在且未被重复占用 |
-| `/joy` 不存在 | `joy_node`、`policy/devices.yaml` 中唯一的 `/dev/input/by-id` 路径和 `joy` 包 |
+| `ros2 topic: command not found` | 是否加载 `/opt/ros/humble/setup.bash` |
+| 找不到项目消息或 launch | 是否加载本项目 `install/setup.bash`，项目是否已成功 ament/colcon 编译 |
+| 节点或话题无法发现 | ROS_DOMAIN_ID 是否一致、网络与 DDS/RMW 配置是否匹配 |
+| 话题存在但没有消息 | `ros2 topic info` 中是否有 publisher，设备是否存在且未被重复占用 |
+| `/joy` 不存在 | `joy_teleop`、`policy/devices.yaml` 中的 dev 路径和 event 设备权限 |
 | `/joy_msg` 不存在 | `joy_teleop`、配置加载和 `sim2real_msg` 构建结果 |
 | `/imu/data` 不存在 | Yesense 节点、串口路径和串口占用情况 |
 | 电机监控话题不存在 | 部署节点是否已成功构建并运行、硬件后端是否初始化成功 |
 
 ### 7.3 当前仓库限制
 
-当前电机串口按参考项目通过 `/dev/ttyACM*` 前缀发现并按 `serial_id` 建立拓扑，手柄仍使用
+当前电机串口通过 devices.yaml 的 by-id 路径和 `serial_id` 建立拓扑，手柄可使用
 `/dev/input/by-id` 配置并在歧义时 fail closed。执行器所需的命令协议、反馈 mode、力矩上限和 watchdog gate，以及 RL 所需的
 板端 RKNN 与控制增益 gate，默认均为 `false`。
 
 当前 `policy/himloco` 已包含原始 ONNX、`policy_compatible.onnx`、RKNN 和 metadata；
-主机侧合同与 simulator parity 已通过。当前主机也没有 ROS1 Noetic 环境，RK3588 板端加载、
+主机侧合同与 simulator parity 已通过。RK3588 板端加载、
 50 Hz 推理、串口/CAN、STOP ACK、反馈 mode、力矩/watchdog、IMU 安装方向和零位仍需
 实机验证。诊断时不得绕过这些 gate。
 
@@ -429,7 +417,7 @@ python3 tools/read_obs_log.py <log> --npz /tmp/run.npz
 单文件超过 `obs_logging/max_storage_gb` 的一半（下限 32 MB）时滚动到
 `*.partNN.obslog`；`obs/` 目录总量超过该预算时按修改时间删除最旧的会话。
 
-正常退出（`Ctrl-C`／`roslaunch` 关闭）会写入 footer，其中含记录数、丢弃数和写失败数。
+正常退出（`Ctrl-C`／`ros2 launch` 关闭）会写入 footer，其中含记录数、丢弃数和写失败数。
 被 `SIGKILL` 杀掉时没有 footer，`read_obs_log.py` 会提示并只恢复完整记录，不会报错。
 
 写入端在落盘前检查记录序号严格递增：记录器自己分配序号，所以任何序号不递增的记录
@@ -442,7 +430,7 @@ python3 tools/read_obs_log.py <log> --npz /tmp/run.npz
 不需要日志时用 launch 参数关闭，参数透传同样支持：
 
 ```bash
-roslaunch quadruped_deploy deploy_ri_4438.launch obs_logging_enabled:=false
+ros2 launch quadruped_deploy deploy_ri_4438.launch.py obs_logging_enabled:=false
 # 或
 ./scripts/deploy.sh obs_logging_save_path:=/data/sim2real_logs
 ```
@@ -499,3 +487,9 @@ phase 使用共同参考时刻相对本次 RUN 第一帧的时间；command 和 
 多个串口实际依次写入，不能把这一事务解释为硬件同时执行，也不保证串口异常时能在 1 ms 内完成。
 附加 `joint_frictionloss` 已设为零，PD 的 Kp、Kd 保持不变；以后如重新启用附加力矩，
 后端会在发送前将关节坐标下的力矩转换到电机坐标。固件总力矩上限不属于这次变更。
+
+## 可选误差记录工具
+
+`tools/motor_error_debug/record_motor_errors.py` 已迁移到 rclpy 与 ROS 2 message_filters。
+如需 CSV 和绘图，额外安装 `ros-humble-message-filters` 与 `python3-matplotlib`，
+source 工作区后运行该脚本的 `--help` 查看参数。

@@ -14,7 +14,7 @@ import time
 
 EVENT = struct.Struct('@llHHi')
 BUTTONS = dict(a=304, b=305, x=307, y=308, lb=310, rb=311,
-               back=314, start=315, center=316, L=317, R=318)
+               back=314, start=315, center=316, l=317, r=318)
 STICKS = ('l_horizontal', 'l_vertical', 'r_horizontal', 'r_vertical')
 TRIGGERS = ('lt', 'rt')
 DPAD = ('dpad_horizontal', 'dpad_vertical')
@@ -111,6 +111,10 @@ def load_profiles(path):
     data = json.loads(path.read_text())
     if not isinstance(data, dict):
         raise ValueError('手柄校准文件必须是 JSON 对象')
+    for profile in data.values():
+        for old, new in [('L', 'l'), ('R', 'r')]:
+            if old in profile.get('buttons', {}):
+                profile['buttons'][new] = profile['buttons'].pop(old)
     return data
 
 
@@ -209,7 +213,7 @@ def calibrate(device, path):
     print('校准只读取手柄。每次按提示操作，然后在终端按回车。')
     for field, label in [('a', 'A'), ('b', 'B'), ('x', 'X'), ('y', 'Y'), ('lb', 'LB'), ('rb', 'RB'),
                          ('back', 'Back'), ('start', 'Start'), ('center', 'Home'),
-                         ('L', '左摇杆点击'), ('R', '右摇杆点击')]:
+                         ('l', '左摇杆点击'), ('r', '右摇杆点击')]:
         input('仅按住 %s，然后回车：' % label)
         device.sync()
         pressed = device.keys & set(device.key_codes)
@@ -247,31 +251,39 @@ def discrete_state(values):
 
 
 def ros_main():
-    import rospy
+    import rclpy
+    from rclpy.node import Node
+    from rclpy.executors import ExternalShutdownException
+    from rclpy.qos import QoSProfile, DurabilityPolicy
+    from rcl_interfaces.msg import ParameterDescriptor
     from sensor_msgs.msg import Joy as RawJoy
     from sim2real_msg.msg import Joy
     from geometry_msgs.msg import Twist
     from std_msgs.msg import String
-    rospy.init_node('joy_teleop')
-    configured = rospy.get_param('~dev', '/dev/input/js0')
-    profile_path = rospy.get_param('~profiles_path', PROFILE_PATH)
-    deadzone = float(rospy.get_param('~deadzone', 0.001))
-    period = 1.0 / max(10.0, float(rospy.get_param('~autorepeat_rate', 50.0)))
+    rclpy.init()
+    node = Node('joy_teleop')
+    def param(name, default):
+        return node.declare_parameter(name, default, ParameterDescriptor(read_only=True)).value
+    configured = param('dev', '/dev/input/js0')
+    profile_path = param('profiles_path', PROFILE_PATH)
+    deadzone = float(param('deadzone', 0.001))
+    period = 1.0 / max(10.0, float(param('autorepeat_rate', 50.0)))
     if not 0 <= deadzone < 1:
         raise ValueError('deadzone 必须在 [0, 1) 范围内')
-    raw_pub = rospy.Publisher('/joy', RawJoy, queue_size=1)
-    joy_pub = rospy.Publisher('/joy_msg', Joy, queue_size=32, tcp_nodelay=True)
-    velocity_pub = rospy.Publisher('/cmd_vel', Twist, queue_size=1)
-    status_pub = rospy.Publisher('/joystick_mode', String, queue_size=1, latch=True)
+    raw_pub = node.create_publisher(RawJoy, '/joy', 1)
+    joy_pub = node.create_publisher(Joy, '/joy_msg', 32)
+    velocity_pub = node.create_publisher(Twist, '/cmd_vel', 1)
+    status_pub = node.create_publisher(String, '/joystick_mode', QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
     device = None
     next_publish = 0.0
     try:
-        while not rospy.is_shutdown():
+        while rclpy.ok():
+            rclpy.spin_once(node, timeout_sec=0.0)
             try:
                 if device is None:
                     device, profile = find_device(configured, load_profiles(profile_path))
                     status = '%s | %s | %s | %s' % (profile['name'], device.name, device.path, device.signature())
-                    rospy.loginfo('[Joystick] 已识别手柄模式: %s', status)
+                    node.get_logger().info('[Joystick] 已识别手柄模式: ' + status)
                     status_pub.publish(String(data=status))
                     next_publish = 0.0
                     previous_discrete = None
@@ -291,7 +303,7 @@ def ros_main():
                 velocity.angular.z = values['r_horizontal'] * 0.75
                 velocity_pub.publish(velocity)
                 raw = RawJoy()
-                raw.header.stamp = rospy.Time.now()
+                raw.header.stamp = node.get_clock().now().to_msg()
                 raw.header.frame_id = device.signature()
                 raw.axes = [-(2 * device.axes[c] - sum(device.ranges[c])) /
                             max(1, device.ranges[c][1] - device.ranges[c][0]) for c in device.axis_codes]
@@ -303,12 +315,17 @@ def ros_main():
                     device.close()
                     device = None
                 status_pub.publish(String(data='手柄未连接或布局待校准: ' + str(exc)))
-                rospy.logwarn_throttle(3.0, '[Joystick] %s', str(exc))
+                node.get_logger().warning('[Joystick] ' + str(exc), throttle_duration_sec=3.0)
                 # 不伪造持续的新鲜消息，部署节点按现有策略回到 SIT；重连后重新识别布局。
-                rospy.sleep(0.3)
+                time.sleep(0.3)
+    except (KeyboardInterrupt, ExternalShutdownException):
+        pass
     finally:
         if device:
             device.close()
+        node.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()
 
 
 def main():

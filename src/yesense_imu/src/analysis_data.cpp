@@ -1,7 +1,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include "analysis_data.h"
-#include <ros/ros.h>
+#include <quadruped_common/parameters.h>
 
 /* 宏定义。 */
 
@@ -109,7 +109,7 @@ unsigned char parse_data_by_id(unsigned char id, unsigned char len, unsigned cha
 				uint16_t temp = (((uint16_t)data[1]) << 8) | ((uint16_t)data[0]);
 				g_output_info.imu_temp = ((float)temp) * IMU_TEMP_FACTOR;
 				// 保留的代码示例（当前未启用）：
-				// ROS_INFO("IMU_TEMP: 0x%04x", temp);
+				// RCLCPP_INFO(rclcpp::get_logger("yesense_imu"), "IMU_TEMP: 0x%04x", temp);
 			}
 			else
 			{
@@ -126,7 +126,7 @@ unsigned char parse_data_by_id(unsigned char id, unsigned char len, unsigned cha
 				uint16_t temp = (((uint16_t)data[1]) << 8) | ((uint16_t)data[0]);
 				g_output_info.second_imu_temp = ((float)temp) * IMU_TEMP_FACTOR;
 				// 保留的代码示例（当前未启用）：
-				// ROS_INFO("SECOND_IMU_TEMP: 0x%04x", temp);
+				// RCLCPP_INFO(rclcpp::get_logger("yesense_imu"), "SECOND_IMU_TEMP: 0x%04x", temp);
 			}
 			else
 			{
@@ -144,7 +144,7 @@ unsigned char parse_data_by_id(unsigned char id, unsigned char len, unsigned cha
 				g_output_info.free_accel_y = get_int32(data, SINGLE_DATA_BYTES) * NOT_MAG_DATA_FACTOR;
 				g_output_info.free_accel_z = get_int32(data, SINGLE_DATA_BYTES * 2) * NOT_MAG_DATA_FACTOR;
 				// 保留的代码示例（当前未启用）：
-				// ROS_INFO("FREE_ACCEL, x: %f, y: %f, z: %f \r\n",g_output_info.free_accel_x,g_output_info.free_accel_y,g_output_info.free_accel_z);
+				// RCLCPP_INFO(rclcpp::get_logger("yesense_imu"), "FREE_ACCEL, x: %f, y: %f, z: %f \r\n",g_output_info.free_accel_x,g_output_info.free_accel_y,g_output_info.free_accel_z);
 			}
 			else
 			{
@@ -227,7 +227,7 @@ unsigned char parse_data_by_id(unsigned char id, unsigned char len, unsigned cha
 				g_output_info.accel_y = get_int32(data, SINGLE_DATA_BYTES) * NOT_MAG_DATA_FACTOR;
 				g_output_info.accel_z = get_int32(data, SINGLE_DATA_BYTES * 2) * NOT_MAG_DATA_FACTOR;
 				// 保留的代码示例（当前未启用）：
-				// ROS_INFO("accel x: %.3f, accel y: %.3f, accel z: %.3f", g_output_info.accel_x, g_output_info.accel_y, g_output_info.accel_z);
+				// RCLCPP_INFO(rclcpp::get_logger("yesense_imu"), "accel x: %.3f, accel y: %.3f, accel z: %.3f", g_output_info.accel_x, g_output_info.accel_y, g_output_info.accel_z);
 			}
 			else
 			{
@@ -326,7 +326,7 @@ unsigned char parse_data_by_id(unsigned char id, unsigned char len, unsigned cha
 				g_output_info.longtidue = get_int64(data, 8) * HIGH_PRECI_LONG_LAT_DATA_FACTOR;
 				g_output_info.altidue = get_int32(data, 16) * ALT_DATA_FACTOR;
 				// 保留的代码示例（当前未启用）：
-				// ROS_INFO("location: %.3f, %.3f, %.3f", g_output_info.longtidue, g_output_info.latitude, g_output_info.altidue);
+				// RCLCPP_INFO(rclcpp::get_logger("yesense_imu"), "location: %.3f, %.3f, %.3f", g_output_info.longtidue, g_output_info.latitude, g_output_info.altidue);
 			}
 			else
 			{
@@ -334,7 +334,7 @@ unsigned char parse_data_by_id(unsigned char id, unsigned char len, unsigned cha
 			}
 		}
 		break;
-		
+
 		case SPEED_ID:
 		{
 			if(SPEED_DATA_LEN == len)
@@ -358,7 +358,7 @@ unsigned char parse_data_by_id(unsigned char id, unsigned char len, unsigned cha
 				ret = (unsigned char)0x1;
 				g_output_info.status = *data;
 				// 保留的代码示例（当前未启用）：
-				// ROS_INFO("status code: %d", g_output_info.status);
+				// RCLCPP_INFO(rclcpp::get_logger("yesense_imu"), "status code: %d", g_output_info.status);
 			}
 			else
 			{
@@ -415,7 +415,7 @@ unsigned char parse_data_by_id(unsigned char id, unsigned char len, unsigned cha
 			}
 		}
 		break;
-		
+
 		case SAMPLE_TIMESTAMP_ID:
 		{
 			if(SAMPLE_TIMESTAMP_DATA_LEN == len)
@@ -442,8 +442,8 @@ unsigned char parse_data_by_id(unsigned char id, unsigned char len, unsigned cha
 				ret = (unsigned char)0x00;
 			}
 		}
-		break;		
-		
+		break;
+
 		default:
 		break;
 	}

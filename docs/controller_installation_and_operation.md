@@ -1,14 +1,14 @@
 # Sim2Real 主控板安装、部署与使用指南
 
-本文面向 RI-4438 四足机器人的主控板部署，覆盖板卡系统确认、ROS1 Noetic 安装、源码同步、原生编译、RKNN 模型准备、设备接入、校零、FSM 操作和停机流程。
+本文面向 RI-4438 四足机器人的主控板部署，覆盖板卡系统确认、ROS 2 Humble 安装、源码同步、原生编译、RKNN 模型准备、设备接入、校零、FSM 操作和停机流程。
 
 文档按以下目标环境编写：
 
 - Rockchip RK3588 或 RK3588S；
 - ARM64（`aarch64`）；
-- 板厂提供、保留 RKNPU2 内核驱动的 Ubuntu 20.04；
-- ROS1 Noetic 原生运行；
-- 参考项目的 `/dev/ttyACM*` 电机串口发现、Yesense `/dev/ttyS7`、显式 `/dev/input/by-id` 手柄 手柄。
+- 板厂提供、保留 RKNPU2 内核驱动的 Ubuntu 22.04；
+- ROS 2 Humble 原生运行；
+- 四路 by-id 电机串口绑定、Yesense `/dev/ttyS7`、可校准的 evdev 手柄。
 
 如果实际板型、系统版本、设备路径或 NPU 驱动不同，应停在对应确认步骤，先形成该板卡的适配方案。不要把本文中的假设直接套到未知硬件上。
 
@@ -23,10 +23,10 @@
 | 板端 RKNN 验证未完成 | 原始 ONNX、兼容 ONNX、RKNN 和 metadata 已在主机侧绑定 | 使用当前板端 Runtime 执行无动力 `rknn_init`、SDK version query 和已知向量推理 |
 | RKNN 板端验证未完成 | launch 通过 `policy_root/policy_name/policy.rknn` 加载产物 | RKNN 转换、板端加载、版本查询和已知向量推理全部通过 |
 | 策略合同需成组验证 | profile、metadata、ONNX 与 RKNN 必须属于同一次导出/转换 | 四个文件的合同、哈希和板端推理全部一致 |
-| 实机 PD 与训练不等效 | 实机 `Kp=3`、`Kd=0.6`，训练约为 `32.5065/2.06943` | 依据固件协议或台架辨识确定有效增益；不要直接照抄或擅调参数 |
-| 训练的 10 Nm 限力未落实 | 当前命令链没有等效的 10 Nm 限幅，硬件配置中力矩限制关闭 | 明确固件饱和机制并验证实际限力 |
-| 设备身份尚未登记 | 代码按 `robot/Serial_Type: /dev/ttyACM` 枚举串口，手柄仍是 `CONFIGURE_*` 占位值 | 确认四个支持的控制器并逐路核对 `serial_id` 与 FL/FR/RL/RR，再写入真实手柄路径 |
-| 电机命令语义未闭合 | 后端实际走 `0x93`，配置写 `control_type: 12` 的另一条路径语义不同 | 用 4438 固件协议和台架测试确认命令、反馈及模式 |
+| 实机 PD 效果仍需验证 | 当前主机侧增益约 `32.5065/2.06943`，板端增益为零 | 依据固件协议或台架辨识确定有效增益；不要直接照抄或擅调参数 |
+| 实際限力仍需验证 | 常规动作已在主机侧限幅至 10 Nm，驱动内部力矩限制仍关闭 | 明确固件饱和机制并验证实际限力 |
+| 设备身份尚未登记 | devices.yaml 保存四路 by-id 绑定，serial_id 对应关系尚需逐路实物核对 | 确认四个支持的控制器并逐路核对 `serial_id` 与 FL/FR/RL/RR，再写入真实手柄路径 |
+| 电机命令语义未闭合 | 后端使用 `control_type: 12` 的 `0xB0` 力矩命令，实机协议验证 gate 仍关闭 | 用 4438 固件协议和台架测试确认命令、反馈及模式 |
 | 停止保障证据不足 | 通信 watchdog 配置为 0，停止缺少设备 ACK/停机状态确认 | 验证硬件急停、驱动断能、通信 watchdog 和停止确认 |
 
 执行器 gate（命令协议、反馈 mode、力矩限制、watchdog）和 RL gate（板端 RKNN、控制增益）
@@ -42,9 +42,9 @@ flowchart LR
     B --> C[模型转换机<br/>Toolkit2 生成 RKNN]
     C --> D[RKNN + metadata<br/>复制到主控板工作区]
     E[当前源码工作树<br/>包含未提交改动] --> F[rsync 到主控板]
-    F --> G[RK3588/S 主控板<br/>Ubuntu 20.04 + Noetic]
+    F --> G[RK3588/S 主控板<br/>Ubuntu 22.04 + Humble]
     D --> G
-    G --> H[原生 catkin 编译]
+    G --> H[原生 ament/colcon 编译]
     H --> I[无动力单项检查]
     I --> J[身份绑定与安全门槛]
     J --> K[校零]
@@ -62,10 +62,10 @@ flowchart LR
 
 | 阶段 | 在哪里执行 | 成功现象 | 不能继续的情况 |
 | --- | --- | --- | --- |
-| 板卡确认 | 主控板 | `aarch64`、Ubuntu 20.04、RKNPU2 设备和驱动存在 | 板型、架构、系统或 NPU 驱动不符 |
-| ROS 安装 | 主控板 | `rosversion -d` 返回 `noetic` | apt 源校验失败、包缺失 |
+| 板卡确认 | 主控板 | `aarch64`、Ubuntu 22.04、RKNPU2 设备和驱动存在 | 板型、架构、系统或 NPU 驱动不符 |
+| ROS 安装 | 主控板 | `printenv ROS_DISTRO` 返回 `humble` | apt 源校验失败、包缺失 |
 | 源码同步 | 开发机到主控板 | 当前工作树和 IMU 变换均已复制 | 仅拉取远端旧 commit、丢失本地改动 |
-| 原生构建 | 主控板 | `catkin build` 全部成功 | 任一编译或链接失败 |
+| 原生构建 | 主控板 | `colcon build` 全部成功 | 任一编译或链接失败 |
 | 模型准备 | 转换 PC 和主控板 | 合同、转换、哈希、板端加载与版本均通过 | 哈希不匹配、RKNN 缺失、版本不兼容 |
 | 无动力检查 | 主控板 | 手柄、IMU、12 路反馈分别正确 | 设备缺失、坐标错误、反馈异常 |
 | 身份和安全确认 | 台架 | 四腿身份、命令模式、限力、急停、watchdog 有证据 | 任一项未知 |
@@ -92,7 +92,7 @@ lscpu
 uname -m                 -> aarch64
 dpkg --print-architecture -> arm64
 VERSION_CODENAME         -> focal
-VERSION_ID               -> 20.04
+VERSION_ID               -> 22.04
 ```
 
 再检查 NPU 节点和驱动：
@@ -105,9 +105,9 @@ dmesg | grep -i rknpu
 
 `/sys/kernel/debug/rknpu/version` 不存在时，先确认板厂 BSP 是否挂载 debugfs、是否包含 RKNPU2 驱动。不要自行换成未知内核或刷入其他板卡的固件。
 
-如果需要重装系统，应从准确板型的厂商支持页选择 Ubuntu 20.04 ARM64 镜像，并按厂商工具和校验方法操作。必须保留匹配该板卡的 bootloader、内核和 NPU 驱动。本文不提供通用 `dd` 或虚构的厂商刷机命令。
+如果需要重装系统，应从准确板型的厂商支持页选择 Ubuntu 22.04 ARM64 镜像，并按厂商工具和校验方法操作。必须保留匹配该板卡的 bootloader、内核和 NPU 驱动。本文不提供通用 `dd` 或虚构的厂商刷机命令。
 
-ROS Noetic 已于 2025-05-31 结束维护，Ubuntu 20.04 也已结束标准支持。现有二进制仍可用于固定部署，但应记录版本并控制网络暴露。参考 [ROS Noetic EOL 公告](https://www.ros.org/blog/noetic-eol/)、[Noetic 平台契约 REP-3](https://github.com/ros-infrastructure/rep/blob/master/rep-0003.rst#noetic-ninjemys-may-2020---may-2025) 和 [Ubuntu 20.04 生命周期](https://ubuntu.com/20-04)。
+本分支目标为 Ubuntu 22.04 / ROS 2 Humble，使用 ament/colcon 构建。
 
 ### 2.2 网络与 SSH
 
@@ -171,104 +171,40 @@ rsync -av --progress \
 ```bash
 export SIM2REAL_WS=/home/robot/Sim2real_master
 test -f "$SIM2REAL_WS/src/yesense_imu/src/yesense_driver.cpp"
-test -f "$SIM2REAL_WS/scripts/build_noetic.sh"
+test -f "$SIM2REAL_WS/scripts/build_humble.sh"
 ```
 
 成功条件是两个 `test` 均无输出且退出码为 0。路径不符时先修正 `SIM2REAL_WS`，不要继续安装或构建。
 
-## 4. 在主控板安装 ROS1 Noetic 和依赖
+## 4. 在主控板安装 ROS 2 Humble 和依赖
 
-### 4.1 配置官方 ROS apt 源
-
-以下步骤只适用于已确认的 Ubuntu 20.04 `focal`。ROS 在 2025 年轮换过签名密钥，不再采用旧的 `apt-key` 和旧 `ros.asc` 教程。官方的 [`ros-apt-source`](https://github.com/ros-infrastructure/ros-apt-source) 包同时管理 source 和 keyring；迁移背景见 [ROS 签名密钥迁移公告](https://discourse.ros.org/t/ros-signing-key-migration-guide/43937)。
-
-先安装下载工具：
+目标系统为 Ubuntu 22.04 Jammy ARM64，保留板厂内核与 RKNPU2 驱动。
+按 [ROS 2 Humble 官方安装说明](https://docs.ros.org/en/humble/Installation/Ubuntu-Install-Debs.html)
+配置 ROS 2 apt 软件源，然后安装：
 
 ```bash
 sudo apt update
-sudo apt install --no-install-recommends -y ca-certificates curl
-```
-
-下载固定的 Focal source 包，并用官方发布页给出的 SHA256 校验。下面使用 [ros-apt-source 1.3.0](https://github.com/ros-infrastructure/ros-apt-source/releases/tag/1.3.0)：
-
-```bash
-set -e
-curl -fL \
-  -o /tmp/ros-apt-source_1.3.0.focal_all.deb \
-  https://github.com/ros-infrastructure/ros-apt-source/releases/download/1.3.0/ros-apt-source_1.3.0.focal_all.deb
-echo '33a491f72e4e25491f8511c173526bb20ce84ff9faf596158f178f4900da5df1  /tmp/ros-apt-source_1.3.0.focal_all.deb' \
-  | sha256sum -c -
-sudo dpkg -i /tmp/ros-apt-source_1.3.0.focal_all.deb
-set +e
-```
-
-`set -e` 使下载、哈希校验或 `dpkg` 任一步失败时立即停止。只有看到 SHA256 `OK` 且 `dpkg` 成功，才能继续。不要忽略校验失败后单独执行安装。
-
-然后更新包索引并安装 ROS 基础环境和项目依赖：
-
-```bash
-sudo apt update
-sudo apt install --no-install-recommends -y \
-  ros-noetic-ros-base \
-  python3-catkin-tools \
-  python3-rosdep \
-  build-essential \
-  cmake \
-  pkg-config \
-  git \
-  dos2unix \
-  libserialport-dev \
-  ros-noetic-joy \
-  ros-noetic-joy-teleop \
-  ros-noetic-dynamic-reconfigure \
-  ros-noetic-geometry-msgs \
-  ros-noetic-message-generation \
-  ros-noetic-message-runtime \
-  ros-noetic-roscpp \
-  ros-noetic-rospy \
-  ros-noetic-sensor-msgs \
-  ros-noetic-std-msgs \
-  ros-noetic-std-srvs \
-  ros-noetic-tf \
-  ros-noetic-visualization-msgs
-```
-
-不要为了部署本项目盲目执行 `apt upgrade` 或 `full-upgrade`，因为板厂内核和 NPU 驱动可能与普通 Ubuntu 包不同步。
-
-### 4.2 初始化 rosdep
-
-只在从未初始化 rosdep 的系统上执行一次：
-
-```bash
-test -e /etc/ros/rosdep/sources.list.d/20-default.list || sudo rosdep init
-```
-
-Noetic 已 EOL，普通用户更新索引时显式包含 EOL 发行版：
-
-```bash
-rosdep update --include-eol-distros --rosdistro noetic
-```
-
-再解析工作区声明的依赖：
-
-```bash
-export SIM2REAL_WS=/home/robot/Sim2real_master
+sudo apt install ros-humble-ros-base python3-colcon-common-extensions python3-rosdep \
+  build-essential cmake libserialport-dev libboost-thread-dev python3-yaml
+source /opt/ros/humble/setup.bash
+# 仅未初始化 rosdep 的机器执行一次：
+sudo rosdep init
+rosdep update --rosdistro humble
 cd "$SIM2REAL_WS"
-rosdep install --from-paths src --ignore-src --rosdistro noetic -r -y
+rosdep install --from-paths src --ignore-src --rosdistro humble -r -y
+printenv ROS_DISTRO  # 必须为 humble
+colcon --help
 ```
 
-`--include-eol-distros` 的官方参数定义见 [rosdep 源码](https://github.com/ros-infrastructure/rosdep/blob/master/src/rosdep2/main.py)。任何 unresolved dependency 都应先查清，不能在日志中忽略后继续编译。
-
-### 4.3 验证基础环境
+Humble 不需要 roscore。不要在同一终端 source 多个 ROS 发行版。若切换自旧工作区，
+先备份旧的 build/devel/install，再使用新的构建目录。
+串口和手柄权限通过 `dialout`、`input` 用户组或设备 udev 规则配置；脚本不会自动 chmod 666：
 
 ```bash
-source /opt/ros/noetic/setup.bash
-rosversion -d
-catkin --version
-python3 --version
+sudo usermod -aG dialout,input "$USER"
+# 注销并重新登录后生效。
 ```
 
-`rosversion -d` 必须返回 `noetic`，`catkin` 必须存在。
 
 ## 5. RKNN Runtime、驱动与转换环境
 
@@ -326,15 +262,15 @@ python -m pip show rknn-toolkit2
 
 ```bash
 export SIM2REAL_WS=/home/robot/Sim2real_master
-source /opt/ros/noetic/setup.bash
+source /opt/ros/humble/setup.bash
 cd "$SIM2REAL_WS"
 file rknn/librknnrt.so
 ```
 
-使用原生 Noetic 编译：
+使用原生 Humble 编译：
 
 ```bash
-./scripts/build_noetic.sh
+./scripts/build_humble.sh
 ```
 
 也可以使用根目录包装脚本：
@@ -343,26 +279,26 @@ file rknn/librknnrt.so
 ./build.sh
 ```
 
-两个入口均先加载 `/opt/ros/noetic/setup.bash`，然后在工程根目录调用 `catkin build`。
-缺少 Noetic 或 catkin 时直接报错。可先执行 `./build.sh --dry-run` 预览命令。
+两个入口均先加载 `/opt/ros/humble/setup.bash`，然后在工程根目录调用 `colcon build`。
+缺少 Humble 或 ament/colcon 时直接报错。可先执行 `./build.sh --dry-run` 预览命令。
 
 构建成功后：
 
 ```bash
-source /opt/ros/noetic/setup.bash
-source "$SIM2REAL_WS/devel/setup.bash"
-rospack find quadruped_deploy
-ldd "$SIM2REAL_WS/devel/lib/quadruped_deploy/quadruped_deploy_node" | grep rknn
+source /opt/ros/humble/setup.bash
+source "$SIM2REAL_WS/install/setup.bash"
+ros2 pkg prefix quadruped_deploy
+ldd "$SIM2REAL_WS/install/quadruped_deploy/lib/quadruped_deploy/quadruped_deploy_node" | grep rknn
 ```
 
 成功条件：
 
-- `catkin build` 所有包成功；
-- `rospack find` 指向当前工作区；
+- `colcon build` 所有包成功；
+- `ros2 pkg prefix` 指向当前工作区；
 - `ldd` 能解析到实际构建所链接的 `librknnrt.so`，没有 `not found`。
 
 当前部署、反馈和校零路径使用 SDK 公共反馈快照接口，相关旧编译阻断已解除。
-仍必须在当前目标板工作树完成原生 Noetic 构建；任何编译或链接失败都是硬阻断。
+仍必须在当前目标板工作树完成原生 Humble 构建；任何编译或链接失败都是硬阻断。
 
 ## 7. 从训练模型生成部署模型
 
@@ -478,7 +414,7 @@ sha256sum policy/himloco/policy.rknn
 sha256sum policy/himloco/metadata.yaml
 ```
 
-两端哈希必须一致。主 launch 的默认路径见 [deploy_ri_4438.launch](../src/quadruped_deploy/launch/deploy_ri_4438.launch)。在板端加载成功、查询 SDK 版本并完成已知输入的推理验证之前，不能进入 `RL_ACTIVE`。
+两端哈希必须一致。主 launch 的默认路径见 [deploy_ri_4438.launch.py](../src/quadruped_deploy/launch/deploy_ri_4438.launch.py)。在板端加载成功、查询 SDK 版本并完成已知输入的推理验证之前，不能进入 `RL_ACTIVE`。
 
 ## 8. 设备接入与权限
 
@@ -502,7 +438,7 @@ id
 | `/dev/ttyS7` | 1 路，460800 baud | Yesense IMU |
 | `/dev/input/by-id/...-joystick` | 1 个唯一路径 | 手柄 手柄 |
 
-先确认 `policy/ri_4438_hardware.yaml` 中的 `Serial_Type` 和四个 `serial_id` 与实机一致，
+先确认 `policy/devices.yaml` 的 Serial_Ports 稳定路径和硬件 YAML 中四个 `serial_id` 与实机一致，
 再将 `policy/devices.yaml` 中的手柄 `CONFIGURE_*` 占位值替换为实机路径。数量不符、路径重复/歧义
 或串口被其他进程占用时，校验器会 fail closed，不得继续。
 
@@ -523,7 +459,7 @@ sudo usermod -aG dialout "$USER"
 getent group input >/dev/null && sudo usermod -aG input "$USER"
 ```
 
-退出全部登录会话后重新登录，再用 `id` 确认新组生效。不要使用 `chmod 777`。项目当前 `deploy.sh`、`feedback.sh` 会尝试把设备改成 `0666`，这是现有脚本行为，不应当作为长期权限方案。
+退出全部登录会话后重新登录，再用 `id` 确认新组生效。不要使用 `chmod 777`。ROS 2 分支的脚本不会更改设备权限；使用设备组或精确匹配的 udev 规则。
 
 如需持久 udev 规则，先逐个获取真实属性：
 
@@ -554,7 +490,7 @@ udevadm info --query=property --name=/dev/input/by-id/REPLACE_WITH_REAL_GAMEPAD-
 
 这一步只在 ROS 原生构建已经通过后执行。完整命令见 [运行时诊断指南](./runtime_diagnostics.md)，这里保留顺序和门槛。
 
-1. 启动 `roscore`，检查 `rosnode list` 和 `rostopic list`。
+1. 启动 ROS 2 节点，检查 `ros2 node list` 和 `ros2 topic list`。
 2. 在部署节点未运行的独立环境中检查 `/joy`、`/joy_msg` 和 `/cmd_vel`。
 3. 单独启动 Yesense，检查 `/imu/data` 的 header、角速度、加速度、姿态和频率。
 4. 比较 `/imu/data` 与厂家原始话题时，先考虑坐标和单位差异。
@@ -581,8 +517,8 @@ udevadm info --query=property --name=/dev/input/by-id/REPLACE_WITH_REAL_GAMEPAD-
 ```bash
 export SIM2REAL_WS=/home/robot/Sim2real_master
 cd "$SIM2REAL_WS"
-source /opt/ros/noetic/setup.bash
-source "$SIM2REAL_WS/devel/setup.bash"
+source /opt/ros/humble/setup.bash
+source "$SIM2REAL_WS/install/setup.bash"
 ./scripts/feedback.sh once:=true
 ```
 
@@ -647,13 +583,13 @@ q_joint = q_raw * direction + motor_zero_angles
 
 | 类别 | 必须满足 |
 | --- | --- |
-| 系统 | RK3588/S、ARM64、Ubuntu 20.04、板厂 RKNPU2 驱动已确认 |
-| 构建 | 目标板原生 catkin 全部通过，没有私有接口绕过 |
+| 系统 | RK3588/S、ARM64、Ubuntu 22.04、板厂 RKNPU2 驱动已确认 |
+| 构建 | 目标板原生 ament/colcon 全部通过，没有私有接口绕过 |
 | 模型 | 完整 HIM、静态 `[1,282] -> [1,12]`、RKNN 与 metadata 哈希一致 |
 | RKNN | toolkit/runtime/driver 版本已记录，板端加载和 SDK version query 通过 |
 | 串口 | 四路物理身份稳定，重启进程和系统后仍一致 |
 | IMU | `base_link` 坐标、X+90° 安装变换与实物验证一致 |
-| 电机模式 | `0x93` 与 mode 12 的固件语义、反馈和故障行为有证据 |
+| 电机模式 | `0xB0` / control_type 12 的固件语义、反馈和故障行为有证据 |
 | 控制参数 | 有效 PD、力矩上限和训练合同的差异已评审并台架验证 |
 | 安全 | 物理急停/断能、通信 watchdog、停止确认均已验证 |
 | 场地 | 机械支撑、限位空间、人员分工和断电权限明确 |
@@ -675,8 +611,8 @@ q_joint = q_raw * direction + motor_zero_angles
 ```bash
 export SIM2REAL_WS=/home/robot/Sim2real_master
 cd "$SIM2REAL_WS"
-source /opt/ros/noetic/setup.bash
-source "$SIM2REAL_WS/devel/setup.bash"
+source /opt/ros/humble/setup.bash
+source "$SIM2REAL_WS/install/setup.bash"
 ./scripts/deploy.sh
 ```
 
@@ -719,8 +655,8 @@ Linux 输入事件。它按设备身份、轴及按键码识别北通 BFM/DInput
 设备输入（其编号随模式变化）。部署运行时不要启动另一套手柄发布节点。
 
 ```bash
-rostopic echo /joystick_mode
-rostopic echo /joy_msg
+ros2 topic echo /joystick_mode
+ros2 topic echo /joy_msg
 ```
 
 如果设备使用未收录的蓝牙、有线或其他布局，程序会明确提示校准，不猜测实体按键。
@@ -777,8 +713,8 @@ STOP ACK，所以脚本成功退出仍不构成电机已物理停止的证明。
 | 板端不是 `aarch64/focal` | 重新确认板卡和系统方案 | 否 |
 | `/dev/rknpu*` 或驱动版本缺失 | 回到板厂 BSP/镜像，不替换未知驱动 | 否 |
 | ROS apt SHA256 不通过 | 删除下载文件，核对官方发布页和网络后重下 | 否 |
-| `rosdep` 忽略 Noetic | 使用 `--include-eol-distros --rosdistro noetic` | 解决后继续 |
-| 构建脚本提示缺少 Noetic/catkin | 安装原生 ROS Noetic 和 `python3-catkin-tools` | 否 |
+| `rosdep` 忽略 Humble | 使用 `--rosdistro humble` | 解决后继续 |
+| 构建脚本提示缺少 Humble/ament/colcon | 安装原生 ROS 2 Humble 和 `python3-colcon-common-extensions` | 否 |
 | ONNX 实际哈希与 metadata 不一致 | 从该 ONNX 重新转换并生成匹配 metadata，不手改哈希 | 否 |
 | `policy.rknn` 或 `policy_compatible.onnx` 缺失 | 在受支持 Toolkit2 环境重新生成并完成板端校验 | 否 |
 | `librknnrt.so` 或 driver 版本不明 | 记录 toolkit/runtime/driver，并在板端 query | 否 |

@@ -2,7 +2,7 @@
  * @file motor.cc
  * @brief 电机控制类实现
  * @details 实现了电机的初始化、控制、状态管理和数据转换等功能
- * 
+ *
  * 主要功能包括：
  * 1. 电机初始化：从参数服务器获取电机配置信息（名称、ID、类型、位置限制、扭矩限制等）
  * 2. 数据转换：提供位置、速度、扭矩等数据类型之间的转换函数
@@ -10,22 +10,22 @@
  * 4. 状态管理：处理和发布电机状态数据
  * 5. 安全限制：实现位置和扭矩的限制检查
  * 6. 版本管理：处理电机版本信息
- * 
+ *
  * 类结构：
  * - motor：电机控制类，包含电机的所有操作和状态管理
- * 
+ *
  * 主要方法：
  * - 构造函数：初始化电机参数和ROS发布者
  * - 数据转换方法：pos_float2int、vel_float2int、tqe_float2int等
  * - 控制方法：position、velocity、torque、voltage、current等
  * - 状态管理：fresh_data、send_state_cmd等
  * - 获取方法：get_motor_id、get_motor_type、get_feedback_snapshot等
- * 
- * @author -  
+ *
+ * @author -
  * @version 1.0
- * @date -  
+ * @date -
  */
-#include "motor.h"
+#include "livelybot_serial/hardware/motor.h"
 
 #include <limits>
 #include <chrono>
@@ -64,48 +64,48 @@ private:
 
 
 
-motor::motor(int _motor_num, int _CANport_num, int _CANboard_num,
+motor::motor(const rclcpp::Node::SharedPtr& node, int _motor_num, int _CANport_num, int _CANboard_num,
              cdc_tr_message_s *_p_cdc_tx_message, int _id_max,
              std::mutex *_p_command_mutex)
-: CANport_num(_CANport_num), CANboard_num(_CANboard_num),
+: n(node), CANport_num(_CANport_num), CANboard_num(_CANboard_num),
   p_cdc_tx_message(_p_cdc_tx_message), p_command_mutex(_p_command_mutex),
   id_max(_id_max)
 {
     bool config_ok = true;
-    if (n.getParam("robot/CANboard/No_" + std::to_string(_CANboard_num) + "_CANboard/CANport/CANport_" + std::to_string(_CANport_num) + "/motor/motor" + std::to_string(_motor_num) + "/name", motor_name))
+    if (quadruped_common::get_param(n, "robot/CANboard/No_" + std::to_string(_CANboard_num) + "_CANboard/CANport/CANport_" + std::to_string(_CANport_num) + "/motor/motor" + std::to_string(_motor_num) + "/name", motor_name))
     {
         // 保留的代码示例（当前未启用）：
-        // ROS_INFO("Got params name: %s",motor_name);
+        // RCLCPP_INFO(rclcpp::get_logger("livelybot_serial"), "Got params name: %s",motor_name);
     }
     else
     {
-        ROS_ERROR("Faile to get params name");
+        RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "Faile to get params name");
         config_ok = false;
     }
-    _motor_pub = n.advertise<livelybot_msg::MotorState>("/livelybot_real_real/" + motor_name + "_controller/state", 1);
+    _motor_pub = n->create_publisher<livelybot_msg::msg::MotorState>("/livelybot_real_real/" + motor_name + "_controller/state", 1);
 
-    if (n.getParam("robot/CANboard/No_" + std::to_string(_CANboard_num) + "_CANboard/CANport/CANport_" + std::to_string(_CANport_num) + "/motor/motor" + std::to_string(_motor_num) + "/id", id))
+    if (quadruped_common::get_param(n, "robot/CANboard/No_" + std::to_string(_CANboard_num) + "_CANboard/CANport/CANport_" + std::to_string(_CANport_num) + "/motor/motor" + std::to_string(_motor_num) + "/id", id))
     {
         // 保留的代码示例（当前未启用）：
-        // ROS_INFO("Got params id: %d",id);
+        // RCLCPP_INFO(rclcpp::get_logger("livelybot_serial"), "Got params id: %d",id);
     }
     else
     {
-        ROS_ERROR("Faile to get params id");
+        RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "Faile to get params id");
         config_ok = false;
     }
 
     std::string type_str;
-    if (n.getParam("robot/CANboard/No_" + std::to_string(_CANboard_num) + "_CANboard/CANport/CANport_" + std::to_string(_CANport_num) + "/motor/motor" + std::to_string(_motor_num) + "/type", type_str))
+    if (quadruped_common::get_param(n, "robot/CANboard/No_" + std::to_string(_CANboard_num) + "_CANboard/CANport/CANport_" + std::to_string(_CANport_num) + "/motor/motor" + std::to_string(_motor_num) + "/type", type_str))
     {
-        try 
+        try
         {
-            ROS_INFO("Got params type: %s", type_str.c_str());
+            RCLCPP_INFO(rclcpp::get_logger("livelybot_serial"), "Got params type: %s", type_str.c_str());
             type = motor_type2.at(type_str);
-        } 
+        }
     catch (const std::out_of_range& e)
     {
-        ROS_ERROR("Motor model error: %s", type_str.c_str());
+        RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "Motor model error: %s", type_str.c_str());
             // 保持电机处于无效或空类型。所属 robot 会拒绝无效拓扑，避免库构造函数直接终止整个进程。
             type = motor_type::null;
             config_ok = false;
@@ -113,99 +113,99 @@ motor::motor(int _motor_num, int _CANport_num, int _CANboard_num,
     }
     else
     {
-        ROS_ERROR("Faile to get params type");
+        RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "Faile to get params type");
         config_ok = false;
     }
-    if (n.getParam("robot/CANboard/No_" + std::to_string(_CANboard_num) + "_CANboard/CANport/CANport_" + std::to_string(_CANport_num) + "/motor/motor" + std::to_string(_motor_num) + "/num", num))
+    if (quadruped_common::get_param(n, "robot/CANboard/No_" + std::to_string(_CANboard_num) + "_CANboard/CANport/CANport_" + std::to_string(_CANport_num) + "/motor/motor" + std::to_string(_motor_num) + "/num", num))
     {
         // 保留的代码示例（当前未启用）：
-        // ROS_INFO("Got params num: %d",num);
+        // RCLCPP_INFO(rclcpp::get_logger("livelybot_serial"), "Got params num: %d",num);
     }
     else
     {
-        ROS_ERROR("Faile to get params num");
+        RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "Faile to get params num");
         config_ok = false;
     }
     // 位置限位。
-    if (n.getParam("robot/CANboard/No_" + std::to_string(_CANboard_num) + "_CANboard/CANport/CANport_" + std::to_string(_CANport_num) + "/motor/motor" + std::to_string(_motor_num) + "/pos_limit_enable", pos_limit_enable))
+    if (quadruped_common::get_param(n, "robot/CANboard/No_" + std::to_string(_CANboard_num) + "_CANboard/CANport/CANport_" + std::to_string(_CANport_num) + "/motor/motor" + std::to_string(_motor_num) + "/pos_limit_enable", pos_limit_enable))
     {
         // 保留的代码示例（当前未启用）：
-        // ROS_INFO("Got params pos_limit_enable: %s",pos_limit_enable?"true":"false");
+        // RCLCPP_INFO(rclcpp::get_logger("livelybot_serial"), "Got params pos_limit_enable: %s",pos_limit_enable?"true":"false");
     }
     else
     {
-        ROS_ERROR("Faile to get params pos_upper");
+        RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "Faile to get params pos_upper");
         if (pos_limit_enable)
         {
             config_ok = false;
         }
     }
-    if (n.getParam("robot/CANboard/No_" + std::to_string(_CANboard_num) + "_CANboard/CANport/CANport_" + std::to_string(_CANport_num) + "/motor/motor" + std::to_string(_motor_num) + "/pos_upper", pos_upper))
+    if (quadruped_common::get_param(n, "robot/CANboard/No_" + std::to_string(_CANboard_num) + "_CANboard/CANport/CANport_" + std::to_string(_CANport_num) + "/motor/motor" + std::to_string(_motor_num) + "/pos_upper", pos_upper))
     {
         // 保留的代码示例（当前未启用）：
-        // ROS_INFO("Got params pos_upper: %f",pos_upper);
+        // RCLCPP_INFO(rclcpp::get_logger("livelybot_serial"), "Got params pos_upper: %f",pos_upper);
     }
     else
     {
-        ROS_ERROR("Faile to get params pos_upper");
+        RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "Faile to get params pos_upper");
     }
-    if (n.getParam("robot/CANboard/No_" + std::to_string(_CANboard_num) + "_CANboard/CANport/CANport_" + std::to_string(_CANport_num) + "/motor/motor" + std::to_string(_motor_num) + "/pos_lower", pos_lower))
+    if (quadruped_common::get_param(n, "robot/CANboard/No_" + std::to_string(_CANboard_num) + "_CANboard/CANport/CANport_" + std::to_string(_CANport_num) + "/motor/motor" + std::to_string(_motor_num) + "/pos_lower", pos_lower))
     {
         // 保留的代码示例（当前未启用）：
-        // ROS_INFO("Got params pos_lower: %f",pos_lower);
+        // RCLCPP_INFO(rclcpp::get_logger("livelybot_serial"), "Got params pos_lower: %f",pos_lower);
     }
     else
     {
-        ROS_ERROR("Faile to get params pos_lower");
+        RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "Faile to get params pos_lower");
         if (pos_limit_enable)
         {
             config_ok = false;
         }
     }
     // 力矩限位。
-    if (n.getParam("robot/CANboard/No_" + std::to_string(_CANboard_num) + "_CANboard/CANport/CANport_" + std::to_string(_CANport_num) + "/motor/motor" + std::to_string(_motor_num) + "/tor_limit_enable", tor_limit_enable))
+    if (quadruped_common::get_param(n, "robot/CANboard/No_" + std::to_string(_CANboard_num) + "_CANboard/CANport/CANport_" + std::to_string(_CANport_num) + "/motor/motor" + std::to_string(_motor_num) + "/tor_limit_enable", tor_limit_enable))
     {
         // 保留的代码示例（当前未启用）：
-        // ROS_INFO("Got params tor_limit_enable: %s",tor_limit_enable?"true":"false");
+        // RCLCPP_INFO(rclcpp::get_logger("livelybot_serial"), "Got params tor_limit_enable: %s",tor_limit_enable?"true":"false");
     }
     else
     {
-        ROS_ERROR("Faile to get params tor_upper");
+        RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "Faile to get params tor_upper");
         if (tor_limit_enable)
         {
             config_ok = false;
         }
     }
-    if (n.getParam("robot/CANboard/No_" + std::to_string(_CANboard_num) + "_CANboard/CANport/CANport_" + std::to_string(_CANport_num) + "/motor/motor" + std::to_string(_motor_num) + "/tor_upper", tor_upper))
+    if (quadruped_common::get_param(n, "robot/CANboard/No_" + std::to_string(_CANboard_num) + "_CANboard/CANport/CANport_" + std::to_string(_CANport_num) + "/motor/motor" + std::to_string(_motor_num) + "/tor_upper", tor_upper))
     {
         // 保留的代码示例（当前未启用）：
-        // ROS_INFO("Got params tor_upper: %f",tor_upper);
+        // RCLCPP_INFO(rclcpp::get_logger("livelybot_serial"), "Got params tor_upper: %f",tor_upper);
     }
     else
     {
-        ROS_ERROR("Faile to get params tor_upper");
+        RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "Faile to get params tor_upper");
     }
-    if (n.getParam("robot/CANboard/No_" + std::to_string(_CANboard_num) + "_CANboard/CANport/CANport_" + std::to_string(_CANport_num) + "/motor/motor" + std::to_string(_motor_num) + "/tor_lower", tor_lower))
+    if (quadruped_common::get_param(n, "robot/CANboard/No_" + std::to_string(_CANboard_num) + "_CANboard/CANport/CANport_" + std::to_string(_CANport_num) + "/motor/motor" + std::to_string(_motor_num) + "/tor_lower", tor_lower))
     {
         // 保留的代码示例（当前未启用）：
-        // ROS_INFO("Got params tor_lower: %f",tor_lower);
+        // RCLCPP_INFO(rclcpp::get_logger("livelybot_serial"), "Got params tor_lower: %f",tor_lower);
     }
     else
     {
-        ROS_ERROR("Faile to get params tor_lower");
+        RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "Faile to get params tor_lower");
         if (tor_limit_enable)
         {
             config_ok = false;
         }
     }
-    if (n.getParam("robot/control_type", control_type))
+    if (quadruped_common::get_param(n, "robot/control_type", control_type))
     {
         // 保留的代码示例（当前未启用）：
-        // ROS_INFO("Got params ontrol_type: %f",SDK_version);
+        // RCLCPP_INFO(rclcpp::get_logger("livelybot_serial"), "Got params ontrol_type: %f",SDK_version);
     }
     else
     {
-        ROS_ERROR("Faile to get params control_type");
+        RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "Faile to get params control_type");
         config_ok = false;
     }
     set_motor_type(type);
@@ -228,12 +228,12 @@ inline int16_t motor::int16_limit(int32_t data)
 {
     if (data >= 32700)
     {
-        ROS_INFO("\033[1;32mPID output has reached the saturation limit.\033[0m");
+        RCLCPP_INFO(rclcpp::get_logger("livelybot_serial"), "\033[1;32mPID output has reached the saturation limit.\033[0m");
         return (int16_t)32700;
     }
     else if (data <= -32700)
     {
-        ROS_INFO("\033[1;32mPID output has reached the saturation limit.\033[0m");
+        RCLCPP_INFO(rclcpp::get_logger("livelybot_serial"), "\033[1;32mPID output has reached the saturation limit.\033[0m");
         return (int16_t)-32700;
     }
 
@@ -276,7 +276,7 @@ inline int16_t motor::tqe_float2int(float in_data, motor_type motor_type)
     auto it = motor_tqe_adj.find(motor_type);
     if (it == motor_tqe_adj.end())
     {
-        ROS_ERROR("Motor Type SettingMotor type setting error");
+        RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "Motor Type SettingMotor type setting error");
         return 0;
     }
 
@@ -289,7 +289,7 @@ inline float motor::tqe_int2float(int16_t in_data, motor_type motor_type)
     auto it = motor_tqe_adj.find(motor_type);
     if (it == motor_tqe_adj.end())
     {
-        ROS_ERROR("Motor Type SettingMotor type setting error");
+        RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "Motor Type SettingMotor type setting error");
         return 0.0f;
     }
 
@@ -302,7 +302,7 @@ inline float motor::pid_scale(float in_data, motor_type motor_type)
     auto it = motor_tqe_adj.find(motor_type);
     if (it == motor_tqe_adj.end())
     {
-        ROS_ERROR("Motor Type SettingMotor type setting error");
+        RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "Motor Type SettingMotor type setting error");
         return 0.0f;
     }
 
@@ -313,7 +313,7 @@ inline float motor::pid_scale(float in_data, motor_type motor_type)
 inline int16_t motor::kp_float2int(float in_data, uint8_t type, motor_type motor_type)
 {
     in_data = pid_scale(in_data, motor_type);
-    
+
     int32_t tqe = 0;
     switch (type)
     {
@@ -337,7 +337,7 @@ inline int16_t motor::kp_float2int(float in_data, uint8_t type, motor_type motor
 inline int16_t motor::ki_float2int(float in_data, uint8_t type, motor_type motor_type)
 {
     in_data = pid_scale(in_data, motor_type);
-    
+
     int32_t tqe = 0;
     switch (type)
     {
@@ -361,7 +361,7 @@ inline int16_t motor::ki_float2int(float in_data, uint8_t type, motor_type motor
 inline int16_t motor::kd_float2int(float in_data, uint8_t type, motor_type motor_type)
 {
     in_data = pid_scale(in_data, motor_type);
-    
+
     int32_t tqe = 0;
     switch (type)
     {
@@ -436,10 +436,10 @@ void motor::fresh_cmd_int16(float position, float velocity, float torque, float 
         motor::pos_vel_MAXtqe(position, velocity, torque);
         break;
     case (7):
-        ROS_ERROR("This mode has beenThis mode is deprecated.");
+        RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "This mode has beenThis mode is deprecated.");
         return;
     case (8):
-        ROS_ERROR("This mode has beenThis mode is deprecated.");
+        RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "This mode has beenThis mode is deprecated.");
         return;
     case (9):
         motor::pos_vel_tqe_kp_kd(position, velocity, torque, kp, kd);
@@ -454,7 +454,7 @@ void motor::fresh_cmd_int16(float position, float velocity, float torque, float 
         motor::pos_vel_tqe_kp_kd2(position, velocity, torque, kp, kd);
         break;
     default:
-        ROS_ERROR("Incorrect setting of operation mode.");
+        RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "Incorrect setting of operation mode.");
         return;
     }
 }
@@ -769,8 +769,8 @@ void motor::fresh_data(uint8_t mode, uint8_t fault, int16_t position, int16_t ve
     const float position_value = pos_int2float(position, pos_vel_snapshot);
     const float velocity_value = vel_int2float(velocity, pos_vel_snapshot);
     const float torque_value = tqe_int2float(torque, type_snapshot);
-    const double timestamp = ros::Time::now().toSec();
-    livelybot_msg::MotorState publish_message;
+    const double timestamp = quadruped_common::system_now().seconds();
+    livelybot_msg::msg::MotorState publish_message;
 
     {
         std::lock_guard<std::mutex> state_lock(state_mutex_);
@@ -791,12 +791,12 @@ void motor::fresh_data(uint8_t mode, uint8_t fault, int16_t position, int16_t ve
         {
             if(data.position > pos_upper)
             {
-                ROS_ERROR("Motor %d exceed position upper limit.", id);
+                RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "Motor %d exceed position upper limit.", id);
                 pos_limit_flag.store(1);
             }
             else if(data.position < pos_lower)
             {
-                ROS_ERROR("Motor %d exceed position lower limit.", id);
+                RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "Motor %d exceed position lower limit.", id);
                 pos_limit_flag.store(-1);
             }
         }
@@ -805,12 +805,12 @@ void motor::fresh_data(uint8_t mode, uint8_t fault, int16_t position, int16_t ve
         {
             if(data.torque > tor_upper)
             {
-                ROS_ERROR("Motor %d exceed torque upper limit.", id);
+                RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "Motor %d exceed torque upper limit.", id);
                 tor_limit_flag.store(1);
             }
             else if(data.torque < tor_lower)
             {
-                ROS_ERROR("Motor %d exceed torque lower limit.", id);
+                RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "Motor %d exceed torque lower limit.", id);
                 tor_limit_flag.store(-1);
             }
         }
@@ -818,7 +818,7 @@ void motor::fresh_data(uint8_t mode, uint8_t fault, int16_t position, int16_t ve
     }
 
     // 持有状态互斥锁时不得调用 ROS。订阅者和诊断代码可能从其他线程同步查询快照。
-    _motor_pub.publish(publish_message);
+    _motor_pub->publish(publish_message);
 }
 
 
@@ -840,39 +840,39 @@ void motor::set_motor_type(motor_type type)
 }
 
 
-int motor::get_motor_id() 
-{ 
-    return id; 
+int motor::get_motor_id()
+{
+    return id;
 }
 
 
-int motor::get_motor_type() 
-{ 
-    return type; 
+int motor::get_motor_type()
+{
+    return type;
 }
 
 
 motor_type motor::get_motor_enum_type()
-{ 
+{
     return type_.load();
 }
 
 
-int motor::get_motor_num() 
-{ 
-    return num; 
+int motor::get_motor_num()
+{
+    return num;
 }
 
 
-int motor::get_motor_belong_canport() 
-{ 
-    return CANport_num; 
+int motor::get_motor_belong_canport()
+{
+    return CANport_num;
 }
 
 
-int motor::get_motor_belong_canboard() 
-{ 
-    return CANboard_num; 
+int motor::get_motor_belong_canboard()
+{
+    return CANboard_num;
 }
 
 motor_pos_val_tqe_rpd_s* motor::return_pos_val_tqe_rpd_p()
@@ -931,14 +931,14 @@ void motor::set_version(cdc_rx_motor_version_s &v)
     version.patch = v.patch;
 
     // 保留的代码示例（当前未启用）：
-    // ROS_INFO("ID: %d, version = %d.%d.%d", version.id, version.major, version.minor, version.patch);
+    // RCLCPP_INFO(rclcpp::get_logger("livelybot_serial"), "ID: %d, version = %d.%d.%d", version.id, version.major, version.minor, version.patch);
 }
 
 
 void motor::print_version()
 {
     const cdc_rx_motor_version_s version_snapshot = get_version_snapshot();
-    ROS_INFO("ID: %d, version = %d.%d.%d", version_snapshot.id,
+    RCLCPP_INFO(rclcpp::get_logger("livelybot_serial"), "ID: %d, version = %d.%d.%d", version_snapshot.id,
              version_snapshot.major, version_snapshot.minor,
              version_snapshot.patch);
 }

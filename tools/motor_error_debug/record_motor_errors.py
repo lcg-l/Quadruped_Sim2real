@@ -4,6 +4,7 @@ import argparse
 import csv
 import os
 import signal
+import time
 import sys
 import threading
 from dataclasses import dataclass
@@ -22,11 +23,13 @@ except ImportError as exc:
 
 try:
     import message_filters
-    import rospy
+    import rclpy
+    from rclpy.node import Node
+    from rclpy.time import Time
     from sensor_msgs.msg import JointState
 except ImportError as exc:
     raise SystemExit(
-        "缺少 ROS Python 依赖，请先 source /opt/ros/noetic/setup.bash 和工作区 devel/setup.bash"
+        "缺少 ROS Python 依赖，请先 source /opt/ros/humble/setup.bash 和工作区 install/setup.bash"
     ) from exc
 
 
@@ -40,8 +43,9 @@ class Sample:
     velocity: List[float]
 
 
-class MotorErrorRecorder:
+class MotorErrorRecorder(Node):
     def __init__(self, state_topic: str, target_topic: str, output_dir: str, slop: float) -> None:
+        super().__init__("motor_error_recorder")
         self.state_topic = state_topic
         self.target_topic = target_topic
         self.output_dir = output_dir
@@ -54,8 +58,8 @@ class MotorErrorRecorder:
         self.stop_requested = False
         self.collecting = True
 
-        self.state_sub = message_filters.Subscriber(self.state_topic, JointState)
-        self.target_sub = message_filters.Subscriber(self.target_topic, JointState)
+        self.state_sub = message_filters.Subscriber(self, JointState, self.state_topic)
+        self.target_sub = message_filters.Subscriber(self, JointState, self.target_topic)
         self.sync = message_filters.ApproximateTimeSynchronizer(
             [self.state_sub, self.target_sub],
             queue_size=100,
@@ -72,24 +76,21 @@ class MotorErrorRecorder:
         target = list(target_msg.position)
 
         if not actual or not target:
-            rospy.logwarn_throttle(2.0, "收到空的 JointState，跳过本次样本")
+            self.get_logger().warning("收到空的 JointState，跳过本次样本", throttle_duration_sec=2.0)
             return
 
         if len(actual) != len(target):
-            rospy.logwarn_throttle(
-                2.0,
-                "目标和实际关节数量不一致: state=%d target=%d",
-                len(actual),
-                len(target),
-            )
+            self.get_logger().warning(
+                f"目标和实际关节数量不一致: state={len(actual)} target={len(target)}",
+                throttle_duration_sec=2.0)
             return
 
         velocity = list(state_msg.velocity) if len(state_msg.velocity) == len(actual) else [0.0] * len(actual)
         error = [target[i] - actual[i] for i in range(len(actual))]
 
-        stamp = state_msg.header.stamp.to_sec()
+        stamp = Time.from_msg(state_msg.header.stamp).nanoseconds * 1e-9
         if stamp == 0.0:
-            stamp = rospy.Time.now().to_sec()
+            stamp = self.get_clock().now().nanoseconds * 1e-9
 
         with self.samples_lock:
             if not self.collecting:
@@ -117,36 +118,29 @@ class MotorErrorRecorder:
 
     def request_stop(self, *_args) -> None:
         self.stop_requested = True
-        rospy.signal_shutdown("stop requested")
+
 
     def run(self, duration: float) -> int:
         signal.signal(signal.SIGINT, self.request_stop)
         signal.signal(signal.SIGTERM, self.request_stop)
 
-        rospy.loginfo("开始记录电机误差: state=%s target=%s", self.state_topic, self.target_topic)
-
-        if duration > 0:
-            end_time = rospy.Time.now().to_sec() + duration
-            rate = rospy.Rate(20)
-            while not rospy.is_shutdown() and not self.stop_requested:
-                if rospy.Time.now().to_sec() >= end_time:
-                    break
-                rate.sleep()
-        else:
-            rospy.spin()
+        self.get_logger().info(f"开始记录电机误差: state={self.state_topic} target={self.target_topic}")
+        end_time = time.monotonic() + duration if duration > 0 else float('inf')
+        while rclpy.ok() and not self.stop_requested and time.monotonic() < end_time:
+            rclpy.spin_once(self, timeout_sec=0.05)
 
         return self.flush()
 
     def flush(self) -> int:
         self.collecting = False
-        self.state_sub.unregister()
-        self.target_sub.unregister()
+        self.destroy_subscription(self.state_sub.sub)
+        self.destroy_subscription(self.target_sub.sub)
 
         with self.samples_lock:
             samples = list(self.samples)
 
         if not samples:
-            rospy.logerr("没有采集到任何同步样本，请确认 /qd_motor_state 和 /qd_motor_target 正在发布")
+            self.get_logger().error("没有采集到任何同步样本，请确认 /qd_motor_state 和 /qd_motor_target 正在发布")
             return 1
 
         os.makedirs(self.output_dir, exist_ok=True)
@@ -158,9 +152,9 @@ class MotorErrorRecorder:
         self._write_summary_plot(summary_path, samples)
         self._write_joint_plots(samples)
 
-        rospy.loginfo("已保存 %d 条样本到 %s", len(samples), self.output_dir)
-        rospy.loginfo("CSV: %s", csv_path)
-        rospy.loginfo("汇总图: %s", summary_path)
+        self.get_logger().info(f"已保存 {len(samples)} 条样本到 {self.output_dir}")
+        self.get_logger().info(f"CSV: {csv_path}")
+        self.get_logger().info(f"汇总图: {summary_path}")
         return 0
 
     def _write_csv(self, csv_path: str, samples: List[Sample]) -> None:
@@ -247,7 +241,7 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> int:
     args = parse_args()
-    rospy.init_node("motor_error_recorder", anonymous=True)
+    rclpy.init(args=[])
 
     recorder = MotorErrorRecorder(
         state_topic=args.state_topic,
@@ -255,7 +249,12 @@ def main() -> int:
         output_dir=args.output_dir,
         slop=args.slop,
     )
-    return recorder.run(args.duration)
+    try:
+        return recorder.run(args.duration)
+    finally:
+        recorder.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()
 
 
 if __name__ == "__main__":

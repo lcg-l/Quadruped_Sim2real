@@ -1,8 +1,8 @@
 #ifndef _CANPORT_H_
 #define _CANPORT_H_
-#include "ros/ros.h"
-#include "motor.h"
-#include "stop_command.h"
+#include <quadruped_common/parameters.h>
+#include "livelybot_serial/hardware/motor.h"
+#include "livelybot_serial/hardware/stop_command.h"
 #include <condition_variable>
 #include <chrono>
 #include <mutex>
@@ -18,7 +18,7 @@ class canport
 {
 private:
     int motor_num = 0;
-    ros::NodeHandle n;
+    rclcpp::Node::SharedPtr n;
     std::vector<motor *> Motors;
     std::map<int, motor *> Map_Motors_p;
     int canboard_id = 0, canport_id = 0;
@@ -41,7 +41,7 @@ private:
     bool send_motor_state_query(uint8_t mode);
 
 public:
-    canport(int _CANport_num, int _CANboard_num, lively_serial *_ser);
+    canport(const rclcpp::Node::SharedPtr& node, int _CANport_num, int _CANboard_num, lively_serial *_ser);
     ~canport();
     canport(const canport&) = delete;
     canport& operator=(const canport&) = delete;

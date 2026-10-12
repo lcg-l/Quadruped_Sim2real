@@ -10,9 +10,9 @@
 
 namespace yesense{
 
-YesenseDriver::YesenseDriver(ros::NodeHandle& nh, ros::NodeHandle& nh_private)
+YesenseDriver::YesenseDriver(const rclcpp::Node::SharedPtr& nh)
     : nh_(nh)
-    , nh_private_(nh_private)
+    , nh_private_(nh)
     , port_("/dev/ttyS7")
     , baudrate_(460800)
     , buffer_size_(4096)
@@ -22,20 +22,20 @@ YesenseDriver::YesenseDriver(ros::NodeHandle& nh, ros::NodeHandle& nh_private)
     , mode_(0)
     , configured_(false)
 {
-    nh_private_.param("yesense_port",port_,port_);
-    nh_private_.param("yesense_baudrate",baudrate_,baudrate_);
+    quadruped_common::param(nh_private_, "yesense_port",port_,port_);
+    quadruped_common::param(nh_private_, "yesense_baudrate",baudrate_,baudrate_);
 
-    nh_private_.param<std::string>("tf_parent_frame_id", tf_parent_frame_id_, "imu_base");
-	nh_private_.param<std::string>("tf_frame_id", tf_frame_id_, "imu_link");
-	nh_private_.param<std::string>("frame_id", frame_id_, "base_link");
-	nh_private_.param<double>("time_offset_in_seconds", time_offset_in_seconds_, 0.0);
-	nh_private_.param<bool>("broadcast_tf", broadcast_tf_, true);
-	nh_private_.param<double>("linear_acceleration_stddev", linear_acceleration_stddev_, 0.0);
-	nh_private_.param<double>("angular_velocity_stddev", angular_velocity_stddev_, 0.0);
-	nh_private_.param<double>("orientation_stddev", orientation_stddev_, 0.0);
+    quadruped_common::param<std::string>(nh_private_, "tf_parent_frame_id", tf_parent_frame_id_, "imu_base");
+	quadruped_common::param<std::string>(nh_private_, "tf_frame_id", tf_frame_id_, "imu_link");
+	quadruped_common::param<std::string>(nh_private_, "frame_id", frame_id_, "base_link");
+	quadruped_common::param<double>(nh_private_, "time_offset_in_seconds", time_offset_in_seconds_, 0.0);
+	quadruped_common::param<bool>(nh_private_, "broadcast_tf", broadcast_tf_, true);
+	quadruped_common::param<double>(nh_private_, "linear_acceleration_stddev", linear_acceleration_stddev_, 0.0);
+	quadruped_common::param<double>(nh_private_, "angular_velocity_stddev", angular_velocity_stddev_, 0.0);
+	quadruped_common::param<double>(nh_private_, "orientation_stddev", orientation_stddev_, 0.0);
 
     // 保留的代码示例（当前未启用）：
-    // sensor_msgs::Imu g_imu;
+    // sensor_msgs::msg::Imu g_imu;
 	g_imu_.header.frame_id = frame_id_;
 
 	g_imu_.linear_acceleration_covariance[0] = linear_acceleration_stddev_;
@@ -61,52 +61,53 @@ YesenseDriver::YesenseDriver(ros::NodeHandle& nh, ros::NodeHandle& nh_private)
 
 
     initSerial();
+    if (!rclcpp::ok()) return;
 
 
     /*********     参数设置   ********/
 
     //产品信息相关
-    sub_product_info_ = nh_.subscribe<std_msgs::Int8>("production_query",1,&YesenseDriver::onProductionInformationQuery,this);
+    sub_product_info_ = nh_->create_subscription<std_msgs::msg::Int8>("production_query", 1, std::bind(&YesenseDriver::onProductionInformationQuery, this, std::placeholders::_1));
 
     //波特率相关
-    sub_baudrate_request_ = nh_.subscribe<std_msgs::Empty>("baudrate_query",1,&YesenseDriver::onBaudrateQuery,this);
-    sub_baudrate_setting_ = nh_.subscribe<std_msgs::UInt8>("baudrate_setting",1,&YesenseDriver::onBaudrateSetting,this);
+    sub_baudrate_request_ = nh_->create_subscription<std_msgs::msg::Empty>("baudrate_query", 1, std::bind(&YesenseDriver::onBaudrateQuery, this, std::placeholders::_1));
+    sub_baudrate_setting_ = nh_->create_subscription<std_msgs::msg::UInt8>("baudrate_setting", 1, std::bind(&YesenseDriver::onBaudrateSetting, this, std::placeholders::_1));
 
     //频率相关
-    sub_frequency_request_ = nh_.subscribe<std_msgs::Empty>("freequency_query",1,&YesenseDriver::onFrequencyQuery,this);
-    sub_frequency_setting_ = nh_.subscribe<std_msgs::UInt8>("freequency_setting",1,&YesenseDriver::onFrequencySetting,this);
+    sub_frequency_request_ = nh_->create_subscription<std_msgs::msg::Empty>("freequency_query", 1, std::bind(&YesenseDriver::onFrequencyQuery, this, std::placeholders::_1));
+    sub_frequency_setting_ = nh_->create_subscription<std_msgs::msg::UInt8>("freequency_setting", 1, std::bind(&YesenseDriver::onFrequencySetting, this, std::placeholders::_1));
 
     //输出内容相关
-    sub_output_content_request_ = nh_.subscribe<std_msgs::Empty>("output_content_query",1,&YesenseDriver::onOutputContentQuery,this);
-    sub_output_content_setting_ = nh_.subscribe<std_msgs::UInt8>("output_content_setting",1,&YesenseDriver::onOutputContentSetting,this);
+    sub_output_content_request_ = nh_->create_subscription<std_msgs::msg::Empty>("output_content_query", 1, std::bind(&YesenseDriver::onOutputContentQuery, this, std::placeholders::_1));
+    sub_output_content_setting_ = nh_->create_subscription<std_msgs::msg::UInt8>("output_content_setting", 1, std::bind(&YesenseDriver::onOutputContentSetting, this, std::placeholders::_1));
 
-    sub_standard_request_ = nh_.subscribe<std_msgs::UInt8>("standard_param_query",1,&YesenseDriver::onStandardParamQuery,this);
-    sub_standard_setting_ = nh_.subscribe<std_msgs::UInt8>("standard_param_setting",1,&YesenseDriver::onStandardParamSetting,this);
+    sub_standard_request_ = nh_->create_subscription<std_msgs::msg::UInt8>("standard_param_query", 1, std::bind(&YesenseDriver::onStandardParamQuery, this, std::placeholders::_1));
+    sub_standard_setting_ = nh_->create_subscription<std_msgs::msg::UInt8>("standard_param_setting", 1, std::bind(&YesenseDriver::onStandardParamSetting, this, std::placeholders::_1));
 
-    sub_mode_request_ = nh_.subscribe<std_msgs::UInt8>("mode_query",1,&YesenseDriver::onModeSettingQuery,this);
-    sub_mode_setting_ = nh_.subscribe<std_msgs::UInt8>("mode_setting",1,&YesenseDriver::onModeSettingSetting,this);
+    sub_mode_request_ = nh_->create_subscription<std_msgs::msg::UInt8>("mode_query", 1, std::bind(&YesenseDriver::onModeSettingQuery, this, std::placeholders::_1));
+    sub_mode_setting_ = nh_->create_subscription<std_msgs::msg::UInt8>("mode_setting", 1, std::bind(&YesenseDriver::onModeSettingSetting, this, std::placeholders::_1));
 
-    sub_nmea_request_ = nh_.subscribe<std_msgs::Empty>("nmea_query",1,&YesenseDriver::onNmeaQuery,this);
-    sub_nmea_setting_ = nh_.subscribe<std_msgs::UInt8>("nmea_setting",1,&YesenseDriver::onNmeaSetting,this);
+    sub_nmea_request_ = nh_->create_subscription<std_msgs::msg::Empty>("nmea_query", 1, std::bind(&YesenseDriver::onNmeaQuery, this, std::placeholders::_1));
+    sub_nmea_setting_ = nh_->create_subscription<std_msgs::msg::UInt8>("nmea_setting", 1, std::bind(&YesenseDriver::onNmeaSetting, this, std::placeholders::_1));
 
-    sub_gyro_bias_estimate_ = nh_.subscribe<std_msgs::String>("yesense/gyro_bias_estimate", 1, &YesenseDriver::on_gyro_bias_estimate,this);
+    sub_gyro_bias_estimate_ = nh_->create_subscription<std_msgs::msg::String>("yesense/gyro_bias_estimate", 1, std::bind(&YesenseDriver::on_gyro_bias_estimate, this, std::placeholders::_1));
 
     // 订阅数据。
-    imu_pub_        = nh_.advertise<sensor_msgs::Imu>("imu/data", 2);
+    imu_pub_        = nh_->create_publisher<sensor_msgs::msg::Imu>("imu/data", rclcpp::SensorDataQoS().keep_last(2));
     // 保留的代码示例（当前未启用）：
-    // imu_pub_        = nh_.advertise<sensor_msgs::Imu>("imu/data", 100);
+    // imu_pub_        = nh_->create_publisher<sensor_msgs::msg::Imu>("imu/data", 100);
 
-    imu_pose_pub_   = nh_.advertise<geometry_msgs::PoseStamped>("pose", 100);
-	imu_marker_pub_ = nh_.advertise<visualization_msgs::Marker>("imu/marker", 100);
-	imu_data_pub_ = nh_.advertise<yesense_imu::YesenseImuAllData>("imu/original_data", 100);
-	imu_path_pub_ = nh_.advertise<nav_msgs::Path>("imu/paths", 100);
+    imu_pose_pub_   = nh_->create_publisher<geometry_msgs::msg::PoseStamped>("pose", 100);
+	imu_marker_pub_ = nh_->create_publisher<visualization_msgs::msg::Marker>("imu/marker", 100);
+	imu_data_pub_ = nh_->create_publisher<yesense_imu::msg::YesenseImuAllData>("imu/original_data", 100);
+	imu_path_pub_ = nh_->create_publisher<nav_msgs::msg::Path>("imu/paths", 100);
 
-	imu_all_data_pub_ = nh_.advertise<yesense_imu::YesenseImuAllData>("yesense/all_data", 100);
-	imu_gnss_data_pub_ = nh_.advertise<yesense_imu::YesenseImuGnssData>("yesense/gnss_data", 100);
-	imu_gps_data_pub_ = nh_.advertise<yesense_imu::YesenseImuGpsData>("yesense/gps_data", 100);
-    imu_status_pub_ = nh_.advertise<yesense_imu::YesenseImuStatus>("yesense/imu_status", 100);
-    imu_sensor_data_pub_ = nh_.advertise<yesense_imu::YesenseImuSensorData>("yesense/sensor_data", 100);
-    pub_cmd_exec_resp_ = nh_.advertise<yesense_imu::YesenseImuCmdResp>("yesense/command_resp", 100);
+	imu_all_data_pub_ = nh_->create_publisher<yesense_imu::msg::YesenseImuAllData>("yesense/all_data", 100);
+	imu_gnss_data_pub_ = nh_->create_publisher<yesense_imu::msg::YesenseImuGnssData>("yesense/gnss_data", 100);
+	imu_gps_data_pub_ = nh_->create_publisher<yesense_imu::msg::YesenseImuGpsData>("yesense/gps_data", 100);
+    imu_status_pub_ = nh_->create_publisher<yesense_imu::msg::YesenseImuStatus>("yesense/imu_status", 100);
+    imu_sensor_data_pub_ = nh_->create_publisher<yesense_imu::msg::YesenseImuSensorData>("yesense/sensor_data", 100);
+    pub_cmd_exec_resp_ = nh_->create_publisher<yesense_imu::msg::YesenseImuCmdResp>("yesense/command_resp", 100);
 
     // 保留的代码示例（当前未启用）：
     // initSerial();
@@ -116,31 +117,27 @@ YesenseDriver::YesenseDriver(ros::NodeHandle& nh, ros::NodeHandle& nh_private)
 
 YesenseDriver::~YesenseDriver()
 {
-    ROS_INFO("Close yesense device.");
-    if(serial_.isOpen())
-    {
-        serial_.close();
-    }
-    data_buffer_ptr_.reset();
-
+    RCLCPP_INFO(rclcpp::get_logger("yesense_imu"), "Close yesense device.");
     configured_ = false;
-    deseralize_thread_.join();
+    if (deseralize_thread_.joinable()) deseralize_thread_.join();
+    if (serial_.isOpen()) serial_.close();
+    data_buffer_ptr_.reset();
 }
 
 void YesenseDriver::run()
 {
     try
     {
-        ros::Rate rate(100000);
+        rclcpp::WallRate rate(100000);
 
-        while(ros::ok())
+        while(rclcpp::ok())
         {
             // 从串口读取数据。
             if (serial_.available())
             {
                 data_ = serial_.read(serial_.available());
                 // 保留的代码示例（当前未启用）：
-                // ROS_INFO("Read data size: %ld",data_.length());
+                // RCLCPP_INFO(rclcpp::get_logger("yesense_imu"), "Read data size: %ld",data_.length());
 
                 {
                     boost::mutex::scoped_lock lock(m_mutex_);
@@ -153,15 +150,15 @@ void YesenseDriver::run()
 
             }
 
-            ros::spinOnce();
+            rclcpp::spin_some(nh_);
             rate.sleep();
         }
 
-        ROS_WARN("ROS Exited !");
+        RCLCPP_WARN(rclcpp::get_logger("yesense_imu"), "ROS Exited !");
     }
     catch (std::exception &err)
     {
-        ROS_ERROR("error in 'run' function, msg: %s", err.what());
+        RCLCPP_ERROR(rclcpp::get_logger("yesense_imu"), "error in 'run' function, msg: %s", err.what());
     }
 }
 
@@ -228,7 +225,7 @@ std::vector<std::string> list_serial_ports(const std::string& full_prefix)
 
 void YesenseDriver::initSerial()
 {
-    while (serial_.isOpen() == false)
+    while (rclcpp::ok() && !serial_.isOpen())
     {
         try
         {
@@ -241,7 +238,7 @@ void YesenseDriver::initSerial()
             // {
             //     if (serial_pid_vid(port.c_str()) > 0)
             //     {
-            //         ROS_INFO("IMU serial port:%s, rate:%d", port.c_str(), baudrate_);
+            //         RCLCPP_INFO(rclcpp::get_logger("yesense_imu"), "IMU serial port:%s, rate:%d", port.c_str(), baudrate_);
             //         port_ = port;
             //         flag = true;
             //         break;
@@ -249,7 +246,7 @@ void YesenseDriver::initSerial()
             // }
             // if (flag == false)
             // {
-            //     ROS_ERROR("Cannot find the IMU serial port number, please check if the USB connection is normal");
+            //     RCLCPP_ERROR(rclcpp::get_logger("yesense_imu"), "Cannot find the IMU serial port number, please check if the USB connection is normal");
             //     exit(-1);
             // }
 
@@ -261,20 +258,20 @@ void YesenseDriver::initSerial()
         }
         catch (serial::IOException &e)
         {
-            ROS_INFO("Unable to open serial port: %s ,Trying again in 5 seconds.",serial_.getPort().c_str());
-            ros::Duration(5).sleep();
+            RCLCPP_INFO(rclcpp::get_logger("yesense_imu"), "Unable to open serial port: %s ,Trying again in 5 seconds.",serial_.getPort().c_str());
+            rclcpp::sleep_for(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::duration<double>(5)));
         }
     }
 
     if (serial_.isOpen())
     {
-        ROS_INFO("Serial port: %s initialized and opened.", serial_.getPort().c_str());
+        RCLCPP_INFO(rclcpp::get_logger("yesense_imu"), "Serial port: %s initialized and opened.", serial_.getPort().c_str());
 
         configured_ = true;
     }
 }
 
-void YesenseDriver::onProductionInformationQuery(const std_msgs::Int8::ConstPtr& msg)
+void YesenseDriver::onProductionInformationQuery(const std_msgs::msg::Int8::ConstSharedPtr& msg)
 {
     boost::shared_array<uint8_t> buffer = boost::shared_array<uint8_t>(new uint8_t[64]);
     if(msg->data == 1) //查询软件版本信息
@@ -376,7 +373,7 @@ void YesenseDriver::onProductionInformationQuery(const std_msgs::Int8::ConstPtr&
 /*
  *查询当前波特率的值
 */
-void YesenseDriver::onBaudrateQuery(const std_msgs::Empty::ConstPtr& msg)
+void YesenseDriver::onBaudrateQuery(const std_msgs::msg::Empty::ConstSharedPtr& msg)
 {
     boost::shared_array<uint8_t> buffer = boost::shared_array<uint8_t>(new uint8_t[64]);
 
@@ -439,7 +436,7 @@ void YesenseDriver::onBaudrateQuery(const std_msgs::Empty::ConstPtr& msg)
 /*
  *设置波特率
 */
-void YesenseDriver::onBaudrateSetting(const std_msgs::UInt8::ConstPtr& msg)
+void YesenseDriver::onBaudrateSetting(const std_msgs::msg::UInt8::ConstSharedPtr& msg)
 {
     boost::shared_array<uint8_t> buffer = boost::shared_array<uint8_t>(new uint8_t[64]);
 
@@ -510,7 +507,7 @@ void YesenseDriver::onBaudrateSetting(const std_msgs::UInt8::ConstPtr& msg)
 /*
  *查询输出频率
 */
-void YesenseDriver::onFrequencyQuery(const std_msgs::Empty::ConstPtr& msg)
+void YesenseDriver::onFrequencyQuery(const std_msgs::msg::Empty::ConstSharedPtr& msg)
 {
     boost::shared_array<uint8_t> buffer = boost::shared_array<uint8_t>(new uint8_t[64]);
 
@@ -574,7 +571,7 @@ void YesenseDriver::onFrequencyQuery(const std_msgs::Empty::ConstPtr& msg)
 /*
  *设置输出频率
 */
-void YesenseDriver::onFrequencySetting(const std_msgs::UInt8::ConstPtr& msg)
+void YesenseDriver::onFrequencySetting(const std_msgs::msg::UInt8::ConstSharedPtr& msg)
 {
     boost::shared_array<uint8_t> buffer = boost::shared_array<uint8_t>(new uint8_t[64]);
 
@@ -643,7 +640,7 @@ void YesenseDriver::onFrequencySetting(const std_msgs::UInt8::ConstPtr& msg)
 /*
  *查询输出内容
 */
-void YesenseDriver::onOutputContentQuery(const std_msgs::Empty::ConstPtr& msg)
+void YesenseDriver::onOutputContentQuery(const std_msgs::msg::Empty::ConstSharedPtr& msg)
 {
     boost::shared_array<uint8_t> buffer = boost::shared_array<uint8_t>(new uint8_t[64]);
 
@@ -707,7 +704,7 @@ void YesenseDriver::onOutputContentQuery(const std_msgs::Empty::ConstPtr& msg)
 /*
  *设置输出内容
 */
-void YesenseDriver::onOutputContentSetting(const std_msgs::UInt8::ConstPtr& msg)
+void YesenseDriver::onOutputContentSetting(const std_msgs::msg::UInt8::ConstSharedPtr& msg)
 {
     boost::shared_array<uint8_t> buffer = boost::shared_array<uint8_t>(new uint8_t[64]);
 
@@ -793,7 +790,7 @@ void YesenseDriver::onOutputContentSetting(const std_msgs::UInt8::ConstPtr& msg)
 }
 
  // 标准参数设置相关0x05
-void YesenseDriver::onStandardParamQuery(const std_msgs::UInt8::ConstPtr& msg)
+void YesenseDriver::onStandardParamQuery(const std_msgs::msg::UInt8::ConstSharedPtr& msg)
 {
     boost::shared_array<uint8_t> buffer = boost::shared_array<uint8_t>(new uint8_t[64]);
 
@@ -860,7 +857,7 @@ void YesenseDriver::onStandardParamQuery(const std_msgs::UInt8::ConstPtr& msg)
 }
 
 //标准参数设置0x05
-void YesenseDriver::onStandardParamSetting(const std_msgs::UInt8::ConstPtr& msg)
+void YesenseDriver::onStandardParamSetting(const std_msgs::msg::UInt8::ConstSharedPtr& msg)
 {
     boost::shared_array<uint8_t> buffer = boost::shared_array<uint8_t>(new uint8_t[64]);
 
@@ -996,7 +993,7 @@ void YesenseDriver::onStandardParamSetting(const std_msgs::UInt8::ConstPtr& msg)
 }
 
 // 模式设置相关0x4D
-void YesenseDriver::onModeSettingQuery(const std_msgs::UInt8::ConstPtr& msg)
+void YesenseDriver::onModeSettingQuery(const std_msgs::msg::UInt8::ConstSharedPtr& msg)
 {
     boost::shared_array<uint8_t> buffer = boost::shared_array<uint8_t>(new uint8_t[64]);
 
@@ -1062,7 +1059,7 @@ void YesenseDriver::onModeSettingQuery(const std_msgs::UInt8::ConstPtr& msg)
 }
 
 //0x4D
-void YesenseDriver::onModeSettingSetting(const std_msgs::UInt8::ConstPtr& msg)
+void YesenseDriver::onModeSettingSetting(const std_msgs::msg::UInt8::ConstSharedPtr& msg)
 {
     boost::shared_array<uint8_t> buffer = boost::shared_array<uint8_t>(new uint8_t[64]);
 
@@ -1190,19 +1187,19 @@ void YesenseDriver::onModeSettingSetting(const std_msgs::UInt8::ConstPtr& msg)
 }
 
 // NMEA输出设置相关0x4E
-void YesenseDriver::onNmeaQuery(const std_msgs::Empty::ConstPtr& msg)
+void YesenseDriver::onNmeaQuery(const std_msgs::msg::Empty::ConstSharedPtr& msg)
 {
 
 }
 
 
-void YesenseDriver::onNmeaSetting(const std_msgs::UInt8::ConstPtr& msg)
+void YesenseDriver::onNmeaSetting(const std_msgs::msg::UInt8::ConstSharedPtr& msg)
 {
 
 }
 
 
-void YesenseDriver::on_gyro_bias_estimate(const std_msgs::String::ConstPtr& msg)
+void YesenseDriver::on_gyro_bias_estimate(const std_msgs::msg::String::ConstSharedPtr& msg)
 {
 #define BIAS_EST_ON  "\x59\x53\x4D\x11\x00\x51\x01\xB0\x68"
 #define BIAS_EST_OFF "\x59\x53\x4D\x11\x00\x51\x02\xB1\x69"
@@ -1264,17 +1261,17 @@ void YesenseDriver::on_gyro_bias_estimate(const std_msgs::String::ConstPtr& msg)
     return;
 
 fail:
-    yesense_imu::YesenseImuCmdResp resp_msg;
+    yesense_imu::msg::YesenseImuCmdResp resp_msg;
     resp_msg.id  = param_prev_topic_id_;
     resp_msg.cmd = param_prev_topic_cmd_;
     resp_msg.msg = err_msg;
     resp_msg.success = false;
-    pub_cmd_exec_resp_.publish(resp_msg);
+    pub_cmd_exec_resp_->publish(resp_msg);
 }
 
 // 执行任意 Yesense 命令。
 /* 保留的代码示例（当前未启用）：
- * void YesenseDriver::onExecYesenseCmd(const std_msgs::String::ConstPtr& msg)
+ * void YesenseDriver::onExecYesenseCmd(const std_msgs::msg::String::ConstSharedPtr& msg)
  * {
  *     std::vector<std::string> sList;
  *
@@ -1322,13 +1319,13 @@ void YesenseDriver::_spin()
     }
     catch (std::exception &err)
     {
-        ROS_ERROR("error in 'spin', msg: %s", err.what());
+        RCLCPP_ERROR(rclcpp::get_logger("yesense_imu"), "error in 'spin', msg: %s", err.what());
     }
 }
 
 void YesenseDriver::spin()
 {
-    ros::Rate rate(100000);
+    rclcpp::WallRate rate(100000);
 
     uint8_t data = 0x00;
     uint8_t prev_data = 0x00;
@@ -1338,12 +1335,12 @@ void YesenseDriver::spin()
 
     uint32_t gps_header_sum;
 
-    while(configured_)
+    while(rclcpp::ok() && configured_.load())
     {
         while(!data_buffer_ptr_->empty())
         {
             // 保留的代码示例（当前未启用）：
-            // ROS_INFO("Buffer remain size: %d",data_buffer_ptr_->size());
+            // RCLCPP_INFO(rclcpp::get_logger("yesense_imu"), "Buffer remain size: %d",data_buffer_ptr_->size());
 
             {
                 boost::mutex::scoped_lock lock(m_mutex_);
@@ -1357,16 +1354,16 @@ void YesenseDriver::spin()
                 ck2_ += ck1_;
 
                 // 保留的代码示例（当前未启用）：
-                // ROS_INFO("ck_1: 0x%02x, ck_2: 0x%02x", ck1_, ck2_);
+                // RCLCPP_INFO(rclcpp::get_logger("yesense_imu"), "ck_1: 0x%02x, ck_2: 0x%02x", ck1_, ck2_);
                 /* 保留的代码示例（当前未启用）：
                  * if (prev_data == 0x59 && data == 0x53)
                  *                 {
-                 *                     ROS_WARN("Found '0x59 0x53' header in message !, TID: %d", tid);
+                 *                     RCLCPP_WARN(rclcpp::get_logger("yesense_imu"), "Found '0x59 0x53' header in message !, TID: %d", tid);
                  *                 } */
 
                 prev_data = data; // 保存上一个数据字节。
 
-                ROS_ASSERT_MSG(index_ < DATA_BUF_SIZE, "'index_=%d' out of range !", index_);
+                if (!(index_ < DATA_BUF_SIZE)) { throw std::runtime_error("Yesense packet index exceeds buffer capacity"); }
                 message_in_[index_++] = data;
                 bytes_--;
                 if (bytes_ == 0)                  /* 检查消息是否完整；完整时执行校验。 */
@@ -1390,7 +1387,7 @@ void YesenseDriver::spin()
             }
             else if(mode_ == MODE_GPS_RAW)
             {
-                ROS_ASSERT_MSG(gps_buf_index < DATA_BUF_SIZE, "'gps_buf_index=%d' out of range !", gps_buf_index);
+                if (!(gps_buf_index < DATA_BUF_SIZE)) { throw std::runtime_error("Yesense packet index exceeds buffer capacity"); }
 
                 gps_buf[gps_buf_index++] = data;
 
@@ -1421,7 +1418,7 @@ void YesenseDriver::spin()
                 if(data == 0x53)
                 {
                     // 保留的代码示例（当前未启用）：
-                    // ROS_ERROR("*************           New frame begin            **************");
+                    // RCLCPP_ERROR(rclcpp::get_logger("yesense_imu"), "*************           New frame begin            **************");
                     ck1_ = 0;
                     ck2_ = 0;
                     index_ = 0;
@@ -1449,12 +1446,12 @@ void YesenseDriver::spin()
                         // 此字节可能是类别标识。
                         if(param_class_ == data)
                         {
-                            ROS_INFO("Almost param response");
+                            RCLCPP_INFO(rclcpp::get_logger("yesense_imu"), "Almost param response");
                             check_respose_flag_ = true;
                         }
                         else
                         {
-                            ROS_INFO("Not param response");
+                            RCLCPP_INFO(rclcpp::get_logger("yesense_imu"), "Not param response");
 
                             check_respose_flag_ = false;
                             error_respose_cnt_++;
@@ -1479,7 +1476,7 @@ void YesenseDriver::spin()
 
                 if(prev_tid != 0 && tid > prev_tid && prev_tid != tid - 1)
                 {
-                    ROS_INFO("Frame losed: prev_TID: %d, cur_TID: %d", prev_tid, tid);
+                    RCLCPP_INFO(rclcpp::get_logger("yesense_imu"), "Frame losed: prev_TID: %d, cur_TID: %d", prev_tid, tid);
                 }
 
                 prev_tid = tid;
@@ -1495,12 +1492,12 @@ void YesenseDriver::spin()
                         length_low_ = data;
                         if(param_id_ == id)
                         {
-                            ROS_INFO("Double check param response");
+                            RCLCPP_INFO(rclcpp::get_logger("yesense_imu"), "Double check param response");
                             check_respose_flag_ = true;
                         }
                         else
                         {
-                            ROS_INFO("Double not param response");
+                            RCLCPP_INFO(rclcpp::get_logger("yesense_imu"), "Double not param response");
                             check_respose_flag_ = false;
                         }
                     }
@@ -1516,7 +1513,7 @@ void YesenseDriver::spin()
                 {
                     //长度为13-bit
                     bytes_ = (length_low_ | data << 8) >> 3;
-                    ROS_INFO("package length: %d",bytes_);
+                    RCLCPP_INFO(rclcpp::get_logger("yesense_imu"), "package length: %d",bytes_);
                 }
                 else
                 {
@@ -1524,7 +1521,7 @@ void YesenseDriver::spin()
                 }
 
                 // 保留的代码示例（当前未启用）：
-                // ROS_ASSERT_MSG(bytes_ != 0, "package size is 0 !");
+                // if (!(bytes_ != 0)) { throw std::runtime_error("Yesense packet index exceeds buffer capacity"); }
 
                 if(bytes_ == 0) // 数据包长度为零，重置全部状态并退出循环。
                 {
@@ -1541,7 +1538,7 @@ void YesenseDriver::spin()
             else if(mode_ == MODE_CHECKSUM_L)
             {
                 // 保留的代码示例（当前未启用）：
-                // ROS_INFO("*********    ck1: %02X, ck2: %02X   ************",ck1_,ck2_);
+                // RCLCPP_INFO(rclcpp::get_logger("yesense_imu"), "*********    ck1: %02X, ck2: %02X   ************",ck1_,ck2_);
                 if(ck1_ == data)
                 {
                     mode_++;
@@ -1549,7 +1546,7 @@ void YesenseDriver::spin()
                 else
                 {
                     // 保留的代码示例（当前未启用）：
-                    // ROS_WARN("Error checksum L, ck_1: 0x%02x, data: 0x%02x", ck1_, data);
+                    // RCLCPP_WARN(rclcpp::get_logger("yesense_imu"), "Error checksum L, ck_1: 0x%02x, data: 0x%02x", ck1_, data);
 
                     // CRC 校验错误。
                     ck1_ = 0;
@@ -1579,7 +1576,7 @@ void YesenseDriver::spin()
 
                     // 发布响应。
                     {
-                        yesense_imu::YesenseImuCmdResp msg;
+                        yesense_imu::msg::YesenseImuCmdResp msg;
 
                         msg.id  = param_prev_topic_id_;
                         msg.cmd = param_prev_topic_cmd_;
@@ -1592,7 +1589,7 @@ void YesenseDriver::spin()
                         msg.success = index_ > 0 ? (index_ == 1 ? (message_in_[0] == 0) : true) : false;
                         msg.msg = msg.success ? "ok" : "fail";
 
-                        pub_cmd_exec_resp_.publish(msg);
+                        pub_cmd_exec_resp_->publish(msg);
                     }
 
                     {
@@ -1609,7 +1606,7 @@ void YesenseDriver::spin()
                 if(ck2_ == data)
                 {
                     // 保留的代码示例（当前未启用）：
-                    // ROS_WARN("We Received A Vaild Data Pack !");
+                    // RCLCPP_WARN(rclcpp::get_logger("yesense_imu"), "We Received A Vaild Data Pack !");
 
                     // 解析数据
                     unsigned short pos = 0;
@@ -1622,7 +1619,7 @@ void YesenseDriver::spin()
                         payload = (payload_data_t *)(message_in_ + pos);
 
                         // 负载无效。
-                        ROS_ASSERT_MSG(pos < DATA_BUF_SIZE, "message_in_ 'pos' out of range, payload size: %d !", payload_len);
+                        if (!(pos < DATA_BUF_SIZE)) { throw std::runtime_error("Yesense packet index exceeds buffer capacity"); }
 
                         ret = parse_data_by_id(payload->data_id, payload->data_len, (unsigned char *)payload + 2);
 
@@ -1643,7 +1640,7 @@ void YesenseDriver::spin()
                 else
                 {
                     // CRC 校验错误。
-                    ROS_WARN("Error checksum H !, TID: %d", tid);
+                    RCLCPP_WARN(rclcpp::get_logger("yesense_imu"), "Error checksum H !, TID: %d", tid);
                 }
 
                 ck1_ = 0;
@@ -1661,7 +1658,7 @@ void YesenseDriver::spin()
 #define EARTH_RADIUS 6378.137 //地球半径
 #define Angle_To_Rad(x) (((x) * 3.141592653589793) / 180.0)
 
-void YesenseDriver::update_position_by_gps(const protocol_info_t &imu_data, geometry_msgs::PoseStamped &pose)
+void YesenseDriver::update_position_by_gps(const protocol_info_t &imu_data, geometry_msgs::msg::PoseStamped &pose)
 {
     // 初始 GPS 位置。
     static double initial_lon, initial_lat, initial_alt;
@@ -1669,7 +1666,7 @@ void YesenseDriver::update_position_by_gps(const protocol_info_t &imu_data, geom
     // 首次调用时更新初始 GPS 位置。
     if(initial_lon == 0 || initial_lat == 0 || initial_alt == 0)
     {
-        ROS_INFO("update initial gps location !");
+        RCLCPP_INFO(rclcpp::get_logger("yesense_imu"), "update initial gps location !");
 
         initial_lon = imu_data.longtidue;
         initial_lat = imu_data.latitude;
@@ -1712,16 +1709,16 @@ void YesenseDriver::update_position_by_gps(const protocol_info_t &imu_data, geom
 void YesenseDriver::publish_imu(const protocol_info_t &imu_data)
 {
     struct ImuToBaseTransform {
-        explicit ImuToBaseTransform(const tf::Quaternion& rotation)
+        explicit ImuToBaseTransform(const tf2::Quaternion& rotation)
             : q_base_from_imu(rotation)
             , q_imu_from_base(rotation.inverse())
             , r_base_from_imu(rotation)
         {
         }
 
-        tf::Quaternion q_base_from_imu;
-        tf::Quaternion q_imu_from_base;
-        tf::Matrix3x3 r_base_from_imu;
+        tf2::Quaternion q_base_from_imu;
+        tf2::Quaternion q_imu_from_base;
+        tf2::Matrix3x3 r_base_from_imu;
     };
 
     // 节点创建一个 YesenseDriver 实例。首个样本到来时缓存固定安装变换，避免逐帧查询参数。
@@ -1729,11 +1726,11 @@ void YesenseDriver::publish_imu(const protocol_info_t &imu_data)
         double roll_deg = 90.0;
         double pitch_deg = 0.0;
         double yaw_deg = 0.0;
-        nh_private_.param<double>("imu_to_base_roll_deg", roll_deg, 90.0);
-        nh_private_.param<double>("imu_to_base_pitch_deg", pitch_deg, 0.0);
-        nh_private_.param<double>("imu_to_base_yaw_deg", yaw_deg, 0.0);
+        quadruped_common::param<double>(nh_private_, "imu_to_base_roll_deg", roll_deg, 90.0);
+        quadruped_common::param<double>(nh_private_, "imu_to_base_pitch_deg", pitch_deg, 0.0);
+        quadruped_common::param<double>(nh_private_, "imu_to_base_yaw_deg", yaw_deg, 0.0);
 
-        tf::Quaternion q_base_from_imu;
+        tf2::Quaternion q_base_from_imu;
         q_base_from_imu.setRPY(
             roll_deg * M_PI / 180.0,
             pitch_deg * M_PI / 180.0,
@@ -1741,7 +1738,7 @@ void YesenseDriver::publish_imu(const protocol_info_t &imu_data)
         );
         q_base_from_imu.normalize();
 
-        ROS_INFO(
+        RCLCPP_INFO(rclcpp::get_logger("yesense_imu"),
             "[IMU] vector transform imu->base RPY(deg)=(%.3f, %.3f, %.3f), "
             "output frame=%s",
             roll_deg,
@@ -1753,10 +1750,10 @@ void YesenseDriver::publish_imu(const protocol_info_t &imu_data)
     }();
 
     // 发布 IMU 消息。
-    g_imu_.header.stamp = ros::Time::now();
+    g_imu_.header.stamp = quadruped_common::system_now();
 
     // 厂商四元数表示世界坐标系 ← IMU，存储顺序为 q0=w、q1=x、q2=y、q3=z。不可用时回退到厂商欧拉角。
-    tf::Quaternion q_world_from_imu(
+    tf2::Quaternion q_world_from_imu(
         imu_data.quaternion_data1,
         imu_data.quaternion_data2,
         imu_data.quaternion_data3,
@@ -1772,7 +1769,7 @@ void YesenseDriver::publish_imu(const protocol_info_t &imu_data)
         q_world_from_imu.normalize();
     }
 
-    tf::Quaternion q_world_from_base =
+    tf2::Quaternion q_world_from_base =
         q_world_from_imu * imu_to_base.q_imu_from_base;
     q_world_from_base.normalize();
     g_imu_.orientation.x = q_world_from_base.x();
@@ -1780,32 +1777,32 @@ void YesenseDriver::publish_imu(const protocol_info_t &imu_data)
     g_imu_.orientation.z = q_world_from_base.z();
     g_imu_.orientation.w = q_world_from_base.w();
 
-    const tf::Vector3 angular_velocity_imu(
+    const tf2::Vector3 angular_velocity_imu(
         imu_data.angle_x * M_PI / 180.0,
         imu_data.angle_y * M_PI / 180.0,
         imu_data.angle_z * M_PI / 180.0
     );
-    const tf::Vector3 angular_velocity_base =
+    const tf2::Vector3 angular_velocity_base =
         imu_to_base.r_base_from_imu * angular_velocity_imu;
     g_imu_.angular_velocity.x = angular_velocity_base.x();
     g_imu_.angular_velocity.y = angular_velocity_base.y();
     g_imu_.angular_velocity.z = angular_velocity_base.z();
 
-    const tf::Vector3 linear_acceleration_imu(
+    const tf2::Vector3 linear_acceleration_imu(
         imu_data.accel_x,
         imu_data.accel_y,
         imu_data.accel_z
     );
-    const tf::Vector3 linear_acceleration_base =
+    const tf2::Vector3 linear_acceleration_base =
         imu_to_base.r_base_from_imu * linear_acceleration_imu;
     g_imu_.linear_acceleration.x = linear_acceleration_base.x();
     g_imu_.linear_acceleration.y = linear_acceleration_base.y();
     g_imu_.linear_acceleration.z = linear_acceleration_base.z();
 
-    imu_pub_.publish(g_imu_);
+    imu_pub_->publish(g_imu_);
 
     // 更新 IMU 姿态。
-    geometry_msgs::PoseStamped pose;
+    geometry_msgs::msg::PoseStamped pose;
     pose.header.frame_id = frame_id_;
     pose.header.stamp = g_imu_.header.stamp;
     pose.pose.position.x = 0.0;
@@ -1818,22 +1815,22 @@ void YesenseDriver::publish_imu(const protocol_info_t &imu_data)
 
     // 保留的代码示例（当前未启用）：
     // update_position_by_gps(imu_data, pose);
-    imu_pose_pub_.publish(pose);
+    imu_pose_pub_->publish(pose);
 
     // 更新 IMU 可视化标记。
-    visualization_msgs::Marker marker_info;
+    visualization_msgs::msg::Marker marker_info;
     marker_info.header.frame_id = frame_id_;
-    marker_info.header.stamp = ros::Time::now();
+    marker_info.header.stamp = quadruped_common::system_now();
 
     // 设置命名空间和编号。
     marker_info.ns = "basic_shapes";
     marker_info.id = 0;
 
     // 设置标记形状。
-    marker_info.type = visualization_msgs::Marker::CUBE;
+    marker_info.type = visualization_msgs::msg::Marker::CUBE;
 
     // 设置动作为 ADD（添加）。
-    marker_info.action = visualization_msgs::Marker::ADD;
+    marker_info.action = visualization_msgs::msg::Marker::ADD;
 
     // 设置 IMU 姿态。
     marker_info.pose.position.x = pose.pose.position.x;
@@ -1855,12 +1852,12 @@ void YesenseDriver::publish_imu(const protocol_info_t &imu_data)
     marker_info.color.b = 0.2f;
     marker_info.color.a = 1.0;
 
-    marker_info.lifetime = ros::Duration();
+    marker_info.lifetime = rclcpp::Duration::from_seconds(0.0);
 
-    imu_marker_pub_.publish(marker_info);
+    imu_marker_pub_->publish(marker_info);
 
     // 发布原始传感器数据。
-    yesense_imu::YesenseImuAllData raw_data;
+    yesense_imu::msg::YesenseImuAllData raw_data;
 
     raw_data.temperature = imu_data.imu_temp;
 
@@ -1872,9 +1869,9 @@ void YesenseDriver::publish_imu(const protocol_info_t &imu_data)
     raw_data.accel.angular.y = imu_data.angle_y;
     raw_data.accel.angular.z = imu_data.angle_z;
 
-    raw_data.eulerAngle.roll = imu_data.roll;
-    raw_data.eulerAngle.pitch = imu_data.pitch;
-    raw_data.eulerAngle.yaw = imu_data.yaw;
+    raw_data.euler_angle.roll = imu_data.roll;
+    raw_data.euler_angle.pitch = imu_data.pitch;
+    raw_data.euler_angle.yaw = imu_data.yaw;
 
     raw_data.quaternion.q0 = imu_data.quaternion_data0;
     raw_data.quaternion.q1 = imu_data.quaternion_data1;
@@ -1925,20 +1922,28 @@ void YesenseDriver::publish_imu(const protocol_info_t &imu_data)
         raw_data.gps.raw_data.push_back(inter->second);
     }
 
-    imu_data_pub_.publish(raw_data);
-    imu_all_data_pub_.publish(raw_data);
-    imu_sensor_data_pub_.publish((yesense_imu::YesenseImuSensorData&)raw_data);
+    imu_data_pub_->publish(raw_data);
+    imu_all_data_pub_->publish(raw_data);
+    yesense_imu::msg::YesenseImuSensorData sensor_data;
+    sensor_data.temperature = raw_data.temperature;
+    sensor_data.sample_timestamp = raw_data.sample_timestamp;
+    sensor_data.sync_timestamp = raw_data.sync_timestamp;
+    sensor_data.accel = raw_data.accel;
+    sensor_data.quaternion = raw_data.quaternion;
+    sensor_data.euler_angle = raw_data.euler_angle;
+    sensor_data.location = raw_data.location;
+    imu_sensor_data_pub_->publish(sensor_data);
 
-    imu_gps_data_pub_.publish(raw_data.gps);
-    imu_gnss_data_pub_.publish(raw_data.gnss);
-    imu_status_pub_.publish(raw_data.status);
+    imu_gps_data_pub_->publish(raw_data.gps);
+    imu_gnss_data_pub_->publish(raw_data.gnss);
+    imu_status_pub_->publish(raw_data.status);
 
     // 发布路径。
-    static nav_msgs::Path paths;
+    static nav_msgs::msg::Path paths;
     paths.header.frame_id = frame_id_;
-    paths.header.stamp = ros::Time::now();
+    paths.header.stamp = quadruped_common::system_now();
     paths.poses.push_back(pose);
-    imu_path_pub_.publish(paths);
+    imu_path_pub_->publish(paths);
 }
 
 }

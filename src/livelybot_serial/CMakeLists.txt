@@ -1,153 +1,47 @@
-cmake_minimum_required(VERSION 3.0.2)
+cmake_minimum_required(VERSION 3.16)
 project(livelybot_serial)
 
-add_compile_options(-std=c++17 -Wall -Wextra -Wpedantic -Wno-deprecated-declarations)
-
-# 接收线程和拓扑并发测试可选启用竞态检测。默认不启用，因为目标机上的 ROS 和串口依赖通常未全部插桩。
-option(LIVELYBOT_SERIAL_ENABLE_TSAN
-       "Build livelybot_serial and tests with ThreadSanitizer" OFF)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+find_package(ament_cmake REQUIRED)
+find_package(rclcpp REQUIRED)
+find_package(sensor_msgs REQUIRED)
+find_package(livelybot_msg REQUIRED)
+find_package(serial REQUIRED)
+find_package(quadruped_common REQUIRED)
+find_package(rosidl_default_generators REQUIRED)
+rosidl_generate_interfaces(${PROJECT_NAME}
+  "msg/VersionInfo.msg"
+)
+ament_export_dependencies(rosidl_default_runtime)
+find_library(SERIALPORT_LIBRARY serialport REQUIRED)
+option(LIVELYBOT_SERIAL_ENABLE_TSAN "Build with ThreadSanitizer" OFF)
 if(LIVELYBOT_SERIAL_ENABLE_TSAN)
   add_compile_options(-fsanitize=thread -fno-omit-frame-pointer)
-  set(CMAKE_SHARED_LINKER_FLAGS
-      "${CMAKE_SHARED_LINKER_FLAGS} -fsanitize=thread")
-  set(CMAKE_EXE_LINKER_FLAGS
-      "${CMAKE_EXE_LINKER_FLAGS} -fsanitize=thread")
+  add_link_options(-fsanitize=thread)
 endif()
-
-# 保留的代码示例（当前未启用）：
-# add_definitions(-DDEBUG)
-
-# 查找 catkin。
-find_package(catkin REQUIRED COMPONENTS
-    roscpp
-    std_msgs
-    livelybot_msg  
-    serial
-    dynamic_reconfigure
-    message_generation
-)
-
-set(rt_LIBRARIES rt)
-set(pthread_LIBRARIES pthread)
-set(serial_SRCS
-    src/lively_serial.cc
-    src/hardware/motor.cc
-    src/hardware/canport.cc
-    src/hardware/canboard.cc
-    src/hardware/serial_port_binding.cc
-    src/hardware/robot.cc
-    src/crc/crc8.cc
-    src/crc/crc16.cc
-)
-
-
-generate_dynamic_reconfigure_options(
-  cfg/robot_dynamic_config_20.cfg
-)
-
-add_message_files(
-  FILES
-  VersionInfo.msg
-)
-
-generate_messages(
-  DEPENDENCIES
-  std_msgs
-)
-
-catkin_package(
-    LIBRARIES ${PROJECT_NAME}
-    INCLUDE_DIRS include
-    DEPENDS rt pthread
-    CATKIN_DEPENDS roscpp std_msgs livelybot_msg serial dynamic_reconfigure message_runtime
-)
-find_library(SERIALPORT_LIBRARY serialport)
-if(NOT SERIALPORT_LIBRARY)
-  message(FATAL_ERROR "libserialport not found")
+add_library(livelybot_serial_lib SHARED src/lively_serial.cc
+  src/hardware/motor.cc src/hardware/canport.cc src/hardware/canboard.cc
+  src/hardware/serial_port_binding.cc src/hardware/robot.cc src/crc/crc8.cc src/crc/crc16.cc)
+set_target_properties(livelybot_serial_lib PROPERTIES OUTPUT_NAME livelybot_serial)
+ament_target_dependencies(livelybot_serial_lib rclcpp sensor_msgs livelybot_msg serial quadruped_common)
+target_link_libraries(livelybot_serial_lib rt pthread ${SERIALPORT_LIBRARY})
+target_include_directories(livelybot_serial_lib PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+  $<INSTALL_INTERFACE:include>)
+install(DIRECTORY include/ DESTINATION include)
+install(TARGETS livelybot_serial_lib EXPORT export_${PROJECT_NAME}
+  ARCHIVE DESTINATION lib LIBRARY DESTINATION lib RUNTIME DESTINATION lib/${PROJECT_NAME})
+ament_export_targets(export_${PROJECT_NAME} HAS_LIBRARY_TARGET)
+ament_export_dependencies(rclcpp sensor_msgs livelybot_msg serial quadruped_common)
+if(BUILD_TESTING)
+  find_package(ament_cmake_gtest REQUIRED)
+  find_package(ament_cmake_pytest REQUIRED)
+  foreach(name stop_command motor_snapshot serial_transport transport_safety)
+    ament_add_gtest(livelybot_serial_${name}_test test/${name}_test.cpp)
+    target_link_libraries(livelybot_serial_${name}_test livelybot_serial_lib util)
+  endforeach()
+  ament_add_pytest_test(device_config_validator_test test/device_config_validator_test.py)
+  ament_add_pytest_test(test_device_config_validator test/test_device_config_validator.py)
 endif()
-
-include_directories(
-  include
-  include/livelybot_serial
-  include/livelybot_serial/crc
-  include/livelybot_serial/hardware
-  ${catkin_INCLUDE_DIRS}
-)
-
-add_library(livelybot_serial SHARED ${serial_SRCS})
-add_dependencies(livelybot_serial ${${PROJECT_NAME}_EXPORTED_TARGETS} ${catkin_EXPORTED_TARGETS} ${PROJECT_NAME}_gencfg ${PROJECT_NAME}_generate_messages_cpp)
-target_link_libraries(livelybot_serial ${catkin_LIBRARIES} rt pthread ${SERIALPORT_LIBRARY})
-
-link_directories(lib)
-
-if(CATKIN_ENABLE_TESTING)
-  catkin_add_gtest(livelybot_serial_stop_command_test
-    test/stop_command_test.cpp)
-  if(TARGET livelybot_serial_stop_command_test)
-    target_include_directories(livelybot_serial_stop_command_test PRIVATE
-      include
-      include/livelybot_serial
-      include/livelybot_serial/crc)
-    target_link_libraries(livelybot_serial_stop_command_test gtest_main)
-  endif()
-
-  catkin_add_gtest(livelybot_serial_motor_snapshot_test
-    test/motor_snapshot_test.cpp)
-  if(TARGET livelybot_serial_motor_snapshot_test)
-    target_include_directories(livelybot_serial_motor_snapshot_test PRIVATE
-      include
-      include/livelybot_serial
-      include/livelybot_serial/crc
-      include/livelybot_serial/hardware)
-    target_link_libraries(livelybot_serial_motor_snapshot_test
-      livelybot_serial ${catkin_LIBRARIES} gtest_main)
-  endif()
-
-  catkin_add_gtest(livelybot_serial_transport_test
-    test/serial_transport_test.cpp)
-  if(TARGET livelybot_serial_transport_test)
-    target_include_directories(livelybot_serial_transport_test PRIVATE
-      include
-      include/livelybot_serial
-      include/livelybot_serial/crc
-      include/livelybot_serial/hardware)
-    target_link_libraries(livelybot_serial_transport_test
-      livelybot_serial ${catkin_LIBRARIES} util gtest_main)
-  endif()
-
-  catkin_add_gtest(livelybot_serial_transport_safety_test
-    test/transport_safety_test.cpp)
-  if(TARGET livelybot_serial_transport_safety_test)
-    target_include_directories(livelybot_serial_transport_safety_test PRIVATE
-      include
-      include/livelybot_serial
-      include/livelybot_serial/crc
-      include/livelybot_serial/hardware)
-    target_link_libraries(livelybot_serial_transport_safety_test
-      livelybot_serial ${catkin_LIBRARIES} gtest_main)
-  endif()
-
-  add_test(NAME livelybot_serial_device_config_validator_test
-    COMMAND ${PYTHON_EXECUTABLE}
-            ${CMAKE_CURRENT_SOURCE_DIR}/test/device_config_validator_test.py)
-endif()
-
-install(DIRECTORY cfg/
-  DESTINATION ${CATKIN_PACKAGE_SHARE_DESTINATION}/cfg
-)
-install(TARGETS ${PROJECT_NAME}
-  LIBRARY DESTINATION ${CATKIN_PACKAGE_LIB_DESTINATION}
-)
-
-install(DIRECTORY include/${PROJECT_NAME}/
-  DESTINATION ${CATKIN_PACKAGE_INCLUDE_DESTINATION}
-  FILES_MATCHING PATTERN "*.h"
-  PATTERN ".svn" EXCLUDE
-)
-# 安装头文件到 install/include
-install(DIRECTORY include/ DESTINATION ${CATKIN_PACKAGE_INCLUDE_DESTINATION})
-
-install(TARGETS ${PROJECT_NAME}
-        ARCHIVE DESTINATION ${CATKIN_PACKAGE_LIB_DESTINATION}
-        LIBRARY DESTINATION ${CATKIN_PACKAGE_LIB_DESTINATION}
-        RUNTIME DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION})
+ament_package()

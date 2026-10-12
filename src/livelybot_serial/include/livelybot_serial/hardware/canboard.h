@@ -8,8 +8,8 @@
 
 #include <iostream>
 #include <vector>
-#include "canport.h"
-#include "ros/ros.h"
+#include "livelybot_serial/hardware/canport.h"
+#include <quadruped_common/parameters.h>
 #include <cstddef>
 #include <string>
 
@@ -18,13 +18,13 @@ class canboard
 {
 private:
     int CANport_num;  // CAN 端口数量
-    ros::NodeHandle n;  // ROS 节点句柄
+    rclcpp::Node::SharedPtr n;  // ROS 节点句柄
     std::vector<canport*> CANport;  // CAN 端口指针向量
     bool valid_ = false;
     std::string error_message_;
 
 public:
-    canboard(int _CANboard_ID, std::vector<lively_serial *> *ser,
+    canboard(const rclcpp::Node::SharedPtr& node, int _CANboard_ID, std::vector<lively_serial *> *ser,
              std::size_t serial_offset = 0U);  // 构造函数
     ~canboard();  // 析构函数
     canboard(const canboard&) = delete;

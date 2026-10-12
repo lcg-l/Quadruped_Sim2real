@@ -1,7 +1,7 @@
-# quadruped_deploy（ROS1 Noetic）
+# quadruped_deploy（ROS 2 Humble）
 
-`quadruped_deploy_node` 是 RI-4438 真机的唯一高层部署节点，保持 ROS1
-Noetic/catkin 接口，运行 1 kHz 电机目标循环、50 Hz HIM 策略循环和 50 Hz 安全监视循环。
+`quadruped_deploy_node` 是 RI-4438 真机的唯一高层部署节点，保持 ROS 2
+Humble/ament 接口，运行 1 kHz 电机目标循环、50 Hz HIM 策略循环和 50 Hz 安全监视循环。
 
 ## 操作流程
 
@@ -27,7 +27,7 @@ Start 和 RB 是保持型命令，LB 在释放或任一扳机释放后重新锁�
 策略包提供单帧 47 维、六帧 `frame_major_current_first` 历史（282 维）和 12 维动作输出。部署节点
 不做旧 observation scale 或二次归一化，动作使用
 `default_joint + action * [0.25, 0.5, 0.5] x 4`。模型和 metadata 路径由
-`deploy_ri_4438.launch` 注入。模型不存在、
+`deploy_ri_4438.launch.py` 注入。模型不存在、
 形状错误或 metadata 不匹配时节点仍可启动到非 RL 状态，但 LB 不会进入 RL。
 
 ## ROS 接口
@@ -59,24 +59,23 @@ Start 和 RB 是保持型命令，LB 在释放或任一扳机释放后重新锁�
 
 ## 构建与验证
 
-目标环境是 Ubuntu 20.04 + ROS1 Noetic。Ubuntu 22.04 开发机应使用仓库的 Noetic
-容器脚本进行 catkin 构建，ARM/RKNN 链接和真实模型推理必须在目标板验证：
+目标环境为 Ubuntu 22.04 / ROS 2 Humble，使用原生 ament/colcon 构建：
 
 ```bash
-./scripts/build_noetic.sh --dry-run
-./scripts/build_noetic.sh
+./build.sh --test
+source install/setup.bash
+ros2 launch quadruped_deploy deploy_ri_4438.launch.py --show-args
 ```
 
-主机侧已覆盖 policy/FSM/deploy 纯 C++ 测试和 ROS1 头文件桩语法检查；真实 Noetic
-catkin、RKNN、串口/CAN 和电机起停仍需在 Ubuntu 20.04 实机执行，并记录在工作区测试报告中。
+迁移测试与硬件验证边界见 [迁移说明](../../docs/ros2_migration.md)。
+ARM/RKNN 实际推理、串口/CAN 与电机起停仍须在目标板验收。
 
 源码态使用仓库根 `scripts/deploy.sh`，脚本会把仓库根 `policy/` 作为
 `policy_root` 传给 launch。安装态的 launch 默认从
 `share/quadruped_deploy/policy/` 加载同一目录树。
 
-当前串口拓扑使用参考项目的 `robot/Serial_Type: /dev/ttyACM` 发现方式，并按硬件配置中
-每个 CAN port 的 `serial_id` 映射；没有 `Serial_Type` 时才使用显式稳定串口绑定。手柄仍需替换为
-实机 `/dev/input/by-id` 路径。执行器和 RL gate 默认全部为 `false`。此外，当前 ONNX SHA256 为
+当前串口通过 devices.yaml 的显式稳定路径与 serial_id 绑定；SDK 仍支持 Serial_Type 前缀发现。
+手柄 dev 可以使用实机稳定路径。执行器和 RL gate 默认全部为 `false`。此外，当前 ONNX SHA256 为
 `312b9d0c7c82dc76af2497e59c5d12ce29b55238be3260024b6d98190f8abe2d`，与 metadata
 声明的源 ONNX 哈希、兼容 ONNX、RKNN 和 metadata 已在转换批次内绑定。源 ONNX 中的 opset-18 `ReduceL2`
 已在转换图中等价改写为 `Mul -> ReduceSum -> Sqrt`（`policy_compatible.onnx`）。

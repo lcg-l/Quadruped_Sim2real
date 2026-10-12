@@ -47,8 +47,8 @@ bool readMotorSnapshots(livelybot_serial::robot& robot,
 
 }  // 命名空间结束。
 
-RobotBackend::RobotBackend(const RobotBackendConfig& config)
-    : config_(config)
+RobotBackend::RobotBackend(const RobotBackendConfig& config, const rclcpp::Node::SharedPtr& node)
+    : config_(config), node_(node)
 {
 }
 
@@ -58,7 +58,7 @@ bool RobotBackend::initialize(std::string* error)
         error->clear();
     }
     try {
-        robot_ = std::make_shared<livelybot_serial::robot>();
+        robot_ = std::make_shared<livelybot_serial::robot>(node_);
     } catch (const std::exception& exception) {
         if (error != nullptr) {
             *error = std::string("failed to construct livelybot robot: ") +

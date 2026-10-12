@@ -2,11 +2,11 @@
  * @file canboard.cc
  * @brief CAN板类实现
  * @details 实现了CAN板的管理功能，包括CAN端口的初始化、控制和状态获取
- * @author -  
+ * @author -
  * @version 1.0
- * @date -  
+ * @date -
  */
-#include "canboard.h" // 包含头文件
+#include "livelybot_serial/hardware/canboard.h" // 包含头文件
 
 #include <memory>
 #include <utility>
@@ -17,36 +17,36 @@
  * @param ser 串口指针向量
  * @details 初始化CAN板，获取CAN端口数量并创建对应数量的canport对象
  */
-canboard::canboard(int _CANboard_ID, std::vector<lively_serial *> *ser,
-                   const std::size_t serial_offset)
+canboard::canboard(const rclcpp::Node::SharedPtr& node, int _CANboard_ID, std::vector<lively_serial *> *ser,
+                   const std::size_t serial_offset) : n(node)
 {
     CANport_num = 0;
     if (ser == nullptr)
     {
         error_message_ = "serial transport vector is null";
-        ROS_ERROR("CANboard(%d): %s", _CANboard_ID, error_message_.c_str());
+        RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "CANboard(%d): %s", _CANboard_ID, error_message_.c_str());
         return;
     }
 
     // 从参数服务器获取CAN端口数量
-    if (n.getParam("robot/CANboard/No_" + std::to_string(_CANboard_ID) + "_CANboard/CANport_num", CANport_num))
+    if (quadruped_common::get_param(n, "robot/CANboard/No_" + std::to_string(_CANboard_ID) + "_CANboard/CANport_num", CANport_num))
     {
         // 保留的代码示例（当前未启用）：
-        // ROS_INFO("Got params CANport_num: %d",CANport_num);
+        // RCLCPP_INFO(rclcpp::get_logger("livelybot_serial"), "Got params CANport_num: %d",CANport_num);
     }
     else
     {
-        ROS_ERROR("Faile to get params CANport_num");
+        RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "Faile to get params CANport_num");
         error_message_ = "missing CANport_num parameter";
         return;
     }
     if (CANport_num <= 0)
     {
         error_message_ = "CANport_num must be positive";
-        ROS_ERROR("CANboard(%d): %s", _CANboard_ID, error_message_.c_str());
+        RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "CANboard(%d): %s", _CANboard_ID, error_message_.c_str());
         return;
     }
-    
+
     // 所有端口验证完成前，由局部对象持有所有权。这使无效或部分构造的通信板具备异常安全性，并避免后续分配失败时泄漏先前端口。
     std::vector<std::unique_ptr<canport>> owned_ports;
     owned_ports.reserve(static_cast<std::size_t>(CANport_num));
@@ -57,16 +57,16 @@ canboard::canboard(int _CANboard_ID, std::vector<lively_serial *> *ser,
             !(*ser)[serial_index]->is_ready())
         {
             error_message_ = "serial transport vector is too short or contains an unavailable port";
-            ROS_ERROR("CANboard(%d) CANport(%zu): %s", _CANboard_ID, j,
+            RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "CANboard(%d) CANport(%zu): %s", _CANboard_ID, j,
                       error_message_.c_str());
             return;
         }
-        std::unique_ptr<canport> port(new canport(j, _CANboard_ID,
+        std::unique_ptr<canport> port(new canport(n, j, _CANboard_ID,
                                                    (*ser)[serial_index]));
         if (!port->is_valid())
         {
             error_message_ = port->error_message();
-            ROS_ERROR("CANboard(%d) CANport(%zu): %s", _CANboard_ID, j,
+            RCLCPP_ERROR(rclcpp::get_logger("livelybot_serial"), "CANboard(%d) CANport(%zu): %s", _CANboard_ID, j,
                       error_message_.c_str());
             return;
         }
@@ -306,22 +306,22 @@ void canboard::set_reset_zero()
         {
             c->set_reset();
             c->motor_send_2();
-            ros::Duration(0.1).sleep();
+            rclcpp::sleep_for(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::duration<double>(0.1)));
         }
-        ros::Duration(1).sleep();
-        
+        rclcpp::sleep_for(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::duration<double>(1)));
+
         // 设置复位零位并写入配置
         if (c->set_reset_zero() == 0)
         {
             c->set_conf_write();
         }
-        
+
         // 再次发送复位命令
         c->set_reset();
         c->motor_send_2();
-        ros::Duration(1).sleep();
+        rclcpp::sleep_for(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::duration<double>(1)));
         c->motor_send_2();
-        ros::Duration(1).sleep();
+        rclcpp::sleep_for(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::duration<double>(1)));
     }
 }
 

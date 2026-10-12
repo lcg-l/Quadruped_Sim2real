@@ -1,6 +1,6 @@
 # Sim2real Master
 
-ri_4438 四足机器人的 ROS1 Noetic 实机部署工作区。运行时由 1 kHz 电机控制循环、
+ri_4438 四足机器人的 ROS 2 Humble 实机部署工作区。运行时由 1 kHz 电机控制循环、
 50 Hz 策略循环、生命周期状态机和独立安全监视组成，策略推理由 RKNN 后端执行。
 
 ## 目录
@@ -20,7 +20,7 @@ Sim2real_master/
 │       ├── policy_compatible.onnx   # 兼容图：展开 ReduceL2、化简观测裁剪（不改权重）
 │       └── policy.rknn              # RK3588 运行模型
 ├── scripts/
-│   ├── build_noetic.sh              # Noetic 原生构建
+│   ├── build_humble.sh              # Humble 原生构建
 │   ├── deploy.sh                    # 启动 IMU、手柄和部署节点
 │   ├── feedback.sh                  # 读取电机状态
 │   ├── set_zero.sh                  # 写入电机电气零位
@@ -49,18 +49,34 @@ RKNN 和 metadata 一同保留。
 
 ## 构建
 
-目标环境是 Ubuntu 20.04、ROS1 Noetic 和 RK3588。先安装原生 Noetic 和
-`python3-catkin-tools`，再执行：
+目标环境为 **Ubuntu 22.04 + ROS 2 Humble**；部署板为 RK3588 ARM64。
+先按 [官方文档](https://docs.ros.org/en/humble/Installation/Ubuntu-Install-Debs.html)
+安装 ROS 2 Humble 并配置软件源，再安装工程依赖：
 
 ```bash
-./build.sh --dry-run  # 预览命令
-./build.sh            # 编译
+sudo apt install ros-humble-ros-base python3-colcon-common-extensions python3-rosdep \
+  build-essential cmake libserialport-dev libboost-thread-dev python3-yaml
+source /opt/ros/humble/setup.bash
+sudo rosdep init  # 仅首次初始化时执行
+rosdep update --rosdistro humble
+rosdep install --from-paths src --ignore-src --rosdistro humble -r -y
+./build.sh --test
+source install/setup.bash
 ```
 
-`./scripts/build_noetic.sh` 使用相同构建流程。两个入口均可从任意目录调用，
-构建产物写入工程根目录的 `build/` 和 `devel/`。
-可用 `--build-type Debug` 选择构建类型，或通过 `--cmake-arg '-DNAME=value'`
-传递额外 CMake 参数；依赖缺失时直接报错。
+`./scripts/build_humble.sh` 是相同入口，支持 `--dry-run`、`--build-type Debug`、
+`--cmake-arg '-DNAME=value'`。构建产物位于 `build/`、`install/`、`log/`。
+切换自旧分支时应使用干净的构建目录，不要复用 catkin 缓存。
+x86_64 默认关闭 RKNN，只用于开发、诊断和测试；ARM64 自动启用仓库中的 RKNN runtime。
+可用 `--cmake-arg -DQUADRUPED_POLICY_USE_RKNN=OFF` 显式关闭推理。
+
+提供 Ubuntu 22.04/Humble 容器构建和 CI（不连接硬件）：
+
+```bash
+docker build -f docker/Dockerfile.humble -t quadruped:humble .
+```
+
+迁移接口变化、验证范围见 [ROS 2 迁移说明](docs/ros2_migration.md)。
 
 安装阶段会把仓库根 `policy/` 完整安装到
 `share/quadruped_deploy/policy/`。若单独构建包，可用
@@ -68,12 +84,11 @@ RKNN 和 metadata 一同保留。
 
 ## 运行
 
-首次运行前，电机串口按参考项目通过 `robot/Serial_Type: /dev/ttyACM` 枚举并由
-硬件 YAML 的 `serial_id` 映射；手柄仍需把 `policy/devices.yaml` 中的
-`/dev/input/by-id/CONFIGURE_GAMEPAD-joystick` 替换为实机稳定路径。校验器遇到
-设备缺失或歧义会拒绝启动。默认配置中的命令协议、反馈 mode、力矩限制、watchdog、
-板端 RKNN 和 RL 增益验证 gate 均为 `false`，所以默认只允许诊断，不允许执行器使能或
-进入 RL。安全监视循环由 `policy/safety.yaml` 配置为 50 Hz。
+首次运行前，核实 `policy/devices.yaml` 的串口稳定路径、`serial_id` 与 CAN 端口映射，
+以及手柄 `dev` 路径。当前配置使用 `robot.Serial_Ports` 显式绑定四路串口。
+用户需要串口和手柄事件设备读取权限（通常加入 `dialout,input` 组后重新登录）。
+执行器和 RL 验证 gate 默认全部关闭；迁移不会自动启用它们。
+`deploy.sh`、`feedback.sh`、`set_zero.sh` 通过共享文件锁避免脚本间同时占用硬件。
 
 ```bash
 ./scripts/deploy.sh
@@ -90,13 +105,13 @@ SIM2REAL_POLICY_NAME=himloco ./scripts/deploy.sh
 安装态直接启动 launch 时，默认从包 share 目录解析策略树：
 
 ```bash
-roslaunch quadruped_deploy deploy_ri_4438.launch policy_name:=himloco
+ros2 launch quadruped_deploy deploy_ri_4438.launch.py policy_name:=himloco
 ```
 
 ### 手柄快速操作
 
 主部署 launch 会启动自动识别手柄模式的适配器，不要在部署运行时再次启动
-`joy_teleop.launch`。首次测试时应让机器人保持机械支撑，并确认物理急停或断能装置可用。
+`joy_teleop.launch.py`。首次测试时应让机器人保持机械支撑，并确认物理急停或断能装置可用。
 
 当前模式控制使用“两只扳机作为安全组合键”：统一输入中 LT、RT 松开为 0，按到底为 1，超过 `0.5` 视为按下。操作顺序如下：
 
@@ -118,8 +133,8 @@ LT+RT+Y 前空翻接口已接入，但因 CPU 回放未通过而默认禁止执�
 启动后可用下面的命令确认手柄映射和速度命令：
 
 ```bash
-rostopic echo /joy_msg
-rostopic echo /cmd_vel
+ros2 topic echo /joy_msg
+ros2 topic echo /cmd_vel
 ```
 
 更完整的状态机、安全门和停机流程见
@@ -141,7 +156,7 @@ rostopic echo /cmd_vel
 
 当前 HIM profile 使用 `obs_history [1,282] -> actions [1,12]`。单帧 47 维、六帧
 `frame_major_current_first` 历史，关节顺序是 FL、FR、RL、RR，每条腿依次为
-hip、thigh、calf。部署节点从 launch 接收以下私有参数：
+hip、thigh、calf。部署节点从 launch 接收以下节点参数：
 
 - `policy_name`
 - `policy_config_path`
@@ -155,7 +170,7 @@ profile、metadata、ONNX 和 RKNN 必须来自同一个策略目录。模型转
 [架构说明](docs/architecture.md)。
 
 手柄支持北通 BFM/DInput 与 XInput 自动识别、模式切换和热插拔。同一实体按键保持相同功能，
-不需要随模式修改 `policy/joy.yaml`。用 `rostopic echo /joystick_mode` 查看当前模式。
+不需要随模式修改 `policy/joy.yaml`。用 `ros2 topic echo /joystick_mode` 查看当前模式。
 其他设备布局可在停止部署后运行
 `python3 src/quadruped_deploy/scripts/joystick_adapter.py --calibrate`，完成一次校准后自动识别。
 详见操作文档第 12.3 节。

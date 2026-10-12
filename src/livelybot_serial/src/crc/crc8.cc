@@ -1,4 +1,4 @@
-#include "crc8.h"
+#include "livelybot_serial/crc/crc8.h"
 
 const unsigned char CRC8_TAB_UI[256] =
 {

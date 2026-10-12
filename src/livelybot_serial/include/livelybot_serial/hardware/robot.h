@@ -8,8 +8,8 @@
  */
 
 #include <iostream>
-#include "canboard.h"
-#include "ros/ros.h"
+#include "livelybot_serial/hardware/canboard.h"
+#include <quadruped_common/parameters.h>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -26,13 +26,11 @@
 #include <libserialport.h>
 #include <algorithm>
 
-#include <dynamic_reconfigure/server.h>
-#include <livelybot_serial/robot_dynamic_config_20Config.h>
-#include <sensor_msgs/JointState.h>
+#include <sensor_msgs/msg/joint_state.hpp>
 
-#include "sensor_msgs/Imu.h"
+#include "sensor_msgs/msg/imu.hpp"
 #include <cmath>
-#include <boost/bind.hpp>
+
 
 
 namespace livelybot_serial
@@ -82,7 +80,8 @@ namespace livelybot_serial
         int CANboard_num = 0, Seial_baudrate = 0;
 
         // ROS 节点句柄和发布器
-        ros::NodeHandle n;
+        rclcpp::Node::SharedPtr n;
+        bool stop_on_shutdown_;
         std::vector<canboard> CANboards;
         // CANboards/canport 的非拥有型索引。所有权归拓扑持有，且仅在接收线程结束后释放。
         std::vector<lively_serial *> ser;
@@ -92,7 +91,7 @@ namespace livelybot_serial
         std::vector<std::string> str;
         std::string SDK_version2 = "4.4.6"; // SDK版本
         std::atomic<bool> publish_joint_state{false};
-        ros::Publisher joint_state_pub_;
+        rclcpp::Publisher<sensor_msgs::msg::JointState>::SharedPtr joint_state_pub_;
         std::thread pub_thread_;
         std::thread error_check_thread_;
         std::atomic<bool> error_check_running_{true};
@@ -109,7 +108,7 @@ namespace livelybot_serial
         bool imu_limt_flag = false;  // 是否启用 IMU 角度限制
         bool imu_dir = false;       // IMU 安装方向
         float imu_limt_num = 0.0f, roll = 0.0f, pitch = 0.0f; // IMU 限制值和姿态角
-        ros::Subscriber imu_sub;
+        rclcpp::Subscription<sensor_msgs::msg::Imu>::SharedPtr imu_sub;
 
         int motor_timeout_ms = 0;   // 电机通信超时时间。
 // 正常多端口控制发送与紧急停止串行执行。各端口命令锁保护自己的 CDC 缓冲区；此锁防止多端口发送和停止事务与拓扑变化发生竞争。
@@ -133,7 +132,7 @@ namespace livelybot_serial
         std::atomic<int> motor_position_limit_flag{0};
         std::atomic<int> motor_torque_limit_flag{0};
 
-        robot();
+        explicit robot(const rclcpp::Node::SharedPtr& node, bool stop_on_shutdown = true);
         ~robot();
 
         void publishJointStates();
@@ -177,7 +176,7 @@ namespace livelybot_serial
         void canboard_bootloader();
         void canboard_fdcan_reset();
         bool imu_limt();
-        void imuCallback(const sensor_msgs::Imu::ConstPtr& msg);
+        void imuCallback(const sensor_msgs::msg::Imu::ConstSharedPtr& msg);
     };
 }
 #endif

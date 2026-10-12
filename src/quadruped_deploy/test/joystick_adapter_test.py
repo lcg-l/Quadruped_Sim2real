@@ -3,6 +3,7 @@
 import copy
 from collections import deque
 import importlib.util
+import json
 from pathlib import Path
 import struct
 import tempfile
@@ -32,6 +33,18 @@ class FakeDevice:
 
 
 class JoystickAdapterTest(unittest.TestCase):
+    def test_saved_ros1_stick_buttons_are_migrated(self):
+        device = FakeDevice()
+        profile = copy.deepcopy(adapter.select_profile(device, {}))
+        profile['buttons']['L'] = profile['buttons'].pop('l')
+        profile['buttons']['R'] = profile['buttons'].pop('r')
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'profiles.json'
+            path.write_text(json.dumps({device.signature(): profile}))
+            loaded = adapter.select_profile(device, adapter.load_profiles(path))
+        self.assertEqual(loaded['buttons']['l'], 317)
+        self.assertEqual(loaded['buttons']['r'], 318)
+
     def test_all_physical_buttons_are_equivalent_despite_different_indices(self):
         # BFM 的 X 在编号 3，XInput 的 X 在编号 2；按键码映射保持实体含义相同。
         a, b = FakeDevice(), FakeDevice('xinput')
@@ -96,7 +109,7 @@ class JoystickAdapterTest(unittest.TestCase):
         for mode in ('bfm', 'xinput'):
             d = FakeDevice(mode)
             p = adapter.select_profile(d, {})
-            for field in ('center', 'back', 'R'):
+            for field in ('center', 'back', 'r'):
                 d.keys = {p['buttons'][field]}
                 self.assertEqual(adapter.normalize(d, p)[field], 1)
 

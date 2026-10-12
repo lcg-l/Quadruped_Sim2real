@@ -1,29 +1,30 @@
-#include <ros/ros.h>
-#include <ros/assert.h>
+#include <quadruped_common/parameters.h>
+#include <quadruped_common/parameters.h>
 #include <serial/serial.h>
 #include <boost/circular_buffer.hpp>
+#include <boost/shared_array.hpp>
 #include <boost/thread.hpp>
 #include <boost/thread/mutex.hpp>
 
-#include <std_msgs/Int8.h>
-#include <std_msgs/UInt8.h>
-#include <std_msgs/UInt32.h>
-#include <std_msgs/Empty.h>
-#include <std_msgs/String.h>
+#include <std_msgs/msg/int8.hpp>
+#include <std_msgs/msg/u_int8.hpp>
+#include <std_msgs/msg/u_int32.hpp>
+#include <std_msgs/msg/empty.hpp>
+#include <std_msgs/msg/string.hpp>
 
-#include <sensor_msgs/Imu.h>
-#include <geometry_msgs/PoseStamped.h>
-#include <tf/transform_broadcaster.h>
-#include <tf/transform_datatypes.h>
-#include <visualization_msgs/Marker.h>
-#include <nav_msgs/Path.h>
+#include <sensor_msgs/msg/imu.hpp>
+#include <geometry_msgs/msg/pose_stamped.hpp>
+#include <tf2/LinearMath/Quaternion.h>
+#include <tf2/LinearMath/Matrix3x3.h>
+#include <visualization_msgs/msg/marker.hpp>
+#include <nav_msgs/msg/path.hpp>
 
 // 保留的代码示例（当前未启用）：
-// #include "yesense_imu/YesenseIMUSetting.h"
-#include "yesense_imu/YesenseImuAllData.h"
-#include "yesense_imu/YesenseImuStatus.h"
-#include "yesense_imu/YesenseImuSensorData.h"
-#include "yesense_imu/YesenseImuCmdResp.h"
+// #include "yesense_imu/msg/yesense_imu_setting.hpp"
+#include "yesense_imu/msg/yesense_imu_all_data.hpp"
+#include "yesense_imu/msg/yesense_imu_status.hpp"
+#include "yesense_imu/msg/yesense_imu_sensor_data.hpp"
+#include "yesense_imu/msg/yesense_imu_cmd_resp.hpp"
 
 #include "analysis_data.h"
 #include <iostream>
@@ -42,7 +43,7 @@ const uint8_t MODE_HEADER1            = 0;
 const uint8_t MODE_HEADER2            = 1;
 const uint8_t MODE_TID_L              = 2;
 const uint8_t MODE_TID_H              = 3;
-const uint8_t MODE_LENGTH             = 4;    
+const uint8_t MODE_LENGTH             = 4;
 const uint8_t MODE_MESSAGE            = 5;
 const uint8_t MODE_CHECKSUM_L         = 6;    // 消息和主题标识的校验值。
 const uint8_t MODE_CHECKSUM_H         = 7;    // 消息和主题标识的校验值。
@@ -75,7 +76,7 @@ typedef enum _Id{
 
 class YesenseDriver{
 public:
-    YesenseDriver(ros::NodeHandle& nh, ros::NodeHandle& nh_private);
+    YesenseDriver(const rclcpp::Node::SharedPtr& nh);
     ~YesenseDriver();
 
     void run();
@@ -86,43 +87,43 @@ protected:
     void initSerial();
     void _spin();
     void spin();
-    
-    void update_position_by_gps(const protocol_info_t &imu_data, geometry_msgs::PoseStamped &pose);
+
+    void update_position_by_gps(const protocol_info_t &imu_data, geometry_msgs::msg::PoseStamped &pose);
 
     // 产品信息相关0x00
-    void onProductionInformationQuery(const std_msgs::Int8::ConstPtr& msg);
-    
+    void onProductionInformationQuery(const std_msgs::msg::Int8::ConstSharedPtr& msg);
+
     //复位所有参数
-    void onResetAllParam(const std_msgs::UInt8::ConstPtr& msg);
+    void onResetAllParam(const std_msgs::msg::UInt8::ConstSharedPtr& msg);
 
     // 波特率相关 0x02
-    void onBaudrateQuery(const std_msgs::Empty::ConstPtr& msg);
-    void onBaudrateSetting(const std_msgs::UInt8::ConstPtr& msg);
+    void onBaudrateQuery(const std_msgs::msg::Empty::ConstSharedPtr& msg);
+    void onBaudrateSetting(const std_msgs::msg::UInt8::ConstSharedPtr& msg);
 
     // 频率相关 0x03
-    void onFrequencyQuery(const std_msgs::Empty::ConstPtr& msg);
-    void onFrequencySetting(const std_msgs::UInt8::ConstPtr& msg);
+    void onFrequencyQuery(const std_msgs::msg::Empty::ConstSharedPtr& msg);
+    void onFrequencySetting(const std_msgs::msg::UInt8::ConstSharedPtr& msg);
 
     // 输出内容相关 0x04
-    void onOutputContentQuery(const std_msgs::Empty::ConstPtr& msg);
-    void onOutputContentSetting(const std_msgs::UInt8::ConstPtr& msg);
+    void onOutputContentQuery(const std_msgs::msg::Empty::ConstSharedPtr& msg);
+    void onOutputContentSetting(const std_msgs::msg::UInt8::ConstSharedPtr& msg);
 
     // 标准参数设置相关0x05
-    void onStandardParamQuery(const std_msgs::UInt8::ConstPtr& msg);
-    void onStandardParamSetting(const std_msgs::UInt8::ConstPtr& msg);
-    
+    void onStandardParamQuery(const std_msgs::msg::UInt8::ConstSharedPtr& msg);
+    void onStandardParamSetting(const std_msgs::msg::UInt8::ConstSharedPtr& msg);
+
     // 模式设置相关0x4D
-    void onModeSettingQuery(const std_msgs::UInt8::ConstPtr& msg);
-    void onModeSettingSetting(const std_msgs::UInt8::ConstPtr& msg);
+    void onModeSettingQuery(const std_msgs::msg::UInt8::ConstSharedPtr& msg);
+    void onModeSettingSetting(const std_msgs::msg::UInt8::ConstSharedPtr& msg);
 
     // NMEA输出设置相关
-    void onNmeaQuery(const std_msgs::Empty::ConstPtr& msg);
-    void onNmeaSetting(const std_msgs::UInt8::ConstPtr& msg);
+    void onNmeaQuery(const std_msgs::msg::Empty::ConstSharedPtr& msg);
+    void onNmeaSetting(const std_msgs::msg::UInt8::ConstSharedPtr& msg);
 
     // 保留的代码示例（当前未启用）：
-    // void onExecYesenseCmd(const std_msgs::String::ConstPtr& msg);
+    // void onExecYesenseCmd(const std_msgs::msg::String::ConstSharedPtr& msg);
 
-    void on_gyro_bias_estimate(const std_msgs::String::ConstPtr& msg);
+    void on_gyro_bias_estimate(const std_msgs::msg::String::ConstSharedPtr& msg);
 
     int serial_pid_vid(const char *name);
 
@@ -130,28 +131,40 @@ private:
     std::string port_;                      //串口端口
 	int baudrate_;                          //波特率
     serial::Serial serial_;                 //串口实例
-    ros::NodeHandle nh_,nh_private_;
+    rclcpp::Node::SharedPtr nh_,nh_private_;
 
-    ros::Subscriber sub_product_info_;
-    ros::Subscriber sub_reset_param_;
-    ros::Subscriber sub_baudrate_request_, sub_baudrate_setting_;
-    ros::Subscriber sub_frequency_request_, sub_frequency_setting_;
-    ros::Subscriber sub_output_content_request_, sub_output_content_setting_;
-    ros::Subscriber sub_standard_request_, sub_standard_setting_;
-    ros::Subscriber sub_mode_request_, sub_mode_setting_;
-    ros::Subscriber sub_nmea_request_, sub_nmea_setting_;
+    rclcpp::Subscription<std_msgs::msg::Int8>::SharedPtr sub_product_info_;
+
+    rclcpp::Subscription<std_msgs::msg::Empty>::SharedPtr sub_baudrate_request_;
+    rclcpp::Subscription<std_msgs::msg::UInt8>::SharedPtr sub_baudrate_setting_;
+    rclcpp::Subscription<std_msgs::msg::Empty>::SharedPtr sub_frequency_request_;
+    rclcpp::Subscription<std_msgs::msg::UInt8>::SharedPtr sub_frequency_setting_;
+    rclcpp::Subscription<std_msgs::msg::Empty>::SharedPtr sub_output_content_request_;
+    rclcpp::Subscription<std_msgs::msg::UInt8>::SharedPtr sub_output_content_setting_;
+    rclcpp::Subscription<std_msgs::msg::UInt8>::SharedPtr sub_standard_request_;
+    rclcpp::Subscription<std_msgs::msg::UInt8>::SharedPtr sub_standard_setting_;
+    rclcpp::Subscription<std_msgs::msg::UInt8>::SharedPtr sub_mode_request_;
+    rclcpp::Subscription<std_msgs::msg::UInt8>::SharedPtr sub_mode_setting_;
+    rclcpp::Subscription<std_msgs::msg::Empty>::SharedPtr sub_nmea_request_;
+    rclcpp::Subscription<std_msgs::msg::UInt8>::SharedPtr sub_nmea_setting_;
     // 保留的代码示例（当前未启用）：
-    // ros::Subscriber sub_cmd_exec_;
 
-    ros::Subscriber sub_gyro_bias_estimate_;
 
-    ros::Publisher imu_pub_, imu_pose_pub_, imu_marker_pub_, imu_path_pub_;
-    ros::Publisher imu_data_pub_, imu_all_data_pub_,
-        imu_gps_data_pub_, imu_gnss_data_pub_,
-        imu_status_pub_, imu_sensor_data_pub_;
-    ros::Publisher pub_cmd_exec_resp_;
+    rclcpp::Subscription<std_msgs::msg::String>::SharedPtr sub_gyro_bias_estimate_;
 
-    sensor_msgs::Imu g_imu_;
+    rclcpp::Publisher<sensor_msgs::msg::Imu>::SharedPtr imu_pub_;
+    rclcpp::Publisher<geometry_msgs::msg::PoseStamped>::SharedPtr imu_pose_pub_;
+    rclcpp::Publisher<visualization_msgs::msg::Marker>::SharedPtr imu_marker_pub_;
+    rclcpp::Publisher<nav_msgs::msg::Path>::SharedPtr imu_path_pub_;
+    rclcpp::Publisher<yesense_imu::msg::YesenseImuAllData>::SharedPtr imu_data_pub_;
+    rclcpp::Publisher<yesense_imu::msg::YesenseImuAllData>::SharedPtr imu_all_data_pub_;
+    rclcpp::Publisher<yesense_imu::msg::YesenseImuGpsData>::SharedPtr imu_gps_data_pub_;
+    rclcpp::Publisher<yesense_imu::msg::YesenseImuGnssData>::SharedPtr imu_gnss_data_pub_;
+    rclcpp::Publisher<yesense_imu::msg::YesenseImuStatus>::SharedPtr imu_status_pub_;
+    rclcpp::Publisher<yesense_imu::msg::YesenseImuSensorData>::SharedPtr imu_sensor_data_pub_;
+    rclcpp::Publisher<yesense_imu::msg::YesenseImuCmdResp>::SharedPtr pub_cmd_exec_resp_;
+
+    sensor_msgs::msg::Imu g_imu_;
     std::string tf_parent_frame_id_;
 	std::string tf_frame_id_;
 	std::string frame_id_;
@@ -164,21 +177,21 @@ private:
 
     // RingBuffer环形存储区，用于存储从串口中读出的数据
     std::string data_;
-    boost::mutex m_mutex_;  
+    boost::mutex m_mutex_;
     const int buffer_size_;
     boost::shared_ptr<boost::circular_buffer<char> > data_buffer_ptr_;
 
     //检校码
     uint8_t ck1_;
     uint8_t ck2_;
-    
+
     // spinOnce 使用的状态机变量。
     int mode_;
     int bytes_;
     int index_;
     int checksum_;
 
-    bool configured_;
+    std::atomic<bool> configured_;
 
     /* 用于时间同步。 */
     uint32_t last_sync_time;
@@ -191,7 +204,7 @@ private:
     std::map<uint32_t, std::string> gsp_raw;
 
     //查询参数返回值相关
-    boost::mutex m_response_mutex_;  
+    boost::mutex m_response_mutex_;
     bool wait_response_flag_;
     bool check_respose_flag_;
     int error_respose_cnt_;
