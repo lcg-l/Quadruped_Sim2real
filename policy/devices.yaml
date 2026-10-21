@@ -22,7 +22,7 @@ yesense_port: "/dev/ttyS7"
 yesense_baudrate: 460800
 imu_to_base_roll_deg: 90.0
 imu_to_base_pitch_deg: 0.0
-imu_to_base_yaw_deg: 0.0
+imu_to_base_yaw_deg: 90.0
 frame_id: "base_link"
 
 # 手柄优先使用此设备；模式切换改变 js 编号时，适配器扫描并重新识别受支持的设备。

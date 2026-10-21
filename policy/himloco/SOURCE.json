@@ -1,0 +1,39 @@
+{
+  "copied_at": "2026-10-13T02:56:13.740289+00:00",
+  "source_host": "192.168.98.22",
+  "source_user": "hightorque",
+  "source_directory": "/home/hightorque/Sim2real_master/policy/himloco",
+  "policy_name": "himloco",
+  "training_iteration": 5200,
+  "latest_runtime_log": "/home/hightorque/sim2real_logs/obs/himloco-2026-10-13-09-10-35.obslog",
+  "latest_runtime_model_sha256": "5b3b28c6a16f5c05e032760bcbcd6c854ef1ee6b8e769d4e4a40df7fe0c9f71b",
+  "source_provenance": "/home/hightorque/Sim2real_master/.backup/himloco-step5200-20261010-115136-authoritative/PROVENANCE.txt",
+  "copied_files": {
+    "config.yaml": {
+      "sha256": "d6fc91626d0434efe60dc9613e060ce244c56c3b146098966a4714611ef46dd8",
+      "size_bytes": 889
+    },
+    "metadata.yaml": {
+      "sha256": "5f6043f9f15358a6087590ae11916c6eacd3dbb94367c993d21807871fee8a28",
+      "size_bytes": 2615
+    },
+    "policy.onnx": {
+      "sha256": "5de5ef98ee9eb76f37c258f43af905234a4d67c2b3f647868beb3f94e37a9275",
+      "size_bytes": 994296
+    },
+    "policy.rknn": {
+      "sha256": "5b3b28c6a16f5c05e032760bcbcd6c854ef1ee6b8e769d4e4a40df7fe0c9f71b",
+      "size_bytes": 660464
+    },
+    "policy_compatible.onnx": {
+      "sha256": "5d725d1f8203feae282ba6c4f8c6d3cd2656e281ffd1d8a90e14ed8c79cf9eab",
+      "size_bytes": 995989
+    }
+  },
+  "checkpoint": {
+    "filename": "model_5200.pt",
+    "sha256": "3ad5bb0ce8c8bb08518c4e713fca3df550783447464153132ade0040fff0c67f",
+    "original_training_path": "/home/sunteng/Downloads/logs/rsl_rl/ri_4438_him/2026-10-09_19-16-21/model_5200.pt",
+    "copy_status": "missing: not found on deployment host or in searched local directories; original training path absent locally"
+  }
+}
