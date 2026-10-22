@@ -6,6 +6,7 @@
 #include <sensor_msgs/msg/joint_state.hpp>
 #include <geometry_msgs/msg/twist.hpp>
 #include <sim2real_msg/msg/joy.hpp>
+#include <yaml-cpp/yaml.h>
 
 #include <quadruped_fsm/control_state_machine.h>
 #include <quadruped_fsm/joystick_interpreter.h>
@@ -21,6 +22,7 @@
 #include "quadruped_deploy/obs_recorder.h"
 #include "quadruped_deploy/observation_synchronizer.h"
 #include "quadruped_deploy/safety_monitor.h"
+#include "quadruped_deploy/imu_calibration_ros.h"
 
 #include <algorithm>
 #include <array>
@@ -156,8 +158,11 @@ struct DeployConfig
     double stand_duration{3.0};
     double sit_duration{3.0};
     double cmd_vx_max{1.0};
+    double cmd_vx_min{-1.0};
     double cmd_vy_max{1.0};
+    double cmd_vy_min{-1.0};
     double cmd_wz_max{1.0};
+    double cmd_wz_min{-1.0};
     double command_timeout{0.20};
     double joystick_timeout{0.20};
     double imu_timeout{0.20};
@@ -197,6 +202,13 @@ struct DeployConfig
     double joy_vel_x_limit{1.0};
     double joy_vel_y_limit{1.0};
     double joy_ang_limit{1.0};
+    double joy_vel_x_min{-1.0};
+    double joy_vel_x_max{1.0};
+    double joy_vel_y_min{-1.0};
+    double joy_vel_y_max{1.0};
+    double joy_ang_min{-1.0};
+    double joy_ang_max{1.0};
+    bool joy_use_asymmetric_limits{false};
     bool joy_invert_vel_x{false};
     bool joy_invert_vel_y{false};
     bool joy_invert_ang{false};
@@ -208,6 +220,8 @@ struct DeployConfig
     std::string policy_config_path;
     std::string policy_model_path;
     std::string policy_metadata_path;
+    std::string imu_zero_config_path;
+    bool imu_startup_gate_enabled{false};
 
     bool loadFromRos(const rclcpp::Node::SharedPtr& nh)
     {
@@ -255,8 +269,12 @@ struct DeployConfig
         quadruped_common::param(nh, "stand_duration", stand_duration, stand_duration);
         quadruped_common::param(nh, "sit_duration", sit_duration, sit_duration);
         quadruped_common::param(nh, "cmd_vx_max", cmd_vx_max, cmd_vx_max);
+        joy_use_asymmetric_limits = quadruped_common::has_param(nh, "cmd_vx_min");
+        quadruped_common::param(nh, "cmd_vx_min", cmd_vx_min, -cmd_vx_max);
         quadruped_common::param(nh, "cmd_vy_max", cmd_vy_max, cmd_vy_max);
+        quadruped_common::param(nh, "cmd_vy_min", cmd_vy_min, -cmd_vy_max);
         quadruped_common::param(nh, "cmd_wz_max", cmd_wz_max, cmd_wz_max);
+        quadruped_common::param(nh, "cmd_wz_min", cmd_wz_min, -cmd_wz_max);
         quadruped_common::param(nh, "command/timeout_sec", command_timeout, command_timeout);
         quadruped_common::param(nh, "motor_protection/enabled", motor_protection_enabled,
                  motor_protection_enabled);
@@ -314,6 +332,14 @@ struct DeployConfig
         quadruped_common::param(nh, "joystick/vel_x_limit", joy_vel_x_limit, joy_vel_x_limit);
         quadruped_common::param(nh, "joystick/vel_y_limit", joy_vel_y_limit, joy_vel_y_limit);
         quadruped_common::param(nh, "joystick/ang_limit", joy_ang_limit, joy_ang_limit);
+        joy_use_asymmetric_limits = joy_use_asymmetric_limits ||
+                                    quadruped_common::has_param(nh, "joystick/vel_x_min");
+        quadruped_common::param(nh, "joystick/vel_x_min", joy_vel_x_min, -joy_vel_x_limit);
+        quadruped_common::param(nh, "joystick/vel_x_max", joy_vel_x_max, joy_vel_x_limit);
+        quadruped_common::param(nh, "joystick/vel_y_min", joy_vel_y_min, -joy_vel_y_limit);
+        quadruped_common::param(nh, "joystick/vel_y_max", joy_vel_y_max, joy_vel_y_limit);
+        quadruped_common::param(nh, "joystick/ang_min", joy_ang_min, -joy_ang_limit);
+        quadruped_common::param(nh, "joystick/ang_max", joy_ang_max, joy_ang_limit);
         quadruped_common::param(nh, "joystick/invert_vel_x", joy_invert_vel_x, joy_invert_vel_x);
         quadruped_common::param(nh, "joystick/invert_vel_y", joy_invert_vel_y, joy_invert_vel_y);
         quadruped_common::param(nh, "joystick/invert_ang", joy_invert_ang, joy_invert_ang);
@@ -390,8 +416,13 @@ struct DeployConfig
             imu_timeout > 0.0 && std::isfinite(motor_feedback_timeout) &&
             motor_feedback_timeout > 0.0 && std::isfinite(safety_monitor_hz) &&
             safety_monitor_hz > 0.0;
-        if (!finite_positive || cmd_vx_max < 0.0 || cmd_vy_max < 0.0 ||
-            cmd_wz_max < 0.0 || motor_position_threshold <= 0.0 ||
+        if (!finite_positive || !std::isfinite(cmd_vx_min) || !std::isfinite(cmd_vx_max) ||
+            !std::isfinite(cmd_vy_min) || !std::isfinite(cmd_vy_max) ||
+            !std::isfinite(cmd_wz_min) || !std::isfinite(cmd_wz_max) ||
+            cmd_vx_min > 0.0 || cmd_vx_max < 0.0 ||
+            cmd_vx_min > cmd_vx_max || cmd_vy_min > 0.0 || cmd_vy_max < 0.0 ||
+            cmd_vy_min > cmd_vy_max || cmd_wz_min > 0.0 || cmd_wz_max < 0.0 ||
+            cmd_wz_min > cmd_wz_max || motor_position_threshold <= 0.0 ||
             motor_velocity_threshold <= 0.0 || motor_startup_grace < 0.0 ||
             stop_repetitions_param <= 0 || !std::isfinite(joystick_timeout) ||
             joystick_timeout <= 0.0 || !std::isfinite(max_kp) || max_kp <= 0.0 ||
@@ -410,6 +441,20 @@ struct DeployConfig
             RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"), "[Config] invalid timing, limit, or safety parameter");
             return false;
         }
+        if (!std::isfinite(joy_vel_x_min) || !std::isfinite(joy_vel_x_max) ||
+            !std::isfinite(joy_vel_y_min) || !std::isfinite(joy_vel_y_max) ||
+            !std::isfinite(joy_ang_min) || !std::isfinite(joy_ang_max) ||
+            joy_vel_x_min > 0.0 || joy_vel_x_max < 0.0 || joy_vel_x_min > joy_vel_x_max ||
+            joy_vel_y_min > 0.0 || joy_vel_y_max < 0.0 || joy_vel_y_min > joy_vel_y_max ||
+            joy_ang_min > 0.0 || joy_ang_max < 0.0 || joy_ang_min > joy_ang_max) {
+            RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"),
+                         "[Config] joystick axis minimum/maximum values are invalid");
+            return false;
+        }
+        quadruped_common::param(nh, "imu_zero_config_path", imu_zero_config_path,
+                                std::string());
+        quadruped_common::param(nh, "imu_startup_gate_enabled",
+                                imu_startup_gate_enabled, imu_startup_gate_enabled);
         if (!poseWithinJointLimits(sit_angles, joint_lower, joint_upper, &error)) {
             RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"), "[Config] sit pose rejected: %s", error.c_str());
             return false;
@@ -571,6 +616,13 @@ public:
         joystick_config.vel_x_limit = config_.joy_vel_x_limit;
         joystick_config.vel_y_limit = config_.joy_vel_y_limit;
         joystick_config.ang_limit = config_.joy_ang_limit;
+        joystick_config.vel_x_min = config_.joy_vel_x_min;
+        joystick_config.vel_x_max = config_.joy_vel_x_max;
+        joystick_config.vel_y_min = config_.joy_vel_y_min;
+        joystick_config.vel_y_max = config_.joy_vel_y_max;
+        joystick_config.ang_min = config_.joy_ang_min;
+        joystick_config.ang_max = config_.joy_ang_max;
+        joystick_config.use_asymmetric_limits = config_.joy_use_asymmetric_limits;
         joystick_config.invert_vel_x = config_.joy_invert_vel_x;
         joystick_config.invert_vel_y = config_.joy_invert_vel_y;
         joystick_config.invert_ang = config_.joy_invert_ang;
@@ -587,6 +639,25 @@ public:
         SafetyMonitorConfig safety_config{};
         safety_config.imu_timeout_seconds = config_.imu_timeout;
         safety_monitor_ = SafetyMonitor(safety_config);
+
+        if (config_.imu_startup_gate_enabled && config_.imu_zero_config_path.empty()) {
+            RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"),
+                         "[IMU Zero] imu_zero_config_path is required for deployment");
+            return false;
+        }
+        if (config_.imu_startup_gate_enabled) {
+            try {
+                YAML::Node ignored;
+                const auto imu_config = ImuZeroConfig::load(config_.imu_zero_config_path, &ignored);
+                if (!waitForCalibratedImu(nh_, imu_config.timeout_sec, config_.imu_timeout)) {
+                    return false;
+                }
+            } catch (const std::exception& error) {
+                RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"),
+                             "[IMU Zero] configuration rejected: %s", error.what());
+                return false;
+            }
+        }
 
         backend_ = std::make_shared<RobotBackend>(config_.backendConfig(), nh_);
         RCLCPP_INFO(rclcpp::get_logger("quadruped_deploy"), "[Deploy] creating livelybot_serial::robot ...");
@@ -1123,12 +1194,12 @@ private:
             return;
         }
         quadruped_fsm::VelocityCommand command{};
-        command.vel_x = clampFinite(message->linear.x, -config_.cmd_vx_max,
-                                    config_.cmd_vx_max);
-        command.vel_y = clampFinite(message->linear.y, -config_.cmd_vy_max,
-                                    config_.cmd_vy_max);
-        command.ang = clampFinite(message->angular.z, -config_.cmd_wz_max,
-                                  config_.cmd_wz_max);
+        command.vel_x = std::clamp(finiteOrZero(message->linear.x),
+                                   config_.cmd_vx_min, config_.cmd_vx_max);
+        command.vel_y = std::clamp(finiteOrZero(message->linear.y),
+                                   config_.cmd_vy_min, config_.cmd_vy_max);
+        command.ang = std::clamp(finiteOrZero(message->angular.z),
+                                 config_.cmd_wz_min, config_.cmd_wz_max);
         std::lock_guard<std::mutex> lock(command_mutex_);
         external_command_ = command;
         external_command_updated_at_ = quadruped_common::system_now();

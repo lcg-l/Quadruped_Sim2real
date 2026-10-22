@@ -1,0 +1,33 @@
+# IMU zero: keep body level and still before every deployment.
+# Results are diagnostic only; every launch recalibrates. Quaternion: wxyz.
+# Gyro bias: rad/s in the mounted, uncalibrated body frame.
+schema_version: 1
+reference:
+  roll_deg: 0.0
+  pitch_deg: 0.0
+sampling:
+  warmup_sec: 2.0
+  duration_sec: 3.0
+  min_samples: 200
+  timeout_sec: 20.0
+  max_gap_sec: 0.2
+stationary:
+  max_gyro_norm_rad_s: 0.1
+  max_gyro_std_rad_s: 0.01
+  max_orientation_change_deg: 1.0
+  gravity_m_s2: 9.80665
+  max_accel_norm_error_m_s2: 0.5
+last_calibration:
+  valid: true
+  q_corrected_from_uncalibrated_wxyz:
+    - 0.99987888670419722
+    - -0.015558675159143987
+    - 0.00037351932471956385
+    - 5.8121697699142771e-06
+  gyro_bias_uncalibrated_rad_s:
+    - -0.00036938707877703919
+    - -0.0011502194677291467
+    - 0.00014155565380545812
+  timestamp_utc: 2026-10-22T09:35:27Z
+  sample_count: 602
+  duration_sec: 3.0050370099997963

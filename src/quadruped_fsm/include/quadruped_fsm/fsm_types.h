@@ -72,9 +72,17 @@ struct JoystickSnapshot
 struct JoystickConfig
 {
     double deadzone{0.10};
+    // Legacy symmetric limits remain supported for older callers.
     double vel_x_limit{1.0};
     double vel_y_limit{1.0};
     double ang_limit{1.0};
+    double vel_x_min{-1.0};
+    double vel_x_max{1.0};
+    double vel_y_min{-1.0};
+    double vel_y_max{1.0};
+    double ang_min{-1.0};
+    double ang_max{1.0};
+    bool use_asymmetric_limits{false};
     bool invert_vel_x{false};
     bool invert_vel_y{false};
     bool invert_ang{false};

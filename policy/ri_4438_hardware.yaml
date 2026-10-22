@@ -1,7 +1,9 @@
 robot:
   SDK_version: 2
   robot_name: "ri_4438"
-  # 端口身份由 policy/devices.yaml 中的 robot/Serial_Ports 显式稳定绑定决定。此处必须不设置 Serial_Type，否则 SDK 会回退到前缀扫描，并因该板枚举出 7 个控制器而拒绝启动。
+  # 端口身份改由 policy/devices.yaml 的 robot/Serial_Ports 显式稳定绑定决定。
+  # 这里必须不设置 Serial_Type，否则 SDK 会退回前缀扫描分支并因该板枚举出
+  # 7 个控制器而 fail closed。
   arm_dof: 0
   leg_dof: 3
   canport_error_output_flag: false
@@ -166,7 +168,7 @@ robot:
                 tor_upper: 10
                 tor_lower: -10
 
-# 部署到 ri_4438 的所有策略共用的机械映射。
+# Mechanical mapping shared by every policy deployed on HTDW-4438.
 joint_names: [
   "FL_hip_joint", "FL_thigh_joint", "FL_calf_joint",
   "FR_hip_joint", "FR_thigh_joint", "FR_calf_joint",
@@ -178,18 +180,19 @@ direction: [ 1,  1,  1,
             -1,  1,  1,
             -1, -1, -1]
 
-# 按照 URDF 关节约定表示的已标定电气零位。
-motor_zero_angles: [ 0.48,  0.9206, -2.5307,
-                    -0.48,  0.9206, -2.5307,
-                     0.48,  0.9206, -2.5307,
-                    -0.48,  0.9206, -2.5307]
+# Calibrated electrical zero expressed in the URDF joint convention.
+motor_zero_angles: [ 0.603,  0.920, -2.530,
+                    -0.603,  0.920, -2.530,
+                     0.603,  0.920, -2.530,
+                    -0.603,  0.920, -2.530]
 
 sit_angles: [0.0, 1.4, -2.45,
              0.0, 1.4, -2.45,
              0.0, 1.4, -2.45,
              0.0, 1.4, -2.45]
 
-# 控制器增益和限值属于机器人侧配置，与所选策略文件无关。
+# Controller gains and limits are robot-side values, independent of the
+# selected policy artifact.
 kp: [32.50652905356971, 32.50652905356971, 32.50652905356971,
      32.50652905356971, 32.50652905356971, 32.50652905356971,
      32.50652905356971, 32.50652905356971, 32.50652905356971,
@@ -199,7 +202,9 @@ kd: [2.06942991271352, 2.06942991271352, 2.06942991271352,
      2.06942991271352, 2.06942991271352, 2.06942991271352,
      2.06942991271352, 2.06942991271352, 2.06942991271352]
 
-# 站立时采用 RI-4438 HIM 训练和仿真迁移中的位置控制器。站立目标来自策略元数据 default_joint_position，即将 [0.0, 0.9, -1.8] 重复四次。
+# Match the RI-4438 HIM training/sim2sim position controller during stand.
+# The stand target itself comes from policy metadata default_joint_position:
+# [0.0, 0.9, -1.8] repeated four times.
 stand_kp: [32.50652905356971, 32.50652905356971, 32.50652905356971,
            32.50652905356971, 32.50652905356971, 32.50652905356971,
            32.50652905356971, 32.50652905356971, 32.50652905356971,
@@ -208,14 +213,10 @@ stand_kd: [2.06942991271352, 2.06942991271352, 2.06942991271352,
            2.06942991271352, 2.06942991271352, 2.06942991271352,
            2.06942991271352, 2.06942991271352, 2.06942991271352,
            2.06942991271352, 2.06942991271352, 2.06942991271352]
-sit_kp: [32.50652905356971, 32.50652905356971, 32.50652905356971,
-           32.50652905356971, 32.50652905356971, 32.50652905356971,
-           32.50652905356971, 32.50652905356971, 32.50652905356971,
-           32.50652905356971, 32.50652905356971, 32.50652905356971]
-sit_kd: [2.06942991271352, 2.06942991271352, 2.06942991271352,
-           2.06942991271352, 2.06942991271352, 2.06942991271352,
-           2.06942991271352, 2.06942991271352, 2.06942991271352,
-           2.06942991271352, 2.06942991271352, 2.06942991271352]
+sit_kp: [18.0, 18.0, 18.0, 18.0, 18.0, 18.0,
+         18.0, 18.0, 18.0, 18.0, 18.0, 18.0]
+sit_kd: [0.9, 0.9, 0.9, 0.9, 0.9, 0.9,
+         0.9, 0.9, 0.9, 0.9, 0.9, 0.9]
 
 joint_lower: [-1.50, -1.57, -2.53,
               -1.50, -1.57, -2.53,
@@ -228,7 +229,8 @@ joint_upper: [ 1.50,  3.49, -0.84,
 
 joint_damping: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
                 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
-# 位置 PD 部署基线禁用额外摩擦前馈。这些系数独立于上方电机 PD 的 kd 增益。
+# Disable extra friction feedforward for the position-PD deployment baseline.
+# These coefficients are separate from the motor PD kd gains above.
 joint_frictionloss: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
                      0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 
@@ -237,7 +239,11 @@ rl_hz: 50.0
 stand_duration: 3.0
 sit_duration: 3.0
 
-# 只有相应项目具备协议记录并在受支持机器人上完成台架验证后，才能修改这些开关。后端已选择参考项目的 control_type 12（0xB0）命令，但其在本机上的行为、力矩阈值和固件看门狗仍未经验证。保持 false 时，默认部署只进行诊断，不能给电机使能。
+# These gates must only be changed after the named item has a protocol record
+# and a supported-robot bench result. The backend now selects the reference
+# control_type 12 (0xB0) command, but its behavior on this robot, torque
+# thresholds, and the firmware watchdog remain unvalidated. Keeping these
+# false makes the default deployment diagnostics-only and unable to energize.
 runtime_validation:
   command_protocol_verified: false
   torque_limit_verified: false
