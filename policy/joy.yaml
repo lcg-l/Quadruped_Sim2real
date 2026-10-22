@@ -15,7 +15,7 @@ command:
 
 joystick:
   deadzone: 0.10
-  vel_x_limit: 1.0
+  vel_x_limit: 0.75
   vel_y_limit: 0.75
   ang_limit: 2.0
   invert_vel_x: false
