@@ -33,6 +33,11 @@ def flatten(data, prefix=''):
         elif isinstance(value, list):
             if not value:  # No untyped empty arrays in ROS 2; optional lists default empty.
                 continue
+            # The joystick adapter consumes these structured mappings from
+            # the YAML file itself; ROS 2 parameters only accept scalar
+            # arrays, so do not forward this adapter-owned description.
+            if name.startswith('teleop.') and name.endswith('.axis_mappings'):
+                continue
             if all(type(x) in (int, float) for x in value) and any(type(x) is float for x in value):
                 value = [float(x) for x in value]
             if len({type(x) for x in value}) != 1 or any(type(x) not in (str, bool, int, float) for x in value):

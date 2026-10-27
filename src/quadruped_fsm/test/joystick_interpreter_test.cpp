@@ -119,6 +119,29 @@ TEST(JoystickInterpreterTest, AxisInversionAndNonFiniteInputAreSafe)
     EXPECT_DOUBLE_EQ(command.ang, 0.0);
 }
 
+TEST(JoystickInterpreterTest, AsymmetricAxisLimitsShapeForwardAndReverseSeparately)
+{
+    JoystickConfig config{};
+    config.deadzone = 0.0;
+    config.use_asymmetric_limits = true;
+    config.vel_x_min = -0.5;
+    config.vel_x_max = 0.8;
+    config.vel_y_min = -0.4;
+    config.vel_y_max = 0.4;
+    config.ang_min = -0.5;
+    config.ang_max = 0.5;
+    JoystickInterpreter interpreter(config);
+
+    JoystickSnapshot snapshot{};
+    snapshot.left_y = 1.0;
+    snapshot.left_x = -1.0;
+    snapshot.right_x = -1.0;
+    const auto command = interpreter.velocityCommand(snapshot);
+    EXPECT_DOUBLE_EQ(command.vel_x, 0.8);
+    EXPECT_DOUBLE_EQ(command.vel_y, -0.4);
+    EXPECT_DOUBLE_EQ(command.ang, -0.5);
+}
+
 }  // 命名空间结束：quadruped_fsm
 
 namespace quadruped_fsm {

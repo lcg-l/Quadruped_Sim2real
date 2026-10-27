@@ -8,6 +8,8 @@ find_package(ament_cmake_python REQUIRED)
 ament_python_install_package(quadruped_deploy_launch)
 find_package(rclcpp REQUIRED)
 find_package(sensor_msgs REQUIRED)
+find_package(Eigen3 REQUIRED)
+find_package(yaml-cpp REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(std_msgs REQUIRED)
 find_package(sim2real_msg REQUIRED)
@@ -24,15 +26,30 @@ target_link_libraries(quadruped_deploy_support pthread)
 target_include_directories(quadruped_deploy_support PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include>)
+add_library(quadruped_imu_calibration STATIC
+  src/imu_calibration.cpp src/imu_calibration_ros.cpp)
+target_include_directories(quadruped_imu_calibration PUBLIC
+  ${EIGEN3_INCLUDE_DIRS}
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+  $<INSTALL_INTERFACE:include>)
+target_link_libraries(quadruped_imu_calibration yaml-cpp)
+ament_target_dependencies(quadruped_imu_calibration rclcpp sensor_msgs)
+set_target_properties(quadruped_imu_calibration PROPERTIES POSITION_INDEPENDENT_CODE ON)
 install(DIRECTORY include/ DESTINATION include)
 install(TARGETS quadruped_deploy_support EXPORT export_${PROJECT_NAME}
   ARCHIVE DESTINATION lib LIBRARY DESTINATION lib RUNTIME DESTINATION lib/${PROJECT_NAME})
+install(TARGETS quadruped_imu_calibration
+  ARCHIVE DESTINATION lib LIBRARY DESTINATION lib)
 ament_export_targets(export_${PROJECT_NAME} HAS_LIBRARY_TARGET)
 ament_export_dependencies(rclcpp sensor_msgs geometry_msgs sim2real_msg livelybot_serial
   quadruped_policy quadruped_fsm quadruped_common)
 add_executable(quadruped_deploy_node src/quadruped_deploy_node.cpp)
-target_link_libraries(quadruped_deploy_node quadruped_deploy_support)
+target_link_libraries(quadruped_deploy_node quadruped_deploy_support quadruped_imu_calibration)
 install(TARGETS quadruped_deploy_node RUNTIME DESTINATION lib/${PROJECT_NAME})
+add_executable(imu_calibration_node src/imu_calibration_node.cpp)
+target_link_libraries(imu_calibration_node quadruped_imu_calibration)
+ament_target_dependencies(imu_calibration_node rclcpp sensor_msgs)
+install(TARGETS imu_calibration_node RUNTIME DESTINATION lib/${PROJECT_NAME})
 set(SIM2REAL_POLICY_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../policy"
     CACHE PATH "Path to the shared Sim2Real policy tree")
 if(NOT EXISTS "${SIM2REAL_POLICY_SOURCE_DIR}/registry.yaml")
@@ -54,5 +71,7 @@ if(BUILD_TESTING)
   target_compile_definitions(quadruped_deploy_tests PRIVATE
     QUADRUPED_DEPLOY_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
   target_link_libraries(quadruped_deploy_tests quadruped_deploy_support)
+  ament_add_gtest(imu_calibration_tests test/imu_calibration_test.cpp)
+  target_link_libraries(imu_calibration_tests quadruped_imu_calibration)
 endif()
 ament_package()

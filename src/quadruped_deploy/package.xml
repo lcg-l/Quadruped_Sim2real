@@ -9,6 +9,8 @@
   <buildtool_depend>ament_cmake_python</buildtool_depend>
   <depend>rclcpp</depend>
   <depend>sensor_msgs</depend>
+  <depend>eigen</depend>
+  <depend>yaml-cpp</depend>
   <depend>geometry_msgs</depend>
   <depend>std_msgs</depend>
   <depend>sim2real_msg</depend>

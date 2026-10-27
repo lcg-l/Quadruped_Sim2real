@@ -19,6 +19,7 @@ def make_launch(mode):
         'policy_root': PathJoinSubstitution([FindPackageShare('quadruped_deploy'), 'policy']),
         'policy_name': 'himloco',
         'devices_config_path': PathJoinSubstitution([root, 'devices.yaml']),
+        'imu_zero_config_path': PathJoinSubstitution([root, 'imu_zero.yaml']),
     }
     if mode in ('deploy', 'feedback', 'set_zero'):
         defaults['hardware_config_path'] = PathJoinSubstitution([root, 'ri_4438_hardware.yaml'])
@@ -65,7 +66,12 @@ def make_launch(mode):
             if values['policy_name'] not in registry.get('policies', {}):
                 raise ValueError('policy_name is not registered: ' + values['policy_name'])
             node('yesense_imu', 'yesense_imu_node', devices, name='yesense_imu_node',
+                 remappings=[('imu/data', '/imu/data_uncalibrated')],
                  respawn=True, respawn_delay=3.0)
+            node('quadruped_deploy', 'imu_calibration_node', {
+                'imu_zero_config_path': values['imu_zero_config_path'],
+                'calibrate_only': False,
+            }, name='imu_calibration_node', required=True)
             params = {**devices, **load_parameters(values['hardware_config_path'],
                       values['joy_config_path'], values['safety_config_path'])}
             metadata = read_yaml(values['policy_metadata_path'])
@@ -76,6 +82,8 @@ def make_launch(mode):
             for key in ('policy_name', 'policy_config_path', 'policy_model_path', 'policy_metadata_path'):
                 params[key] = values[key]
             params.update({
+                'imu_zero_config_path': values['imu_zero_config_path'],
+                'imu_startup_gate_enabled': True,
                 'front_flip_enabled': boolean(values['front_flip_enabled']),
                 'flip_trajectory_dir': str(Path(values['policy_root']) / 'stage_wise_flips'),
                 'obs_logging.enabled': boolean(values['obs_logging_enabled']),
@@ -84,6 +92,14 @@ def make_launch(mode):
             })
             node('quadruped_deploy', 'quadruped_deploy_node', params,
                  name='quadruped_deploy_node', required=True)
+        elif mode == 'imu_zero':
+            node('yesense_imu', 'yesense_imu_node', devices, name='yesense_imu_node',
+                 remappings=[('imu/data', '/imu/data_uncalibrated')],
+                 respawn=True, respawn_delay=3.0)
+            node('quadruped_deploy', 'imu_calibration_node', {
+                'imu_zero_config_path': values['imu_zero_config_path'],
+                'calibrate_only': True,
+            }, name='imu_calibration_node', required=True)
         elif mode in ('feedback', 'set_zero'):
             params = {**devices, **load_parameters(values['hardware_config_path'])}
             if mode == 'feedback':

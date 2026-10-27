@@ -23,6 +23,24 @@ JoystickInterpreter::JoystickInterpreter(const JoystickConfig& config) noexcept
     if (!std::isfinite(config_.ang_limit) || config_.ang_limit < 0.0) {
         config_.ang_limit = 0.0;
     }
+    if (!std::isfinite(config_.vel_x_min) || !std::isfinite(config_.vel_x_max) ||
+        config_.vel_x_min > 0.0 || config_.vel_x_max < 0.0 ||
+        config_.vel_x_min > config_.vel_x_max) {
+        config_.vel_x_min = -config_.vel_x_limit;
+        config_.vel_x_max = config_.vel_x_limit;
+    }
+    if (!std::isfinite(config_.vel_y_min) || !std::isfinite(config_.vel_y_max) ||
+        config_.vel_y_min > 0.0 || config_.vel_y_max < 0.0 ||
+        config_.vel_y_min > config_.vel_y_max) {
+        config_.vel_y_min = -config_.vel_y_limit;
+        config_.vel_y_max = config_.vel_y_limit;
+    }
+    if (!std::isfinite(config_.ang_min) || !std::isfinite(config_.ang_max) ||
+        config_.ang_min > 0.0 || config_.ang_max < 0.0 ||
+        config_.ang_min > config_.ang_max) {
+        config_.ang_min = -config_.ang_limit;
+        config_.ang_max = config_.ang_limit;
+    }
 }
 
 double JoystickInterpreter::finiteAxis(const double value) noexcept
@@ -104,9 +122,22 @@ VelocityCommand JoystickInterpreter::velocityCommand(const JoystickSnapshot& sna
     const double yaw = applyDeadzone(snapshot.right_x, config_.deadzone);
 
     VelocityCommand command{};
-    command.vel_x = (config_.invert_vel_x ? -x : x) * config_.vel_x_limit;
-    command.vel_y = (config_.invert_vel_y ? -y : y) * config_.vel_y_limit;
-    command.ang = (config_.invert_ang ? -yaw : yaw) * config_.ang_limit;
+    const double x_axis = config_.invert_vel_x ? -x : x;
+    const double y_axis = config_.invert_vel_y ? -y : y;
+    const double yaw_axis = config_.invert_ang ? -yaw : yaw;
+    if (config_.use_asymmetric_limits) {
+        const auto scale = [](const double value, const double lower,
+                              const double upper) {
+            return value >= 0.0 ? value * upper : -value * lower;
+        };
+        command.vel_x = scale(x_axis, config_.vel_x_min, config_.vel_x_max);
+        command.vel_y = scale(y_axis, config_.vel_y_min, config_.vel_y_max);
+        command.ang = scale(yaw_axis, config_.ang_min, config_.ang_max);
+    } else {
+        command.vel_x = x_axis * config_.vel_x_limit;
+        command.vel_y = y_axis * config_.vel_y_limit;
+        command.ang = yaw_axis * config_.ang_limit;
+    }
     return command;
 }
 
