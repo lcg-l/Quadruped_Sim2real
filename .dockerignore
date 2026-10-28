@@ -1,9 +1,0 @@
-.git
-build
-devel
-install
-log
-logs
-.runtime
-**/__pycache__
-**/.pytest_cache

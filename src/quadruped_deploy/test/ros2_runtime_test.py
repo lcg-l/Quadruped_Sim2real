@@ -149,13 +149,16 @@ adapter.ros_main()
 
 
 def test_missing_hardware_fails_closed_with_real_configuration(ros_node, tmp_path):
-    params = load_parameters(ROOT / 'policy/devices.yaml', ROOT / 'policy/ri_4438_hardware.yaml',
-                             ROOT / 'policy/joy.yaml', ROOT / 'policy/safety.yaml')
+    params = load_parameters(ROOT / 'config/devices.yaml', ROOT / 'config/hardware.yaml',
+                             ROOT / 'robot/ri_4530/hardware/config.yaml',
+                             ROOT / 'robot/ri_4530/software/config.yaml',
+                             ROOT / 'config/joy.yaml')
     params['robot.Serial_Ports.ports'] = [f'/dev/serial/by-id/ROS2_SMOKE_MISSING_{i}' for i in range(4)]
-    bundle = ROOT / 'policy/himloco'
+    bundle = ROOT / 'robot/ri_4530/policy/locomotion'
     params.update(policy_name='himloco', policy_config_path=str(bundle / 'config.yaml'),
                   policy_model_path=str(bundle / 'policy.rknn'),
-                  policy_metadata_path=str(bundle / 'metadata.yaml'))
+                  policy_name='himloco', policy_config_path=str(bundle / 'config.yaml'),
+                  policy_model_path=str(bundle / 'policy.rknn'))
     path = tmp_path / 'params.yaml'
     path.write_text(yaml.safe_dump({'/**': {'ros__parameters': params}}))
     binary = os.environ.get('QUADRUPED_DEPLOY_EXECUTABLE') or executable('quadruped_deploy', 'quadruped_deploy_node')

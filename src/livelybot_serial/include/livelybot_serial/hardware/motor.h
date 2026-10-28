@@ -35,6 +35,8 @@ enum motor_type  // 注释掉的暂无力矩修正系数
     // m5047_20,
     // m5047_30,
     m5047_36,
+    m4530_30,
+    m5036_30,
     // m4438_08,
     // m4438_16,
     m4438_30,
@@ -69,9 +71,18 @@ const std::unordered_map<std::string, motor_type> motor_type2 =  // 注释掉的
     // {"5047_20", motor_type::m5047_20},
     // {"5047_30", motor_type::m5047_30},
     {"5047_36", motor_type::m5047_36},    // 老款5047_36力矩系数，
+    {"4530_30", motor_type::m4530_30},
+    {"4530", motor_type::m4530_30},
+    {"5036_30", motor_type::m5036_30},
+    {"5036", motor_type::m5036_30},
+    // Legacy 4438 configuration name. The 4530 hardware profile is
+    // wire-compatible with this SDK motor model until model reporting exists.
+    {"4438_30", motor_type::m4530_30},
+    {"4438", motor_type::m4530_30},
     // {"4438_8", motor_type::m4438_08},
     // {"4438_16", motor_type::m4438_16},
-    {"4438_30", motor_type::m4438_30},
+    // Keep the old enum below for source compatibility, but parse the legacy
+    // wire/configuration name as the new 4530 model above.
     {"4438_32", motor_type::m4438_32},
     // 保留的代码示例（当前未启用）：
     // {"7136_7", motor_type::m7136_07},
@@ -100,8 +111,9 @@ const std::unordered_map<motor_type, float> motor_tqe_adj =
     {motor_type::m4538_19,   0.4450f},
     {motor_type::m5047_09,   0.5330f},
     {motor_type::m5047_36,   0.4938f},
+    {motor_type::m4530_30,   0.5256f},
+    {motor_type::m5036_30,   0.5256f},
     {motor_type::m5047_36_2, 0.8030f},
-    {motor_type::m4438_30,   0.5256f},
     {motor_type::m4438_32,   0.5584f},
     {motor_type::m6056_36,   0.6770f},
     {motor_type::m7256_35,   0.6770f},

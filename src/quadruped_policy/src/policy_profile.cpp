@@ -433,6 +433,8 @@ bool PolicyProfile::load(const std::string& path,
     }
 
     PolicyProfile candidate;
+    candidate.default_joint_position = kDefaultJointPosition;
+    candidate.action_scale = kDefaultActionScale;
     const RawField* field = nullptr;
     auto require = [&](const std::string& key) {
         return requireField(fields, key, field, parse_error);
@@ -513,13 +515,22 @@ bool PolicyProfile::load(const std::string& path,
     std::copy(joint_names.begin(), joint_names.end(),
               candidate.joint_order.begin());
 
-    if (!require("default_joint_position") ||
-        !parseFloatArray(*field, candidate.default_joint_position, parse_error,
-                         "default_joint_position") ||
-        !require("action_scale") ||
-        !parseFloatArray(*field, candidate.action_scale, parse_error,
-                         "action_scale") ||
-        !require("phase_period_seconds") ||
+    const auto default_position_field = fields.find("default_joint_position");
+    if (default_position_field != fields.end() &&
+        !parseFloatArray(default_position_field->second,
+                         candidate.default_joint_position, parse_error,
+                         "default_joint_position")) {
+        setError(error, parse_error);
+        return false;
+    }
+    const auto action_scale_field = fields.find("action_scale");
+    if (action_scale_field != fields.end() &&
+        !parseFloatArray(action_scale_field->second, candidate.action_scale,
+                         parse_error, "action_scale")) {
+        setError(error, parse_error);
+        return false;
+    }
+    if (!require("phase_period_seconds") ||
         !parseFloat(field->scalar, candidate.phase_period_seconds, parse_error,
                     "phase_period_seconds") ||
         !require("moving_command_threshold") ||

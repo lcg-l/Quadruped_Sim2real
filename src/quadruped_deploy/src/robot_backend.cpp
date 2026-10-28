@@ -295,7 +295,7 @@ bool RobotBackend::sendTargets(const JointArray& target,
                                const JointArray& kd,
                                std::string* error)
 {
-    return sendTargetsImpl(target, kp, kd, 10.0, false, error);
+    return sendTargetsImpl(target, kp, kd, 10.0, false, false, error);
 }
 
 bool RobotBackend::sendFlipTargets(const JointArray& target, const JointArray& kp,
@@ -305,11 +305,25 @@ bool RobotBackend::sendFlipTargets(const JointArray& target, const JointArray& k
         if (error) *error = "invalid flip torque cap";
         return false;
     }
-    return sendTargetsImpl(target, kp, kd, torque_cap, true, error);
+    return sendTargetsImpl(target, kp, kd, torque_cap, true, false, error);
+}
+
+bool RobotBackend::sendTrackingTargets(const JointArray& target,
+                                       const JointArray& kp,
+                                       const JointArray& kd,
+                                       const double torque_limit,
+                                       std::string* error)
+{
+    if (!std::isfinite(torque_limit) || torque_limit <= 0.0 || torque_limit > 10.0) {
+        if (error) *error = "invalid tracking torque limit";
+        return false;
+    }
+    return sendTargetsImpl(target, kp, kd, torque_limit, false, true, error);
 }
 
 bool RobotBackend::sendTargetsImpl(const JointArray& target, const JointArray& kp,
                                    const JointArray& kd, double torque_cap, bool flip,
+                                   bool tracking,
                                    std::string* error)
 {
     if (error != nullptr) {
@@ -340,8 +354,8 @@ bool RobotBackend::sendTargetsImpl(const JointArray& target, const JointArray& k
 
     std::array<livelybot_serial::motor_pd_command, kMotorCount> commands{};
     for (std::size_t i = 0U; i < kMotorCount; ++i) {
-        if (kp[i] < 0.0 || kd[i] < 0.0 || kp[i] > (flip ? 80.0 : config_.max_kp) ||
-            kd[i] > (flip ? 3.0 : config_.max_kd)) {
+        if (kp[i] < 0.0 || kd[i] < 0.0 || kp[i] > ((flip || tracking) ? 80.0 : config_.max_kp) ||
+            kd[i] > ((flip || tracking) ? 3.0 : config_.max_kd)) {
             if (error != nullptr) {
                 *error = "motor gain violates safety ceiling at index " +
                          std::to_string(i);
@@ -366,16 +380,23 @@ bool RobotBackend::sendTargetsImpl(const JointArray& target, const JointArray& k
             }
             return false;
         }
-        const double joint_limit_margin = flip ? 0.35 : config_.feedback_joint_limit_margin;
-        if (target[i] < config_.joint_lower[i] - joint_limit_margin ||
-            target[i] > config_.joint_upper[i] + joint_limit_margin) {
+        const double joint_limit_margin = (flip || tracking) ? 0.35 : config_.feedback_joint_limit_margin;
+        const double target_lower = config_.joint_lower[i] - joint_limit_margin;
+        const double target_upper = config_.joint_upper[i] + joint_limit_margin;
+        if (!tracking && (target[i] < target_lower || target[i] > target_upper)) {
             if (error != nullptr) {
                 *error = "motor target violates joint limits at index " +
-                         std::to_string(i);
+                         std::to_string(i) +
+                         ": current=" + std::to_string(target[i]) +
+                         ", min=" + std::to_string(target_lower) +
+                         ", max=" + std::to_string(target_upper);
             }
             return false;
         }
-        // 匹配参考项目 sendUrdfTargets()：兼容余量内的目标先截断到实际 URDF 限位，再计算关节力矩，避免首个插值样本稍超限就使整个起立过程故障。
+        // Tracking targets are clipped to the actual URDF limit before PD.
+        // This preserves the hardware envelope while preventing a policy
+        // tracking overshoot from aborting the whole reference sequence.
+        // Ordinary and Stage_Wise flip targets remain rejected above.
         const double limited_target = flip ? target[i] : std::clamp(
             target[i], config_.joint_lower[i], config_.joint_upper[i]);
         const motor_back_t& feedback = snapshots[i].state;
@@ -398,19 +419,9 @@ bool RobotBackend::sendTargetsImpl(const JointArray& target, const JointArray& k
                              static_cast<double>(config_.direction[i]);
         }
 
-        double torque_feedforward = -config_.joint_damping[i] * joint_velocity;
-        constexpr double kFrictionDeadband = 0.1;
-        if (std::abs(joint_velocity) > kFrictionDeadband) {
-            torque_feedforward -= config_.joint_frictionloss[i] *
-                                  std::copysign(1.0, joint_velocity);
-        }
-        if (kp[i] == 0.0 && kd[i] == 0.0) {
-            torque_feedforward = 0.0;
-        }
-
         // 在主机计算 PD 并对完整关节力矩限幅，再转换到电机坐标的符号。板端增益为零，因此 0xB0 帧只执行该力矩，不再叠加一层 PD。
         const double requested_torque = kp[i] * (limited_target - urdf_position) -
-            kd[i] * joint_velocity + (flip ? 0.0 : torque_feedforward);
+                                        kd[i] * joint_velocity;
         const double commanded_torque = flip
             ? quadruped_fsm::flipTorque(requested_torque, joint_velocity, torque_cap)
             : std::clamp(requested_torque, -torque_cap, torque_cap);

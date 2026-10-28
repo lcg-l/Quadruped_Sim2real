@@ -52,8 +52,12 @@ TEST(DeployFsmIntegrationTest, OperatorSequenceMatchesRealRobotFlow)
     EXPECT_TRUE(output.reset_policy_context);
 
     output = machine.handle(ControlEvent::TOGGLE_RUN_REQUEST, healthy());
-    ASSERT_EQ(output.state, ControlState::STANDING_UP);
+    ASSERT_EQ(output.state, ControlState::FLIP_ACTIVE);
     EXPECT_FALSE(output.accept_policy_action);
+    EXPECT_FALSE(output.start_pose_interpolation);
+
+    output = machine.handle(ControlEvent::TOGGLE_RUN_REQUEST, healthy());
+    ASSERT_EQ(output.state, ControlState::RL_ACTIVE);
 
     output = machine.handle(ControlEvent::SIT_REQUEST, healthy());
     ASSERT_EQ(output.state, ControlState::LYING_DOWN);
@@ -96,8 +100,8 @@ TEST(DeployFsmIntegrationTest, ReferenceJoystickButtonsDriveReferenceTransitions
     EXPECT_EQ(interpreter.update(snapshot), ControlEvent::NONE);
     snapshot.lb_pressed = true;
     output = machine.handle(interpreter.update(snapshot), input);
-    ASSERT_EQ(output.state, ControlState::STANDING_UP);
-    EXPECT_TRUE(output.start_pose_interpolation);
+    ASSERT_EQ(output.state, ControlState::FLIP_ACTIVE);
+    EXPECT_FALSE(output.start_pose_interpolation);
 
     snapshot.lb_pressed = false;
     snapshot.rb_pressed = true;
@@ -206,7 +210,7 @@ TEST(DeployFsmIntegrationTest, PolicyHistoryAndActionScaleRemainContractCompatib
     quadruped_policy::PolicyProfile profile;
     std::string error;
     ASSERT_TRUE(quadruped_policy::PolicyProfile::load(
-        QUADRUPED_DEPLOY_SOURCE_DIR "/../../policy/himloco/config.yaml", "himloco", profile, &error)) << error;
+        QUADRUPED_DEPLOY_SOURCE_DIR "/../../robot/ri_4530/policy/locomotion/config.yaml", "himloco", profile, &error)) << error;
     const auto target = quadruped_policy::actionToJointPosition(
         action, profile.default_joint_position, profile.action_scale);
     EXPECT_FLOAT_EQ(target[0], 0.25F);

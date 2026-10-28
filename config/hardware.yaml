@@ -1,0 +1,27 @@
+# Joint order shared by the robot variants and their policy profiles.
+joint_names: [
+  "FL_hip_joint", "FL_thigh_joint", "FL_calf_joint",
+  "FR_hip_joint", "FR_thigh_joint", "FR_calf_joint",
+  "RL_hip_joint", "RL_thigh_joint", "RL_calf_joint",
+  "RR_hip_joint", "RR_thigh_joint", "RR_calf_joint"]
+
+direction: [ 1,  1,  1,
+             1, -1, -1,
+            -1,  1,  1,
+            -1, -1, -1]
+
+default_joint_position: [0.0, 0.9, -1.8, 0.0, 0.9, -1.8,
+                         0.0, 0.9, -1.8, 0.0, 0.9, -1.8]
+action_scale: [0.25, 0.5, 0.5, 0.25, 0.5, 0.5,
+               0.25, 0.5, 0.5, 0.25, 0.5, 0.5]
+
+# Shared deployment safety and feedback validation parameters.
+motor_protection:
+  enabled: true
+  timeout_sec: 0.15
+  position_threshold: 50.0
+  velocity_threshold: 100.0
+  startup_grace_sec: 1.0
+
+fsm:
+  require_healthy_imu_for_enable: true

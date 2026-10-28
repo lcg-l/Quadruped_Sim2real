@@ -2,15 +2,14 @@
 <package format="3">
   <name>quadruped_deploy</name>
   <version>0.1.0</version>
-  <description>ROS 2 RI-4438 deployment coordinator for the HIM policy and lifecycle FSM.</description>
+  <description>ROS 2 RI-4530/RI-5036 deployment coordinator for the HIM policy and lifecycle FSM.</description>
   <maintainer email="dev@example.com">dev</maintainer>
   <license>MIT</license>
   <buildtool_depend>ament_cmake</buildtool_depend>
   <buildtool_depend>ament_cmake_python</buildtool_depend>
+  <depend>quadruped_flip_policy</depend>
   <depend>rclcpp</depend>
   <depend>sensor_msgs</depend>
-  <depend>eigen</depend>
-  <depend>yaml-cpp</depend>
   <depend>geometry_msgs</depend>
   <depend>std_msgs</depend>
   <depend>sim2real_msg</depend>

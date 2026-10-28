@@ -22,3 +22,6 @@ __pycache__/
 
 /log/
 /.runtime/
+
+# 忽略临时文件
+temp/

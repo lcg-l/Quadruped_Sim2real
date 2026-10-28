@@ -44,6 +44,7 @@ private:
     ControlState state_{ControlState::PRONE_DISABLED};
     std::uint64_t generation_{1U};
     bool sit_after_flip_{false};
+    bool flip_motion_running_{false};
 };
 
 }  // 命名空间结束：quadruped_fsm

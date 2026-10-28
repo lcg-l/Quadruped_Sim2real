@@ -1,7 +1,7 @@
 # quadruped_deploy（ROS 2 Humble）
 
-`quadruped_deploy_node` 是 RI-4438 真机的唯一高层部署节点，保持 ROS 2
-Humble/ament 接口，运行 1 kHz 电机目标循环、50 Hz HIM 策略循环和 50 Hz 安全监视循环。
+`quadruped_deploy_node` 是 RI-4530/RI-5036 真机的唯一高层部署节点，保持 ROS 2
+Humble/ament 接口，运行 1 kHz 电机目标循环、50 Hz HIM 策略循环、50 Hz Flip Tracking 循环和 50 Hz 安全监视循环。
 
 ## 操作流程
 
@@ -12,7 +12,9 @@ Humble/ament 接口，运行 1 kHz 电机目标循环、50 Hz HIM 策略循环�
   -> LT + RT + Start：STAND_TRANSITION，3 s 平滑插值到站姿
   -> 插值完成后：STAND
   -> LT + RT + LB：RUN（只能从 STAND 进入）
-  -> LT + RT + LB：STAND_TRANSITION，再回到 STAND
+  -> LT + RT + LB：FLIP（特技准备态）
+  -> LT + RT + A：一次后空翻 Tracking，完成后保持 FLIP
+  -> LT + RT + LB：RUN
   -> LT + RT + RB：SIT_TRANSITION，3 s 平滑插值到趴姿
   -> 插值完成后：SIT
   -> Back 或 Center：stop_and_flush，IDLE
@@ -27,18 +29,30 @@ Start 和 RB 是保持型命令，LB 在释放或任一扳机释放后重新锁�
 策略包提供单帧 47 维、六帧 `frame_major_current_first` 历史（282 维）和 12 维动作输出。部署节点
 不做旧 observation scale 或二次归一化，动作使用
 `default_joint + action * [0.25, 0.5, 0.5] x 4`。模型和 metadata 路径由
-`deploy_ri_4438.launch.py` 注入。模型不存在、
+`deploy_ri_4530.launch.py` 注入。模型不存在、
 形状错误或 metadata 不匹配时节点仍可启动到非 RL 状态，但 LB 不会进入 RL。
+
+Flip 是独立策略，不使用上述 282 维合同。其运行模型为
+`policy_root/flip/flip.rknn`，参考文件为 `policy_root/flip/backflip_reference.csv`，输入
+`float32 [1,69]`，输出 `float32 [1,12]`，参考数据为 131 帧、50 Hz。Flip 文件缺失或 runner 初始化失败时，
+节点不会接受进入 FLIP 或触发 A 后空翻。FLIP 中 B/X/Y 当前只保留方向事件桩。
+Flip 的默认姿态、动作缩放、Kp/Kd 和力矩上限由同目录的 `config.yaml` 与 `metadata.yaml`
+共同提供并在启动时交叉校验；部署节点不再维护第二份 Flip 数值参数。启用观测日志时，
+每次 Flip 还会在 `obs_logging/save_path` 写入 `flip-*.csv`，包含实际 69 维输入、12 维原始动作、
+参考帧、真实反馈和目标角，用于逐帧复现部署行为。
 
 ## ROS 接口
 
 - 订阅：`/imu/data`、`/joy_msg`、`/cmd_vel`
 - 发布：`qd_motor_state`、`qd_motor_target`
 - 共享设备参数：`policy_root/devices.yaml`
-- 机器人参数：`policy_root/ri_4438_hardware.yaml`
+- 机器人电机参数：`robot/<robot_name>/hardware/config.yaml`
 - 手柄与命令参数：`policy_root/joy.yaml`
-- 安全参数：`policy_root/safety.yaml`
+- 共享关节顺序与安全参数：`config/hardware.yaml`
+- 型号专用电机与 PD 参数：`robot/<robot_name>/hardware/config.yaml`
+- 型号专用姿态、关节限位与循环频率：`robot/<robot_name>/software/config.yaml`
 - HIM profile 与模型：`policy_root/policy_name/`
+- Flip 模型与参考：`policy_root/flip/`
 
 `/cmd_vel` 是 ROS 命令发布器的兼容回退；默认优先使用 `/joy_msg` 的直接摇杆值。
 命令超过 `command/timeout_sec` 后自动归零。
@@ -62,17 +76,16 @@ Start 和 RB 是保持型命令，LB 在释放或任一扳机释放后重新锁�
 目标环境为 Ubuntu 22.04 / ROS 2 Humble，使用原生 ament/colcon 构建：
 
 ```bash
-./build.sh --test
+./scripts/build.sh --test
 source install/setup.bash
-ros2 launch quadruped_deploy deploy_ri_4438.launch.py --show-args
+ros2 launch quadruped_deploy deploy_ri_4530.launch.py --show-args
 ```
 
 迁移测试与硬件验证边界见 [迁移说明](../../docs/ros2_migration.md)。
 ARM/RKNN 实际推理、串口/CAN 与电机起停仍须在目标板验收。
 
-源码态使用仓库根 `scripts/deploy.sh`，脚本会把仓库根 `policy/` 作为
-`policy_root` 传给 launch。安装态的 launch 默认从
-`share/quadruped_deploy/policy/` 加载同一目录树。
+源码态使用仓库根 `scripts/deploy.sh`，脚本会把 `config/` 和选定的 `robot/<robot_name>/` 传给 launch。
+安装态的 launch 默认从 `share/quadruped_deploy/config/` 和 `share/quadruped_deploy/robot/` 加载目录树。
 
 当前串口通过 devices.yaml 的显式稳定路径与 serial_id 绑定；SDK 仍支持 Serial_Type 前缀发现。
 手柄 dev 可以使用实机稳定路径。执行器和 RL gate 默认全部为 `false`。此外，当前 ONNX SHA256 为
@@ -80,5 +93,5 @@ ARM/RKNN 实际推理、串口/CAN 与电机起停仍须在目标板验收。
 声明的源 ONNX 哈希、兼容 ONNX、RKNN 和 metadata 已在转换批次内绑定。源 ONNX 中的 opset-18 `ReduceL2`
 已在转换图中等价改写为 `Mul -> ReduceSum -> Sqrt`（`policy_compatible.onnx`）。
 当前板端 Runtime 为 2.3.2、驱动为 0.9.8；生产 `RknnPolicyRunner` 与独立 C API
-已通过 1206 帧无动力回放，与 ONNX 对比最大绝对偏差 0.00677。运行库来源及哈希见
-`rknn/runtime_version.json`；无动力推理验证不代替实机运动验收。
+已通过 1206 帧无动力回放，与 ONNX 对比最大绝对偏差 0.00677。运行库版本见
+`src/quadruped_policy/rknn/runtime_version.json`；无动力推理验证不代替实机运动验收。

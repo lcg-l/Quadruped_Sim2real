@@ -46,8 +46,6 @@ struct RobotBackendConfig
     JointArray motor_zero_angles{};
     JointArray joint_lower{};
     JointArray joint_upper{};
-    JointArray joint_damping{};
-    JointArray joint_frictionloss{};
     std::array<bool, 256U> allowed_feedback_modes{};
     double max_kp{0.0};
     double max_kd{0.0};
@@ -95,6 +93,10 @@ public:
                          const JointArray& kd, double torque_cap,
                          std::string* error = nullptr);
 
+    bool sendTrackingTargets(const JointArray& target, const JointArray& kp,
+                             const JointArray& kd, double torque_limit,
+                             std::string* error = nullptr);
+
     bool stopAndFlush(unsigned int repetitions = 3U);
 
     bool feedbackHealthy(double now_seconds,
@@ -106,6 +108,7 @@ public:
 private:
     bool sendTargetsImpl(const JointArray& target, const JointArray& kp,
                          const JointArray& kd, double torque_cap, bool flip,
+                         bool tracking,
                          std::string* error);
 
     static bool finiteArray(const JointArray& values) noexcept;

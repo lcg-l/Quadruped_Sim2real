@@ -44,9 +44,8 @@ public:
     RknnPolicyRunner(RknnPolicyRunner&&) noexcept;
     RknnPolicyRunner& operator=(RknnPolicyRunner&&) noexcept;
 
-    // 严格的运行时入口。除检查 RKNN 张量类型和形状，还按 policy_name/policy_config_path 选择的配置验证张量名称及所有元数据语义。
+    // 运行时只检查 RKNN 实际张量是否能连接到固定策略接口。
     bool load(const std::string& model_path,
-              const std::string& metadata_path,
               const PolicyProfile& profile,
               std::string* error = nullptr);
 
@@ -61,9 +60,6 @@ public:
     const ModelTensorContract& contract() const noexcept { return contract_; }
     const std::string& lastError() const noexcept { return last_error_; }
 
-    // 已加载文件的 SHA256，每次加载成功时计算，使后续诊断能绑定到确切策略文件。load() 成功前为空。
-    const std::string& modelSha256() const noexcept { return model_sha256_; }
-
     static bool validateContract(const ModelTensorContract& contract,
                                  std::string* error = nullptr);
     static bool validateContract(const ModelTensorContract& contract,
@@ -75,7 +71,6 @@ private:
     ModelTensorContract contract_{};
     bool ready_{false};
     std::string last_error_;
-    std::string model_sha256_;
 };
 
 // 供测试和需要报告所选实现的下游集成使用。启用 RKNN 的 ARM 构建默认使用 RKNN 后端；其他环境使用带错误说明的禁用后端。

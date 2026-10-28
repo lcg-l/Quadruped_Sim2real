@@ -2,7 +2,7 @@
 <package format="3">
   <name>livelybot_bringup</name>
   <version>0.1.0</version>
-  <description>Minimal motor utilities (set_zero, feedback) for ri_4438 quadruped.</description>
+  <description>Minimal motor utilities (set_zero, feedback) for ri_4530 quadruped.</description>
   <maintainer email="dev@example.com">dev</maintainer>
   <license>MIT</license>
   <buildtool_depend>ament_cmake</buildtool_depend>

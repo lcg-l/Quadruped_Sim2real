@@ -4,7 +4,7 @@ project(quadruped_policy)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 find_package(ament_cmake REQUIRED)
-set(QUADRUPED_POLICY_RKNN_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../rknn"
+set(QUADRUPED_POLICY_RKNN_DIR "${CMAKE_CURRENT_SOURCE_DIR}/rknn"
     CACHE PATH "RKNN runtime directory (rknn_api.h and librknnrt.so)")
 set(_rknn_default OFF)
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|arm)" AND
