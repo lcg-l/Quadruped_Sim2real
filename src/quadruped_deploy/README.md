@@ -36,6 +36,10 @@ Flip 是独立策略，不使用上述 282 维合同。其运行模型为
 `policy_root/flip/flip.rknn`，参考文件为 `policy_root/flip/backflip_reference.csv`，输入
 `float32 [1,69]`，输出 `float32 [1,12]`，参考数据为 131 帧、50 Hz。Flip 文件缺失或 runner 初始化失败时，
 节点不会接受进入 FLIP 或触发 A 后空翻。FLIP 中 B/X/Y 当前只保留方向事件桩。
+Flip 的默认姿态、动作缩放、Kp/Kd 和力矩上限由同目录的 `config.yaml` 与 `metadata.yaml`
+共同提供并在启动时交叉校验；部署节点不再维护第二份 Flip 数值参数。启用观测日志时，
+每次 Flip 还会在 `obs_logging/save_path` 写入 `flip-*.csv`，包含实际 69 维输入、12 维原始动作、
+参考帧、真实反馈和目标角，用于逐帧复现部署行为。
 
 ## ROS 接口
 

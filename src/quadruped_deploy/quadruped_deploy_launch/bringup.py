@@ -22,6 +22,8 @@ def make_launch(mode):
         'imu_zero_config_path': PathJoinSubstitution([root, 'imu_zero.yaml']),
         'flip_policy_model_path': PathJoinSubstitution([root, 'flip', 'flip.rknn']),
         'flip_reference_path': PathJoinSubstitution([root, 'flip', 'backflip_reference.csv']),
+        'flip_policy_config_path': PathJoinSubstitution([root, 'flip', 'config.yaml']),
+        'flip_policy_metadata_path': PathJoinSubstitution([root, 'flip', 'metadata.yaml']),
     }
     if mode in ('deploy', 'feedback', 'set_zero'):
         defaults['hardware_config_path'] = PathJoinSubstitution([root, 'ri_4438_hardware.yaml'])
@@ -84,6 +86,8 @@ def make_launch(mode):
             for key in ('policy_name', 'policy_config_path', 'policy_model_path', 'policy_metadata_path',
                         'flip_policy_model_path', 'flip_reference_path'):
                 params[key] = values[key]
+            params['flip_policy_config_path'] = values['flip_policy_config_path']
+            params['flip_policy_metadata_path'] = values['flip_policy_metadata_path']
             params.update({
                 'imu_zero_config_path': values['imu_zero_config_path'],
                 'imu_startup_gate_enabled': True,
