@@ -381,11 +381,15 @@ bool RobotBackend::sendTargetsImpl(const JointArray& target, const JointArray& k
             return false;
         }
         const double joint_limit_margin = (flip || tracking) ? 0.35 : config_.feedback_joint_limit_margin;
-        if (target[i] < config_.joint_lower[i] - joint_limit_margin ||
-            target[i] > config_.joint_upper[i] + joint_limit_margin) {
+        const double target_lower = config_.joint_lower[i] - joint_limit_margin;
+        const double target_upper = config_.joint_upper[i] + joint_limit_margin;
+        if (target[i] < target_lower || target[i] > target_upper) {
             if (error != nullptr) {
                 *error = "motor target violates joint limits at index " +
-                         std::to_string(i);
+                         std::to_string(i) +
+                         ": current=" + std::to_string(target[i]) +
+                         ", min=" + std::to_string(target_lower) +
+                         ", max=" + std::to_string(target_upper);
             }
             return false;
         }
