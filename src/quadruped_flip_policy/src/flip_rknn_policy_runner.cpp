@@ -112,6 +112,37 @@ std::array<float, 9U> quaternionToRotation(const Quaternion& q)
              1.0F - 2.0F * (x * x + y * y)}};
 }
 
+std::array<float, 9U> multiplyRotation(const std::array<float, 9U>& left,
+                                       const std::array<float, 9U>& right)
+{
+    std::array<float, 9U> result{};
+    for (std::size_t row = 0U; row < 3U; ++row) {
+        for (std::size_t col = 0U; col < 3U; ++col) {
+            for (std::size_t axis = 0U; axis < 3U; ++axis) {
+                result[row * 3U + col] +=
+                    left[row * 3U + axis] * right[axis * 3U + col];
+            }
+        }
+    }
+    return result;
+}
+
+std::array<float, 9U> transposeRotation(const std::array<float, 9U>& rotation)
+{
+    return {{rotation[0U], rotation[3U], rotation[6U],
+             rotation[1U], rotation[4U], rotation[7U],
+             rotation[2U], rotation[5U], rotation[8U]}};
+}
+
+std::array<float, 9U> yawRotation(float yaw)
+{
+    const float cosine = std::cos(yaw);
+    const float sine = std::sin(yaw);
+    return {{cosine, -sine, 0.0F,
+             sine, cosine, 0.0F,
+             0.0F, 0.0F, 1.0F}};
+}
+
 }  // namespace
 
 FlipRknnPolicyRunner::FlipRknnPolicyRunner() = default;
@@ -362,15 +393,23 @@ bool FlipRknnPolicyRunner::step(const Observation& observation, StepResult& resu
     }
     const ReferenceFrame& reference = reference_[frame_];
     const auto reference_rotation = quaternionToRotation(reference.body_quaternion);
+    // Match tracking/ri_4438's motion_anchor_ori_b contract. The training
+    // environment removes the arbitrary global yaw difference before forming
+    // the reference pose in the robot body frame. IMU zeroing intentionally
+    // preserves heading, so omitting this step feeds the policy the robot's
+    // installation yaw and can produce out-of-distribution actions on frame 0.
+    const auto actual_transpose = transposeRotation(observation.actual_rotation);
+    const auto actual_to_reference = multiplyRotation(
+        observation.actual_rotation, transposeRotation(reference_rotation));
+    const float yaw = std::atan2(actual_to_reference[3U], actual_to_reference[0U]);
+    const auto aligned_reference = multiplyRotation(
+        yawRotation(yaw), reference_rotation);
+    const auto relative_rotation = multiplyRotation(
+        actual_transpose, aligned_reference);
     std::array<float, 6U> orientation{};
     for (std::size_t row = 0U; row < 3U; ++row) {
         for (std::size_t col = 0U; col < 2U; ++col) {
-            float value = 0.0F;
-            for (std::size_t axis = 0U; axis < 3U; ++axis) {
-                value += observation.actual_rotation[axis * 3U + row] *
-                         reference_rotation[axis * 3U + col];
-            }
-            orientation[row * 2U + col] = value;
+            orientation[row * 2U + col] = relative_rotation[row * 3U + col];
         }
     }
     std::array<float, kObservationSize> input{};

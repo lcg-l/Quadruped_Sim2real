@@ -383,7 +383,7 @@ bool RobotBackend::sendTargetsImpl(const JointArray& target, const JointArray& k
         const double joint_limit_margin = (flip || tracking) ? 0.35 : config_.feedback_joint_limit_margin;
         const double target_lower = config_.joint_lower[i] - joint_limit_margin;
         const double target_upper = config_.joint_upper[i] + joint_limit_margin;
-        if (target[i] < target_lower || target[i] > target_upper) {
+        if (!tracking && (target[i] < target_lower || target[i] > target_upper)) {
             if (error != nullptr) {
                 *error = "motor target violates joint limits at index " +
                          std::to_string(i) +
@@ -393,7 +393,10 @@ bool RobotBackend::sendTargetsImpl(const JointArray& target, const JointArray& k
             }
             return false;
         }
-        // 匹配参考项目 sendUrdfTargets()：兼容余量内的目标先截断到实际 URDF 限位，再计算关节力矩，避免首个插值样本稍超限就使整个起立过程故障。
+        // Tracking targets are clipped to the actual URDF limit before PD.
+        // This preserves the hardware envelope while preventing a policy
+        // tracking overshoot from aborting the whole reference sequence.
+        // Ordinary and Stage_Wise flip targets remain rejected above.
         const double limited_target = flip ? target[i] : std::clamp(
             target[i], config_.joint_lower[i], config_.joint_upper[i]);
         const motor_back_t& feedback = snapshots[i].state;
