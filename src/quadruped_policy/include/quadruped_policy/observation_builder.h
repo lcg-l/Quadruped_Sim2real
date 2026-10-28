@@ -8,7 +8,7 @@
 namespace quadruped_policy
 {
 
-// 严格按照 ri_4438_him_env_cfg.py 构造策略观测帧。此类不归一化、不裁剪，也不添加训练噪声；导出的 ONNX 图自带观测归一化，真实传感器提供未经噪声扰动的值。
+// 严格按照 RI-4530/RI-5036 HIM 环境合同构造策略观测帧。此类不归一化、不裁剪，也不添加训练噪声；导出的 ONNX 图自带观测归一化。
 class ObservationBuilder
 {
 public:

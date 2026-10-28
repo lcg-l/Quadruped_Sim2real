@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# 验证 policy/himloco/policy.onnx，并转换为 RK3588 使用的模型。
+# 验证选定机器人 locomotion profile 下的 policy.onnx，并转换为 RK3588 使用的模型。
 set -Eeuo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 CONVERTER="$ROOT_DIR/tools/model_convert/onnx2rknn.py"
-POLICY_DIR="$ROOT_DIR/policy/himloco"
+POLICY_DIR="${POLICY_DIR:-$ROOT_DIR/robot/ri_4530/policy/locomotion}"
 
 ONNX_PATH="$POLICY_DIR/policy.onnx"
 RKNN_PATH="$POLICY_DIR/policy.rknn"
@@ -33,7 +33,7 @@ only after ONNX compatibility and RKNN Toolkit simulator parity pass.
   --dry-run            resolve and print planned work only
   --skip-checker       skip onnx.checker; ABI/CPU checks remain mandatory
   --allow-output-outside-policy
-                       permit an explicit test output outside policy/himloco
+                       permit an explicit test output outside the default policy directory
   -h, --help           show this help
 EOF
 }

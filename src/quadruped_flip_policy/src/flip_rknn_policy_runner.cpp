@@ -218,7 +218,6 @@ bool FlipRknnPolicyRunner::loadReference(const std::string& path, std::string* e
 bool FlipRknnPolicyRunner::load(const std::string& model_path,
                                 const std::string& reference_csv,
                                 const std::string& config_path,
-                                const std::string& metadata_path,
                                 std::string* error)
 {
     ready_ = false;
@@ -227,7 +226,7 @@ bool FlipRknnPolicyRunner::load(const std::string& model_path,
     last_input_.fill(0.0F);
     frame_ = 0U;
     last_action_.fill(0.0F);
-    if (!loadContract(config_path, metadata_path, model_path, reference_csv, error)) return false;
+    if (!loadContract(config_path, model_path, reference_csv, error)) return false;
     if (!loadReference(reference_csv, error)) return false;
 
     std::ifstream file(model_path, std::ios::binary | std::ios::ate);
@@ -274,17 +273,14 @@ bool FlipRknnPolicyRunner::load(const std::string& model_path,
 }
 
 bool FlipRknnPolicyRunner::loadContract(const std::string& config_path,
-                                        const std::string& metadata_path,
                                         const std::string& model_path,
                                         const std::string& reference_csv,
                                         std::string* error)
 {
     try {
         const YAML::Node config = YAML::LoadFile(config_path);
-        const YAML::Node metadata = YAML::LoadFile(metadata_path);
-        if (config["policy_name"].as<std::string>() != "ri4438_backflip_tracking" ||
-            metadata["policy_name"].as<std::string>() != "ri4438_backflip_tracking") {
-            if (error) *error = "flip config/metadata policy_name mismatch";
+        if (config["policy_name"].as<std::string>() != "ri4438_backflip_tracking") {
+            if (error) *error = "flip config policy_name mismatch";
             return false;
         }
         if (config["input_shape"].as<std::vector<int>>() != std::vector<int>{1, 69} ||
@@ -295,11 +291,6 @@ bool FlipRknnPolicyRunner::loadContract(const std::string& config_path,
         if (config["runtime_model"].as<std::string>() != std::string(model_path).substr(std::string(model_path).find_last_of("/\\") + 1) ||
             config["reference_csv"].as<std::string>() != std::string(reference_csv).substr(std::string(reference_csv).find_last_of("/\\") + 1)) {
             if (error) *error = "flip config artifact names do not match loaded paths";
-            return false;
-        }
-        if (metadata["rknn_model"].as<std::string>() != config["runtime_model"].as<std::string>() ||
-            metadata["reference_csv"].as<std::string>() != config["reference_csv"].as<std::string>()) {
-            if (error) *error = "flip metadata artifact names do not match config";
             return false;
         }
         policy_hz_ = config["policy_hz"].as<float>();
@@ -315,33 +306,6 @@ bool FlipRknnPolicyRunner::loadContract(const std::string& config_path,
         kp_ = config["kp"].as<float>();
         kd_ = config["kd"].as<float>();
         torque_limit_ = config["torque_limit_nm"].as<float>();
-        JointArray metadata_default{};
-        Action metadata_scale{};
-        if (!readArray(metadata, "default_joint_position", metadata_default, error) ||
-            !readArray(metadata, "action_scale", metadata_scale, error) ||
-            !sameArray(default_position_, metadata_default) || !sameArray(action_scale_, metadata_scale) ||
-            !sameFloat(kp_, metadata["kp"].as<float>()) || !sameFloat(kd_, metadata["kd"].as<float>()) ||
-            !sameFloat(torque_limit_, metadata["torque_limit_nm"].as<float>())) {
-            if (error) *error = "flip config and metadata runtime parameters differ";
-            return false;
-        }
-        if (metadata["action_input_name"].as<std::string>() != "obs" ||
-            metadata["action_output_name"].as<std::string>() != "actions" ||
-            metadata["reference_frame_count"].as<int>() != 131) {
-            if (error) *error = "flip metadata tensor/reference contract is invalid";
-            return false;
-        }
-        const YAML::Node joint_order = metadata["joint_order"];
-        if (!joint_order || !joint_order.IsSequence() || joint_order.size() != kJointCount) {
-            if (error) *error = "flip metadata joint_order must contain 12 joints";
-            return false;
-        }
-        for (std::size_t i = 0; i < kJointCount; ++i) {
-            if (joint_order[i].as<std::string>() != kJointNames[i]) {
-                if (error) *error = "flip metadata joint_order does not match deployment order at index " + std::to_string(i);
-                return false;
-            }
-        }
     } catch (const YAML::Exception& exception) {
         if (error) *error = std::string("failed to load flip config/metadata: ") + exception.what();
         return false;

@@ -11,7 +11,8 @@ read -r deploy_pid < "$PID_FILE"
 if [[ ! "$deploy_pid" =~ ^[1-9][0-9]*$ ]]; then echo 'ERROR: invalid deployment PID file.' >&2; exit 1; fi
 if [[ ! -r "/proc/$deploy_pid/cmdline" ]]; then rm -f "$PID_FILE"; echo '[stop] Deployment already exited.'; exit 0; fi
 command_line="$(tr '\0' ' ' < "/proc/$deploy_pid/cmdline")"
-if [[ "$command_line" != *'ros2 launch quadruped_deploy deploy_ri_4438.launch.py'* ]]; then
+if [[ "$command_line" != *'ros2 launch quadruped_deploy deploy_ri_4530.launch.py'* &&
+      "$command_line" != *'ros2 launch quadruped_deploy deploy_ri_4438.launch.py'* ]]; then
   echo 'ERROR: PID no longer belongs to the deployment; refusing to signal it.' >&2; exit 1
 fi
 timeout_seconds="${STOP_ROS_GRACE_SECONDS:-15}"

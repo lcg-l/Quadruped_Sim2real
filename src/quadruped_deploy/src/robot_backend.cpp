@@ -419,19 +419,9 @@ bool RobotBackend::sendTargetsImpl(const JointArray& target, const JointArray& k
                              static_cast<double>(config_.direction[i]);
         }
 
-        double torque_feedforward = -config_.joint_damping[i] * joint_velocity;
-        constexpr double kFrictionDeadband = 0.1;
-        if (std::abs(joint_velocity) > kFrictionDeadband) {
-            torque_feedforward -= config_.joint_frictionloss[i] *
-                                  std::copysign(1.0, joint_velocity);
-        }
-        if (kp[i] == 0.0 && kd[i] == 0.0) {
-            torque_feedforward = 0.0;
-        }
-
         // 在主机计算 PD 并对完整关节力矩限幅，再转换到电机坐标的符号。板端增益为零，因此 0xB0 帧只执行该力矩，不再叠加一层 PD。
         const double requested_torque = kp[i] * (limited_target - urdf_position) -
-            kd[i] * joint_velocity + ((flip || tracking) ? 0.0 : torque_feedforward);
+                                        kd[i] * joint_velocity;
         const double commanded_torque = flip
             ? quadruped_fsm::flipTorque(requested_torque, joint_velocity, torque_cap)
             : std::clamp(requested_torque, -torque_cap, torque_cap);

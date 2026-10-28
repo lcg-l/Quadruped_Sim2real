@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""验证已固定版本的 RI-4438 HIM ONNX 策略，并转换为 RKNN。"""
+"""验证已固定版本的 RI-4530/RI-5036 HIM ONNX 策略，并转换为 RKNN。"""
 
 from __future__ import annotations
 
@@ -36,7 +36,7 @@ from model_contract import (
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 REPOSITORY_ROOT = SCRIPT_DIR.parents[1]
-POLICY_DIRECTORY = (REPOSITORY_ROOT / "policy" / "himloco").resolve()
+POLICY_DIRECTORY = (REPOSITORY_ROOT / "robot" / "ri_4530" / "policy" / "locomotion").resolve()
 DEFAULT_ONNX = POLICY_DIRECTORY / "policy.onnx"
 DEFAULT_COMPATIBLE_ONNX = POLICY_DIRECTORY / "policy_compatible.onnx"
 DEFAULT_RKNN = POLICY_DIRECTORY / "policy.rknn"
@@ -79,7 +79,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--allow-output-outside-policy",
         action="store_true",
-        help="allow an explicit RKNN output outside policy/himloco",
+        help="allow an explicit RKNN output outside robot/ri_4530/policy/locomotion",
     )
     parser.add_argument(
         "--skip-checker",

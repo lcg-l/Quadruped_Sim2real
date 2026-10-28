@@ -5,5 +5,6 @@ args=()
 for arg in "$@"; do
   if [[ "$arg" == --once ]]; then args+=(once:=true); else args+=("$arg"); fi
 done
-exec ros2 launch quadruped_deploy feedback_ri_4438.launch.py \
-  policy_root:="$POLICY_ROOT" policy_name:="$POLICY_NAME" "${args[@]}"
+exec ros2 launch quadruped_deploy feedback_ri_4530.launch.py \
+  config_root:="$CONFIG_ROOT" robot_root:="$ROBOT_ROOT" policy_root:="$POLICY_ROOT" \
+  policy_name:="$POLICY_NAME" robot_name:="$ROBOT_NAME" "${args[@]}"

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""将 TorchScript 策略转换为 RI-4438 HIM ONNX 接口。
+"""将 TorchScript 策略转换为 RI-4530/RI-5036 HIM ONNX 接口。
 部署模型通常直接提供 ONNX；此工具用于仍需转换的训练检查点，并沿用 onnx2rknn.py 的严格约定：47 × 6 = 282 个输入值和 12 个动作。"""
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ except ImportError as exc:  # pragma: no cover - 仅在打包错误时执行
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Convert TorchScript policy to RI-4438 HIM ONNX"
+        description="Convert TorchScript policy to RI-4530/RI-5036 HIM ONNX"
     )
     parser.add_argument("--pt", required=True, help="Input TorchScript .pt file path")
     parser.add_argument("--onnx", required=True, help="Output .onnx file path")
@@ -70,7 +70,7 @@ def _validate_dimensions(args: argparse.Namespace) -> None:
     ]
     if errors:
         raise ContractError(
-            "the RI-4438 HIM contract is fixed at 47 values x 6 frames = 282 "
+            "the RI-4530/RI-5036 HIM contract is fixed at 47 values x 6 frames = 282 "
             "input values and 12 actions; refusing legacy/alternate dimensions: "
             + ", ".join(errors)
         )

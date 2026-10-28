@@ -1,5 +1,5 @@
 #include <quadruped_fsm/flip_trajectory.h>
-// RI-4438 HIM 策略的 ROS 2 部署协调节点。它是唯一高层部署进程，拥有机器人传输，运行 1 kHz 指令循环和 50 Hz 策略循环；独立于传输的 FSM 和策略库分别提供生命周期与观测约定。
+// RI-4530/RI-5036 HIM 策略的 ROS 2 部署协调节点。机器人型号由启动参数选择；它是唯一高层部署进程，拥有机器人传输，运行 1 kHz 指令循环和 50 Hz 策略循环。
 
 #include <quadruped_common/parameters.h>
 #include <sensor_msgs/msg/imu.hpp>
@@ -150,14 +150,8 @@ struct DeployConfig
     JointArray sit_angles{};
     JointArray kp{};
     JointArray kd{};
-    JointArray stand_kp{};
-    JointArray stand_kd{};
-    JointArray sit_kp{};
-    JointArray sit_kd{};
     JointArray joint_lower{};
     JointArray joint_upper{};
-    JointArray joint_damping{};
-    JointArray joint_frictionloss{};
 
     double pd_hz{1000.0};
     double rl_hz{50.0};
@@ -225,11 +219,9 @@ struct DeployConfig
     std::string policy_name;
     std::string policy_config_path;
     std::string policy_model_path;
-    std::string policy_metadata_path;
     std::string flip_policy_model_path;
     std::string flip_reference_path;
     std::string flip_policy_config_path;
-    std::string flip_policy_metadata_path;
     std::string imu_zero_config_path;
     bool imu_startup_gate_enabled{false};
 
@@ -250,30 +242,6 @@ struct DeployConfig
             RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"), "[Config] %s", error.c_str());
             return false;
         }
-        if (!readArrayParam(nh, "stand_kp", stand_kp, false, error) ||
-            !readArrayParam(nh, "stand_kd", stand_kd, false, error) ||
-            !readArrayParam(nh, "sit_kp", sit_kp, false, error) ||
-            !readArrayParam(nh, "sit_kd", sit_kd, false, error) ||
-            !readArrayParam(nh, "joint_damping", joint_damping, false, error) ||
-            !readArrayParam(nh, "joint_frictionloss", joint_frictionloss,
-                            false, error)) {
-            RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"), "[Config] %s", error.c_str());
-            return false;
-        }
-
-        if (!quadruped_common::has_param(nh, "stand_kp")) {
-            stand_kp = kp;
-        }
-        if (!quadruped_common::has_param(nh, "stand_kd")) {
-            stand_kd = kd;
-        }
-        if (!quadruped_common::has_param(nh, "sit_kp")) {
-            sit_kp = stand_kp;
-        }
-        if (!quadruped_common::has_param(nh, "sit_kd")) {
-            sit_kd = stand_kd;
-        }
-
         quadruped_common::param(nh, "pd_hz", pd_hz, pd_hz);
         quadruped_common::param(nh, "rl_hz", rl_hz, rl_hz);
         quadruped_common::param(nh, "stand_duration", stand_duration, stand_duration);
@@ -362,15 +330,13 @@ struct DeployConfig
         quadruped_common::param(nh, "policy_name", policy_name, std::string());
         quadruped_common::param(nh, "policy_config_path", policy_config_path, std::string());
         quadruped_common::param(nh, "policy_model_path", policy_model_path, std::string());
-        quadruped_common::param(nh, "policy_metadata_path", policy_metadata_path, std::string());
         quadruped_common::param(nh, "flip_policy_model_path", flip_policy_model_path, std::string());
         quadruped_common::param(nh, "flip_reference_path", flip_reference_path, std::string());
         quadruped_common::param(nh, "flip_policy_config_path", flip_policy_config_path, std::string());
-        quadruped_common::param(nh, "flip_policy_metadata_path", flip_policy_metadata_path, std::string());
         if (policy_name.empty() || policy_config_path.empty() ||
-            policy_model_path.empty() || policy_metadata_path.empty()) {
+            policy_model_path.empty()) {
             RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"), "[Config] policy_name, policy_config_path, "
-                      "policy_model_path and policy_metadata_path are required");
+                      "and policy_model_path are required");
             return false;
         }
 
@@ -392,10 +358,7 @@ struct DeployConfig
 
         if (!finiteArray(motor_zero_angles) || !finiteArray(sit_angles) ||
             !finiteArray(kp) || !finiteArray(kd) ||
-            !finiteArray(stand_kp) || !finiteArray(stand_kd) ||
-            !finiteArray(sit_kp) || !finiteArray(sit_kd) ||
-            !finiteArray(joint_lower) || !finiteArray(joint_upper) ||
-            !finiteArray(joint_damping) || !finiteArray(joint_frictionloss)) {
+            !finiteArray(joint_lower) || !finiteArray(joint_upper)) {
             RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"), "[Config] non-finite control parameter");
             return false;
         }
@@ -413,10 +376,7 @@ struct DeployConfig
         }
         for (std::size_t i = 0U; i < kMotorCount; ++i) {
             if ((direction[i] != 1 && direction[i] != -1) ||
-                joint_lower[i] > joint_upper[i] || kp[i] < 0.0 || kd[i] < 0.0 ||
-                stand_kp[i] < 0.0 || stand_kd[i] < 0.0 || sit_kp[i] < 0.0 ||
-                sit_kd[i] < 0.0 || joint_damping[i] < 0.0 ||
-                joint_frictionloss[i] < 0.0) {
+                joint_lower[i] > joint_upper[i] || kp[i] < 0.0 || kd[i] < 0.0) {
                 RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"), "[Config] invalid joint/gain parameter at index %zu", i);
                 return false;
             }
@@ -473,9 +433,7 @@ struct DeployConfig
             RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"), "[Config] sit pose rejected: %s", error.c_str());
             return false;
         }
-        if (!gainsWithinLimits(kp, kd, max_kp, max_kd, &error) ||
-            !gainsWithinLimits(stand_kp, stand_kd, max_kp, max_kd, &error) ||
-            !gainsWithinLimits(sit_kp, sit_kd, max_kp, max_kd, &error)) {
+        if (!gainsWithinLimits(kp, kd, max_kp, max_kd, &error)) {
             RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"), "[Config] gain envelope rejected: %s", error.c_str());
             return false;
         }
@@ -552,8 +510,6 @@ struct DeployConfig
         result.motor_zero_angles = motor_zero_angles;
         result.joint_lower = joint_lower;
         result.joint_upper = joint_upper;
-        result.joint_damping = joint_damping;
-        result.joint_frictionloss = joint_frictionloss;
         result.allowed_feedback_modes = allowed_feedback_modes;
         result.max_kp = max_kp;
         result.max_kd = max_kd;
@@ -617,7 +573,7 @@ public:
         }
 
         if (config_.flip_policy_model_path.empty() || config_.flip_reference_path.empty() ||
-            config_.flip_policy_config_path.empty() || config_.flip_policy_metadata_path.empty()) {
+            config_.flip_policy_config_path.empty()) {
             RCLCPP_WARN(rclcpp::get_logger("quadruped_deploy"),
                         "[Flip] model/reference path is not configured; FLIP mode will remain unavailable");
         } else {
@@ -625,7 +581,6 @@ public:
             if (!flip_policy_.load(config_.flip_policy_model_path,
                                    config_.flip_reference_path,
                                    config_.flip_policy_config_path,
-                                   config_.flip_policy_metadata_path,
                                    &flip_error)) {
                 RCLCPP_WARN(rclcpp::get_logger("quadruped_deploy"),
                             "[Flip] policy unavailable: %s", flip_error.c_str());
@@ -726,8 +681,7 @@ public:
             RCLCPP_WARN(rclcpp::get_logger("quadruped_deploy"), "[Safety] reference-project compatibility enabled; "
                      "protocol/RL verification gates are bypassed");
         }
-        if (policy_.load(config_.policy_model_path, config_.policy_metadata_path,
-                         policy_profile_, &policy_error)) {
+        if (policy_.load(config_.policy_model_path, policy_profile_, &policy_error)) {
             policy_ready_.store(true);
             RCLCPP_INFO(rclcpp::get_logger("quadruped_deploy"), "[Deploy] policy '%s' loaded: %s",
                      config_.policy_name.c_str(),
@@ -1412,13 +1366,13 @@ private:
             const double u = std::clamp(elapsed / prepare, 0.0, 1.0);
             const double w = u*u*(3.0-2.0*u);
             for (std::size_t j = 0; j < kMotorCount; ++j) target[j] = flip_from_[j] + w*(target[j]-flip_from_[j]);
-            kp = config_.stand_kp; kd = config_.stand_kd; torque_cap = 4.5;
+            kp = config_.kp; kd = config_.kd; torque_cap = 4.5;
         }
         const double ending = elapsed - prepare - trajectory.duration();
         if (ending > 0.0) {
             const double w = std::clamp(ending / recover, 0.0, 1.0);
             for (std::size_t j = 0; j < kMotorCount; ++j) target[j] += w*(config_.default_angles[j]-target[j]);
-            kp = config_.stand_kp; kd = config_.stand_kd; torque_cap = 4.5;
+            kp = config_.kp; kd = config_.kd; torque_cap = 4.5;
             const double speed = std::hypot(std::hypot(omega[0], omega[1]), omega[2]);
             if (ending >= recover && flip_inverted_ && flip_rotation_ >= 5.759586532 &&
                 gravity[2] < -0.94 && speed < 1.0) {
@@ -1565,8 +1519,8 @@ private:
                         std::lock_guard<std::mutex> lock(target_mutex_);
                         target = hold_target_;
                     }
-                    kp = config_.sit_kp;
-                    kd = config_.sit_kd;
+                    kp = config_.kp;
+                    kd = config_.kd;
                     should_send = true;
                     break;
                 case quadruped_fsm::ControlState::STANDING_UP:
@@ -1575,19 +1529,14 @@ private:
                         requestHardwareFault("pose interpolator is not active");
                         break;
                     }
-                    if (current_state == quadruped_fsm::ControlState::STANDING_UP) {
-                        kp = config_.stand_kp;
-                        kd = config_.stand_kd;
-                    } else {
-                        kp = config_.sit_kp;
-                        kd = config_.sit_kd;
-                    }
+                    kp = config_.kp;
+                    kd = config_.kd;
                     should_send = true;
                     break;
                 case quadruped_fsm::ControlState::STAND_HOLD:
                     target = config_.default_angles;
-                    kp = config_.stand_kp;
-                    kd = config_.stand_kd;
+                    kp = config_.kp;
+                    kd = config_.kd;
                     should_send = true;
                     break;
                 case quadruped_fsm::ControlState::FLIP_ACTIVE:
@@ -1601,8 +1550,8 @@ private:
                         kd.fill(static_cast<double>(flip_policy_.kd()));
                         should_send = flip_policy_ready_.load();
                     } else {
-                        kp = config_.stand_kp;
-                        kd = config_.stand_kd;
+                        kp = config_.kp;
+                        kd = config_.kd;
                         should_send = true;
                     }
                     break;
@@ -1771,9 +1720,7 @@ private:
         ObsRecorder::Provenance provenance;
         provenance.policy_name = config_.policy_name;
         provenance.model_path = config_.policy_model_path;
-        provenance.model_sha256 = policy_.modelSha256();
         provenance.config_path = config_.policy_config_path;
-        provenance.metadata_path = config_.policy_metadata_path;
         provenance.history_length = policy_profile_.history_length;
         provenance.single_observation_size =
             policy_profile_.single_observation_size;
@@ -1796,9 +1743,8 @@ private:
             RCLCPP_INFO(rclcpp::get_logger("quadruped_deploy"), "[ObsLog] observation logging disabled by configuration");
             return;
         }
-        RCLCPP_INFO(rclcpp::get_logger("quadruped_deploy"), "[ObsLog] recording to %s (policy=%s sha256=%s)",
-                 obs_recorder_.path().c_str(), config_.policy_name.c_str(),
-                 policy_.modelSha256().c_str());
+        RCLCPP_INFO(rclcpp::get_logger("quadruped_deploy"), "[ObsLog] recording to %s (policy=%s)",
+                 obs_recorder_.path().c_str(), config_.policy_name.c_str());
     }
 
     void startFlipLogging()

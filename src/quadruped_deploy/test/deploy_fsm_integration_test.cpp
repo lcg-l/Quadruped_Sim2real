@@ -210,7 +210,7 @@ TEST(DeployFsmIntegrationTest, PolicyHistoryAndActionScaleRemainContractCompatib
     quadruped_policy::PolicyProfile profile;
     std::string error;
     ASSERT_TRUE(quadruped_policy::PolicyProfile::load(
-        QUADRUPED_DEPLOY_SOURCE_DIR "/../../policy/himloco/config.yaml", "himloco", profile, &error)) << error;
+        QUADRUPED_DEPLOY_SOURCE_DIR "/../../robot/ri_4530/policy/locomotion/config.yaml", "himloco", profile, &error)) << error;
     const auto target = quadruped_policy::actionToJointPosition(
         action, profile.default_joint_position, profile.action_scale);
     EXPECT_FLOAT_EQ(target[0], 0.25F);

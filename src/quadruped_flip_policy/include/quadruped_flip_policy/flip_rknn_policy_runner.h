@@ -54,14 +54,13 @@ public:
     FlipRknnPolicyRunner& operator=(const FlipRknnPolicyRunner&) = delete;
 
     bool load(const std::string& model_path, const std::string& reference_csv,
-              const std::string& config_path, const std::string& metadata_path,
+              const std::string& config_path,
               std::string* error = nullptr);
     bool ready() const noexcept { return ready_; }
     bool step(const Observation& observation, StepResult& result,
               std::string* error = nullptr);
     void reset() noexcept;
     std::uint32_t frame() const noexcept { return frame_; }
-    const std::string& modelSha256() const noexcept { return model_sha256_; }
     const JointArray& defaultPosition() const noexcept { return default_position_; }
     const Action& actionScale() const noexcept { return action_scale_; }
     float kp() const noexcept { return kp_; }
@@ -83,7 +82,6 @@ public:
 private:
     bool loadReference(const std::string& path, std::string* error);
     bool loadContract(const std::string& config_path,
-                      const std::string& metadata_path,
                       const std::string& model_path,
                       const std::string& reference_csv,
                       std::string* error);
@@ -101,7 +99,6 @@ private:
     float policy_hz_{50.0F};
     std::uint32_t frame_{0U};
     std::array<float, kObservationSize> last_input_{};
-    std::string model_sha256_;
     void* context_{nullptr};
     std::vector<std::uint8_t> model_data_;
 };

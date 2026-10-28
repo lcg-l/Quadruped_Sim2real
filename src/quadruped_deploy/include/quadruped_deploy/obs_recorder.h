@@ -65,9 +65,7 @@ public:
     {
         std::string policy_name;
         std::string model_path;
-        std::string model_sha256;
         std::string config_path;
-        std::string metadata_path;
         std::size_t history_length{0U};
         std::size_t single_observation_size{0U};
         std::size_t action_size{0U};

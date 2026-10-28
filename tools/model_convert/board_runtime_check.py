@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""在板端验证 policy/himloco/policy.rknn 的运行时行为。
+"""在板端验证 robot/ri_4530/policy/locomotion/policy.rknn 的运行时行为。
 Toolkit2 模拟器不是部署运行库。此工具通过 rknn_smoke.c 调用实际附带的 librknnrt（RK3588 目标机为 2.3.2），加载转换模型，并使用共享基准向量将输出与 ONNX Runtime 比较。
 用法：python3 board_runtime_check.py [--tolerance 0.02]"""
 from __future__ import annotations
@@ -18,11 +18,11 @@ sys.path.insert(0, str(SCRIPT_DIR))
 import model_contract as mc  # noqa: E402
 
 REPOSITORY_ROOT = SCRIPT_DIR.parents[1]
-POLICY_DIRECTORY = (REPOSITORY_ROOT / "policy" / "himloco").resolve()
+POLICY_DIRECTORY = (REPOSITORY_ROOT / "robot" / "ri_4530" / "policy" / "locomotion").resolve()
 ONNX_PATH = POLICY_DIRECTORY / "policy.onnx"
 RKNN_PATH = POLICY_DIRECTORY / "policy.rknn"
 SMOKE_SOURCE = SCRIPT_DIR / "rknn_smoke.c"
-RKNN_DIRECTORY = (REPOSITORY_ROOT / "rknn").resolve()
+RKNN_DIRECTORY = (REPOSITORY_ROOT / "src" / "quadruped_policy" / "rknn").resolve()
 CASE_ORDER = ("zeros", "ramp", "modular", "history_sentinel")
 
 

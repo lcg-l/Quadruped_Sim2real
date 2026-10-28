@@ -5,4 +5,4 @@ set -Eeuo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/runtime_common.sh"
 exec ros2 launch quadruped_deploy set_imu_zero.launch.py \
-  policy_root:="$POLICY_ROOT" "$@"
+  config_root:="$CONFIG_ROOT" robot_root:="$ROBOT_ROOT" policy_root:="$POLICY_ROOT" "$@"

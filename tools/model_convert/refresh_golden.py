@@ -20,7 +20,7 @@ sys.path.insert(0, str(SCRIPT_DIR))
 import model_contract as mc  # noqa: E402
 
 REPOSITORY_ROOT = SCRIPT_DIR.parents[1]
-POLICY_DIRECTORY = (REPOSITORY_ROOT / "policy" / "himloco").resolve()
+POLICY_DIRECTORY = (REPOSITORY_ROOT / "robot" / "ri_4530" / "policy" / "locomotion").resolve()
 ONNX_PATH = POLICY_DIRECTORY / "policy.onnx"
 GOLDEN_PATH = SCRIPT_DIR / "golden" / "himloco_golden.json"
 

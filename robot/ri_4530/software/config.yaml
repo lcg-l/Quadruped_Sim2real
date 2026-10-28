@@ -1,0 +1,22 @@
+# RI-4530 software posture, joint limits, and loop timing.
+sit_angles: [0.0, 1.4, -2.45,
+             0.0, 1.4, -2.45,
+             0.0, 1.4, -2.45,
+             0.0, 1.4, -2.45]
+
+joint_lower: [-1.50, -1.57, -2.53,
+              -1.50, -1.57, -2.53,
+              -1.50, -1.57, -2.53,
+              -1.50, -1.57, -2.53]
+joint_upper: [ 1.50,  3.49, -0.84,
+               1.50,  3.49, -0.84,
+               1.50,  3.49, -0.84,
+               1.50,  3.49, -0.84]
+
+pd_hz: 1000.0
+rl_hz: 50.0
+stand_duration: 3.0
+sit_duration: 3.0
+
+safety:
+  expected_rl_hz: 50.0

@@ -1,31 +1,20 @@
 # Sim2real Master
 
-ri_4438 四足机器人的 ROS 2 Humble 实机部署工作区。运行时由 1 kHz 电机控制循环、
+ri_4530 四足机器人的 ROS 2 Humble 实机部署工作区。运行时由 1 kHz 电机控制循环、
 50 Hz 策略循环、生命周期状态机和独立安全监视组成，策略推理由 RKNN 后端执行。
 
 ## 目录
 
 ```text
 Sim2real_master/
-├── policy/
-│   ├── devices.yaml                 # 电机串口、IMU、手柄设备
-│   ├── joy.yaml                     # 手柄映射与运行时速度映射
-│   ├── ri_4438_hardware.yaml        # 电机拓扑、关节映射、增益与限位
-│   ├── safety.yaml                  # 反馈超时、IMU 与停止策略
-│   ├── registry.yaml                # 可用策略和默认策略
-│   ├── himloco/
-│       ├── config.yaml              # HIM 张量、历史、关节与动作契约
-│       ├── metadata.yaml            # 转换产物信息和哈希
-│       ├── policy.onnx              # 当前训练导出的模型
-│       ├── policy_compatible.onnx   # 兼容图：展开 ReduceL2、化简观测裁剪（不改权重）
-│       └── policy.rknn              # RK3588 运行模型
-│   └── flip/
-│       ├── config.yaml              # Flip Tracking 输入、参考帧和控制参数
-│       ├── metadata.yaml            # Flip 转换产物、合同和哈希
-│       ├── backflip.onnx            # 原始后空翻导出模型
-│       ├── flip_action.onnx         # 提取出的 action-only ONNX
-│       ├── flip.rknn                # RK3588 运行模型
-│       └── backflip_reference.csv   # NPZ 转换后的 131 帧参考数据
+├── config/ and robot/
+│   ├── config/devices.yaml          # 共用电机主控串口与 IMU
+│   ├── config/joy.yaml              # 共用手柄设备、按键映射与速度范围
+│   ├── config/imu_zero.yaml         # 共用 IMU 校准参数
+│   ├── config/hardware.yaml         # 共用关节顺序与安全参数
+│   ├── robot/<型号>/hardware/       # 型号专用电机、标定与 PD 配置
+│   ├── robot/<型号>/software/       # 型号专用姿态、限位与控制周期
+│   └── robot/<型号>/policy/         # 型号专用策略配置与模型
 ├── scripts/
 │   ├── build_humble.sh              # Humble 原生构建
 │   ├── deploy.sh                    # 启动 IMU、手柄和部署节点
@@ -44,18 +33,17 @@ Sim2real_master/
     └── yesense_imu/                 # Yesense IMU 驱动
 ```
 
-共享设备、手柄、硬件和安全配置只保存在 `policy/` 根目录。HIM/RUN 是通过
-`policy/registry.yaml` 选择的主行走策略；Flip 是随部署节点加载的专用特技策略，
+两台机器人共用主控串口、IMU、手柄、关节顺序和运行时安全设置；电机参数及软件姿态、限位、周期分别保存在各自的 hardware 与 software 配置中，策略工件也位于对应机器人目录。主行走策略由启动参数选择，并从对应机器人目录加载；Flip 是随部署节点加载的专用特技策略，
 不作为 `policy_name` 切换，也不复用 HIM 的 `[1,282]` 输入合同。
 
 HIM/RUN 使用 `policy.onnx`、`policy_compatible.onnx` 和 `policy.rknn`；Flip 使用
 `backflip.onnx`、`flip_action.onnx`、`flip.rknn`、`backflip_reference.csv` 和
-`metadata.yaml`。两套转换链路和运行器相互独立。
+`backflip_reference.csv`。两套转换链路和运行器相互独立。
 
 当前 `himloco` bundle 使用 Toolkit2 2.3.2，板端 Runtime 已更新到 2.3.2，
 配套驱动为 0.9.8。已通过 1206 帧无动力回放验证；版本、来源及校验信息见
-`rknn/runtime_version.json`。模型转换图是当前模型的可复现输入，需与原始模型、
-RKNN 和 metadata 一同保留。
+`src/quadruped_policy/rknn/runtime_version.json`。模型转换图是当前模型的可复现输入，需与原始模型、
+RKNN 一同保留。
 旧模型专用的 MuJoCo domain replay 脚本和固定回放数据已移除；当前模型校验使用
 `tools/model_convert` 中的合同、golden 向量和板端回放工具。
 
@@ -90,14 +78,12 @@ docker build -f docker/Dockerfile.humble -t quadruped:humble .
 
 迁移接口变化、验证范围见 [ROS 2 迁移说明](docs/ros2_migration.md)。
 
-安装阶段会把仓库根 `policy/` 完整安装到
-`share/quadruped_deploy/policy/`。若单独构建包，可用
-`-DSIM2REAL_POLICY_SOURCE_DIR=/path/to/policy` 指定策略树。
+安装阶段会把仓库根 `config/` 和 `robot/` 完整安装到 `share/quadruped_deploy/`。
 
 ## 运行
 
-首次运行前，核实 `policy/devices.yaml` 的串口稳定路径、`serial_id` 与 CAN 端口映射，
-以及手柄 `dev` 路径。当前配置使用 `robot.Serial_Ports` 显式绑定四路串口。
+首次运行前，核实 `config/devices.yaml` 的串口稳定路径、`serial_id` 与 CAN 端口映射，
+以及 `config/joy.yaml` 的手柄 `dev` 路径。当前配置使用 `robot.Serial_Ports` 显式绑定四路串口。
 用户需要串口和手柄事件设备读取权限（通常加入 `dialout,input` 组后重新登录）。
 执行器和 RL 验证 gate 默认全部关闭；迁移不会自动启用它们。
 `deploy.sh`、`feedback.sh`、`set_zero.sh` 通过共享文件锁避免脚本间同时占用硬件。
@@ -108,7 +94,7 @@ docker build -f docker/Dockerfile.humble -t quadruped:humble .
 ```
 
 源码态脚本会解析仓库根并显式传入 `policy_root` 和 `policy_name`。默认策略是
-`himloco`；可通过环境变量选择另一个已注册策略：
+`himloco`；可通过环境变量选择该机器人目录中已有的策略：
 
 ```bash
 SIM2REAL_POLICY_NAME=himloco ./scripts/deploy.sh
@@ -117,7 +103,7 @@ SIM2REAL_POLICY_NAME=himloco ./scripts/deploy.sh
 安装态直接启动 launch 时，默认从包 share 目录解析策略树：
 
 ```bash
-ros2 launch quadruped_deploy deploy_ri_4438.launch.py policy_name:=himloco
+ros2 launch quadruped_deploy deploy_ri_4530.launch.py policy_name:=himloco
 ```
 
 ### 手柄快速操作
@@ -163,7 +149,7 @@ ros2 topic echo /cmd_vel
 ```
 
 调零会改变电机电气零位。执行前需把机器人摆到
-`policy/ri_4438_hardware.yaml` 的 `motor_zero_angles` 对应姿态，并确保没有其他
+`robot/ri_4530/hardware/config.yaml` 的 `motor_zero_angles` 对应姿态，并确保没有其他
 进程占用电机串口。
 
 ## HIM 策略契约
@@ -175,7 +161,6 @@ hip、thigh、calf。部署节点从 launch 接收以下节点参数：
 - `policy_name`
 - `policy_config_path`
 - `policy_model_path`
-- `policy_metadata_path`
 
 profile、metadata、ONNX 和 RKNN 必须来自同一个策略目录。模型转换与验证命令见
 [控制器安装与操作文档](docs/controller_installation_and_operation.md)。
@@ -194,7 +179,7 @@ Flip Tracking 模型使用单帧 `float32 [1,69] -> [1,12]`，不使用 HIM 的�
 [Flip 策略部署说明](docs/flip_policy_deployment.md)。
 
 手柄支持北通 BFM/DInput 与 XInput 自动识别、模式切换和热插拔。同一实体按键保持相同功能，
-不需要随模式修改 `policy/joy.yaml`。用 `ros2 topic echo /joystick_mode` 查看当前模式。
+不需要随模式修改 `config/joy.yaml`。用 `ros2 topic echo /joystick_mode` 查看当前模式。
 其他设备布局可在停止部署后运行
 `python3 src/quadruped_deploy/scripts/joystick_adapter.py --calibrate`，完成一次校准后自动识别。
 详见操作文档第 12.3 节。

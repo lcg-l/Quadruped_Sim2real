@@ -43,14 +43,14 @@ and the base quaternion in wxyz order.
 ```bash
 python3 tools/flip_policy/npz_to_csv.py \
   --input temp/ri4438_backflip.npz \
-  --output policy/flip/backflip_reference.csv \
+  --output robot/ri_4530/policy/flips/backflip_reference.csv \
   --force
 ```
 
 ## Validate and convert
 
 The default paths use the files supplied under `temp/` and publish artifacts
-under `policy/flip/`:
+under `robot/ri_4530/policy/flips/`:
 
 ```bash
 bash tools/flip_policy/convert_flip_model.sh --validate-only
@@ -74,14 +74,14 @@ bash tools/flip_policy/convert_flip_model.sh --onnx PATH --npz PATH \
 The generated deployment bundle is expected to contain:
 
 ```text
-policy/flip/
+robot/ri_4530/policy/flips/
 ├── flip.rknn
 ├── flip_action.onnx
 ├── backflip_reference.csv
 └── metadata.yaml
 ```
 
-The checked-in bundle currently contains these artifacts under `policy/flip/`.
+The checked-in bundle currently contains these artifacts under `robot/ri_4530/policy/flips/`.
 `metadata.yaml` records `board_runtime_verified: false` until the RKNN model has
 been loaded and exercised on the target board with its actual `librknnrt` and
 driver. A successful host-side conversion is not a substitute for that check.

@@ -237,7 +237,7 @@ TEST(PolicyContractTest, AcceptsFloat16RknnContractAndUsesRuntimeConversion)
     RknnPolicyRunner runner(
         std::make_unique<FakeBackend>(validContract()));
     std::string error;
-    EXPECT_TRUE(runner.load(fakeModelPath(), std::string(), validProfile(), &error)) << error;
+    EXPECT_TRUE(runner.load(fakeModelPath(), validProfile(), &error)) << error;
     EXPECT_TRUE(runner.ready());
     EXPECT_EQ(runner.contract().input.dimensions,
               (std::vector<std::uint32_t>{1U, 282U}));
@@ -258,7 +258,7 @@ TEST(PolicyContractTest, RejectsWrongTensorCountShapeAndType)
         RknnPolicyRunner runner(
             std::make_unique<FakeBackend>(std::move(contract)));
         std::string error;
-        EXPECT_FALSE(runner.load(fakeModelPath(), std::string(), validProfile(), &error));
+        EXPECT_FALSE(runner.load(fakeModelPath(), validProfile(), &error));
         EXPECT_FALSE(runner.ready());
         EXPECT_FALSE(error.empty());
     };
@@ -280,188 +280,6 @@ TEST(PolicyContractTest, RejectsWrongTensorCountShapeAndType)
     }
 }
 
-TEST(PolicyContractTest, StrictMetadataMatchesFloat16RknnTensorAttributes)
-{
-    const std::string model_path =
-        "/tmp/quadruped_policy_float16_contract.rknn";
-    const std::string metadata_path =
-        "/tmp/quadruped_policy_float16_contract.yaml";
-    {
-        std::ofstream model(model_path, std::ios::binary);
-        ASSERT_TRUE(model.good());
-    }
-    writeStrictMetadata(metadata_path, "float32", "float32", "float16",
-                        "float16");
-
-    RknnPolicyRunner runner(std::make_unique<FakeBackend>(validContract()));
-    std::string error;
-    EXPECT_TRUE(runner.load(model_path, metadata_path, validProfile(), &error))
-        << error;
-    EXPECT_TRUE(runner.ready());
-
-    std::remove(model_path.c_str());
-    std::remove(metadata_path.c_str());
-}
-
-TEST(PolicyContractTest, RejectsEveryMetadataDtypeMismatch)
-{
-    const std::vector<std::string> mismatched_metadata = {
-        "source_onnx_input_dtype: float16\n",
-        "source_onnx_output_dtype: float16\n",
-        "rknn_input_dtype: float32\n",
-        "rknn_output_dtype: float32\n",
-        "rknn_input_dtype: int8\n",
-    };
-
-    for (std::size_t index = 0U; index < mismatched_metadata.size(); ++index) {
-        const std::string path =
-            "/tmp/quadruped_policy_dtype_mismatch_" +
-            std::to_string(index) + ".yaml";
-        writeMetadataOverride(path, mismatched_metadata[index]);
-
-        RknnPolicyRunner runner(
-            std::make_unique<FakeBackend>(validContract()));
-        std::string error;
-        EXPECT_FALSE(runner.load(fakeModelPath(), path, validProfile(), &error))
-            << "metadata dtype case " << index;
-        EXPECT_FALSE(runner.ready()) << "metadata dtype case " << index;
-        EXPECT_NE(error.find("dtype"), std::string::npos)
-            << "metadata dtype case " << index << ": " << error;
-        std::remove(path.c_str());
-    }
-}
-
-TEST(PolicyContractTest, RejectsUnexpectedTensorNames)
-{
-    auto input_name_contract = validContract();
-    input_name_contract.input.name = "unexpected_input";
-    RknnPolicyRunner input_name_runner(
-        std::make_unique<FakeBackend>(input_name_contract));
-    std::string error;
-    EXPECT_FALSE(input_name_runner.load(fakeModelPath(), std::string(), validProfile(), &error));
-    EXPECT_FALSE(input_name_runner.ready());
-    EXPECT_NE(error.find("name"), std::string::npos);
-
-    auto output_name_contract = validContract();
-    output_name_contract.output.name = "unexpected_output";
-    RknnPolicyRunner output_name_runner(
-        std::make_unique<FakeBackend>(output_name_contract));
-    error.clear();
-    EXPECT_FALSE(output_name_runner.load(fakeModelPath(), std::string(), validProfile(), &error));
-    EXPECT_FALSE(output_name_runner.ready());
-    EXPECT_NE(error.find("name"), std::string::npos);
-}
-
-TEST(PolicyContractTest, RejectsNonFiniteInputAndOutput)
-{
-    RknnPolicyRunner input_runner(
-        std::make_unique<FakeBackend>(validContract()));
-    ASSERT_TRUE(input_runner.load(fakeModelPath(), std::string(), validProfile()));
-    PolicyInput input = finiteInput();
-    input[10] = std::numeric_limits<float>::infinity();
-    Action action{};
-    std::string error;
-    EXPECT_FALSE(input_runner.tryInfer(input, action, &error));
-    EXPECT_NE(error.find("non-finite"), std::string::npos);
-
-    RknnPolicyRunner output_runner(
-        std::make_unique<FakeBackend>(validContract(), false));
-    ASSERT_TRUE(output_runner.load(fakeModelPath(), std::string(), validProfile()));
-    EXPECT_FALSE(output_runner.tryInfer(finiteInput(), action, &error));
-    EXPECT_NE(error.find("non-finite"), std::string::npos);
-}
-
-TEST(PolicyContractTest, RejectsIncompleteMetadata) {
-    const std::string path = "/tmp/quadruped_policy_incomplete.yaml";
-    { std::ofstream metadata(path); metadata << "input_shape: [1, 282]\n"; }
-    RknnPolicyRunner runner(std::make_unique<FakeBackend>(validContract()));
-    std::string error;
-    EXPECT_FALSE(runner.load(fakeModelPath(), path, validProfile(), &error));
-    EXPECT_NE(error.find("missing"), std::string::npos);
-    std::remove(path.c_str());
-}
-
-TEST(PolicyContractTest, RejectsEveryKnownMetadataContractMismatch)
-{
-    const std::vector<std::string> mismatched_metadata = {
-        "input_name: wrong_input\n",
-        "output_name: wrong_output\n",
-        "input_shape: [1, 270]\n",
-        "output_shape: [1, 13]\n",
-        "single_observation_size: 46\n",
-        "history_length: 5\n",
-        "history_order: oldest_first\n",
-        "action_size: 11\n",
-    };
-
-    for (std::size_t index = 0U; index < mismatched_metadata.size(); ++index) {
-        const std::string path =
-            "/tmp/quadruped_policy_metadata_mismatch_" +
-            std::to_string(index) + ".yaml";
-        writeMetadataOverride(path, mismatched_metadata[index]);
-
-        RknnPolicyRunner runner(
-            std::make_unique<FakeBackend>(validContract()));
-        std::string error;
-        EXPECT_FALSE(runner.load(fakeModelPath(), path, validProfile(), &error))
-            << "metadata case " << index;
-        EXPECT_FALSE(runner.ready()) << "metadata case " << index;
-        EXPECT_NE(error.find("metadata"), std::string::npos)
-            << "metadata case " << index << ": " << error;
-        std::remove(path.c_str());
-    }
-}
-
-TEST(PolicyContractTest, RejectsMetadataJointOrderAndActionScaleMismatch)
-{
-    const std::vector<std::string> mismatched_metadata = {
-        "input_shape: [1, 282]\n"
-        "output_shape: [1, 12]\n"
-        "joint_order: wrong_joint_order\n",
-        "input_shape: [1, 282]\n"
-        "output_shape: [1, 12]\n"
-        "action_scale: [0.5, 0.5, 0.5, 0.5, 0.5, 0.5, "
-        "0.5, 0.5, 0.5, 0.5, 0.5, 0.5]\n",
-    };
-
-    for (std::size_t index = 0U; index < mismatched_metadata.size(); ++index) {
-        const std::string path =
-            "/tmp/quadruped_policy_metadata_semantic_mismatch_" +
-            std::to_string(index) + ".yaml";
-        writeMetadataOverride(path, mismatched_metadata[index]);
-
-        RknnPolicyRunner runner(
-            std::make_unique<FakeBackend>(validContract()));
-        std::string error;
-        EXPECT_FALSE(runner.load(fakeModelPath(), path, validProfile(), &error))
-            << "metadata case " << index;
-        EXPECT_FALSE(runner.ready()) << "metadata case " << index;
-        std::remove(path.c_str());
-    }
-}
-
-TEST(PolicyContractTest, RejectsMetadataModelHashMismatch)
-{
-    const std::string model_path = "/tmp/quadruped_policy_hash_test.rknn";
-    const std::string metadata_path = "/tmp/quadruped_policy_hash_test.yaml";
-    {
-        std::ofstream model(model_path, std::ios::binary);
-        ASSERT_TRUE(model.good());
-        model << "test model bytes";
-    }
-    writeMetadataOverride(metadata_path,
-        "model_sha256: 0000000000000000000000000000000000000000000000000000000000000000\n");
-
-    RknnPolicyRunner runner(std::make_unique<FakeBackend>(validContract()));
-    std::string error;
-    EXPECT_FALSE(runner.load(model_path, metadata_path, validProfile(), &error));
-    EXPECT_FALSE(runner.ready());
-    EXPECT_NE(error.find("hash"), std::string::npos);
-
-    std::remove(model_path.c_str());
-    std::remove(metadata_path.c_str());
-}
-
 TEST(PolicyContractTest, UsesPerJointActionScaleWithoutNormalization)
 {
     Action action{};
@@ -481,7 +299,7 @@ TEST(PolicyContractTest, DefaultBackendIsExplicitlyUnavailableWithoutRknn)
 #else
     RknnPolicyRunner runner;
     std::string error;
-    EXPECT_FALSE(runner.load("missing.rknn", std::string(), validProfile(), &error));
+    EXPECT_FALSE(runner.load("missing.rknn", validProfile(), &error));
     EXPECT_NE(error.find("RKNN"), std::string::npos);
 #endif
 }

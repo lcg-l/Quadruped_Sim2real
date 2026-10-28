@@ -13,7 +13,7 @@ from flip_model_contract import ContractError, load_reference_npz, sha256_file, 
 SCRIPT_DIR = Path(__file__).resolve().parent
 REPOSITORY_ROOT = SCRIPT_DIR.parents[1]
 DEFAULT_INPUT = REPOSITORY_ROOT / "temp" / "ri4438_backflip.npz"
-DEFAULT_OUTPUT = REPOSITORY_ROOT / "policy" / "flip" / "backflip_reference.csv"
+DEFAULT_OUTPUT = REPOSITORY_ROOT / "robot" / "ri_4530" / "policy" / "flips" / "backflip_reference.csv"
 
 
 def parse_args() -> argparse.Namespace:

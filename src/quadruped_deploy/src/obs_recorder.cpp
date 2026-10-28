@@ -331,9 +331,7 @@ bool ObsRecorder::writeHeader(std::string* error)
     header += ",\"policy_name\":" + quoteJson(provenance_.policy_name);
     header += ",\"history_order\":" + quoteJson(provenance_.history_order);
     header += ",\"model_path\":" + quoteJson(provenance_.model_path);
-    header += ",\"model_sha256\":" + quoteJson(provenance_.model_sha256);
     header += ",\"config_path\":" + quoteJson(provenance_.config_path);
-    header += ",\"metadata_path\":" + quoteJson(provenance_.metadata_path);
     header += ",\"started_unix_time\":" +
               numberJson(static_cast<double>(std::time(nullptr)));
 

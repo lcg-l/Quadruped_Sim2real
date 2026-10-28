@@ -11,7 +11,7 @@
 namespace quadruped_policy
 {
 
-// 这些维度属于已部署 RI-4438 HIM 模型的接口约定。
+// 这些维度属于已部署 RI-4530/RI-5036 HIM 模型的接口约定。
 constexpr std::size_t kNumJoints = 12;
 constexpr std::size_t kNumActions = kNumJoints;
 constexpr std::size_t kSingleObservationSize = 47;
@@ -19,9 +19,9 @@ constexpr std::size_t kHistoryLength = 6;
 constexpr std::size_t kPolicyInputSize = kSingleObservationSize * kHistoryLength;
 constexpr std::size_t kActionSize = kNumActions;
 
-static_assert(kSingleObservationSize == 47, "RI-4438 frame contract changed");
-static_assert(kPolicyInputSize == 282, "RI-4438 history contract changed");
-static_assert(kActionSize == 12, "RI-4438 action contract changed");
+static_assert(kSingleObservationSize == 47, "RI-4530 frame contract changed");
+static_assert(kPolicyInputSize == 282, "RI-4530 history contract changed");
+static_assert(kActionSize == 12, "RI-4530 action contract changed");
 
 constexpr float kPhasePeriodSeconds = 0.6F;
 constexpr float kMovingCommandThreshold = 0.1F;

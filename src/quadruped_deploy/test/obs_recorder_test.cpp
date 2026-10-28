@@ -68,9 +68,7 @@ ObsRecorder::Provenance provenanceFor(const std::string& policy_name = "testpol"
     ObsRecorder::Provenance provenance;
     provenance.policy_name = policy_name;
     provenance.model_path = "/models/policy.rknn";
-    provenance.model_sha256 = "deadbeef";
     provenance.config_path = "/models/config.yaml";
-    provenance.metadata_path = "/models/metadata.yaml";
     provenance.history_length = 6U;
     provenance.single_observation_size = 47U;
     provenance.action_size = 12U;
@@ -252,8 +250,6 @@ TEST(ObsRecorderTest, WritesSelfDescribingHeaderAndAllRecords)
 
     // 必须嵌入来源信息，使日志可独立解释。
     EXPECT_NE(parsed.header.find("\"policy_name\":\"testpol\""),
-              std::string::npos);
-    EXPECT_NE(parsed.header.find("\"model_sha256\":\"deadbeef\""),
               std::string::npos);
     EXPECT_NE(parsed.header.find("\"history_length\":6"), std::string::npos);
     EXPECT_NE(parsed.header.find("\"input_size\":282"), std::string::npos);

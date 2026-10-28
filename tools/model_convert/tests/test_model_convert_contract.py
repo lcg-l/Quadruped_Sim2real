@@ -18,7 +18,7 @@ import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 MODEL_CONVERT_DIR = REPO_ROOT / "tools" / "model_convert"
-POLICY_DIR = REPO_ROOT / "policy" / "himloco"
+POLICY_DIR = REPO_ROOT / "robot" / "ri_4530" / "policy" / "locomotion"
 if str(MODEL_CONVERT_DIR) not in sys.path:
     sys.path.insert(0, str(MODEL_CONVERT_DIR))
 
@@ -27,64 +27,52 @@ import onnx2rknn  # noqa: E402
 
 
 class ModelContractTests(unittest.TestCase):
-    def test_policy_registry_and_shared_configs_form_one_coherent_bundle(self) -> None:
-        policy_root = REPO_ROOT / "policy"
-        documents = {
-            path.name: yaml.safe_load(path.read_text(encoding="utf-8"))
-            for path in sorted(policy_root.glob("*.yaml"))
-        }
-        registry = documents["registry.yaml"]
-        self.assertEqual(registry["schema_version"], 1)
-        self.assertEqual(registry["default_policy"], "himloco")
-        entry = registry["policies"]["himloco"]
-        self.assertEqual(entry["framework"], "rsl_rl")
-        for field in ("config", "onnx_model", "runtime_model", "metadata"):
-            artifact = policy_root / entry[field]
-            self.assertTrue(artifact.is_file(), f"missing registry artifact: {artifact}")
+    def test_robot_policy_and_shared_configs_form_one_coherent_bundle(self) -> None:
+        config_root = REPO_ROOT / "config"
+        config = yaml.safe_load((POLICY_DIR / "config.yaml").read_text())
 
-        config = yaml.safe_load((policy_root / entry["config"]).read_text())
-        metadata = yaml.safe_load((policy_root / entry["metadata"]).read_text())
-        for field in (
-            "contract_version",
-            "policy_name",
-            "input_name",
-            "output_name",
-            "input_shape",
-            "output_shape",
-            "single_observation_size",
-            "history_length",
-            "action_size",
-            "history_order",
-            "joint_order",
-            "default_joint_position",
-            "action_scale",
-            "phase_period_seconds",
-        ):
-            self.assertEqual(config[field], metadata[field], field)
-
-        hardware = documents["ri_4438_hardware.yaml"]
+        hardware = yaml.safe_load((config_root / "hardware.yaml").read_text())
         self.assertEqual(hardware["joint_names"], config["joint_order"])
+        robot_4530_hardware = yaml.safe_load(
+            (REPO_ROOT / "robot" / "ri_4530" / "hardware" / "config.yaml").read_text()
+        )
+        software_4530 = yaml.safe_load(
+            (REPO_ROOT / "robot" / "ri_4530" / "software" / "config.yaml").read_text()
+        )
         # 电机编码器零位标定独立于训练使用的默认姿态。
-        self.assertEqual(len(hardware["motor_zero_angles"]), len(config["joint_order"]))
-        self.assertTrue(np.isfinite(hardware["motor_zero_angles"]).all())
+        self.assertEqual(len(robot_4530_hardware["motor_zero_angles"]), len(config["joint_order"]))
+        self.assertTrue(np.isfinite(robot_4530_hardware["motor_zero_angles"]).all())
+        self.assertEqual(len(software_4530["sit_angles"]), len(config["joint_order"]))
+        robot_5036 = yaml.safe_load(
+            (REPO_ROOT / "robot" / "ri_5036" / "hardware" / "config.yaml").read_text()
+        )
+        self.assertEqual(robot_5036["robot"]["robot_name"], "ri_5036")
         self.assertEqual(
-            documents["safety.yaml"]["safety"]["expected_rl_hz"],
-            1.0 / metadata["policy_dt_seconds"],
+            robot_5036["robot"]["CANboard"]["No_1_CANboard"]["CANport"]["CANport_1"]
+            ["motor"]["motor1"]["type"],
+            "5036_30",
+        )
+        self.assertEqual(
+            software_4530["safety"]["expected_rl_hz"],
+            1.0 / config["policy_dt_seconds"],
         )
 
-        bindings = documents["devices.yaml"]["robot"]["Serial_Ports"]
+        devices = yaml.safe_load((config_root / "devices.yaml").read_text())
+        bindings = devices["robot"]["Serial_Ports"]
         self.assertEqual([item["serial_id"] for item in bindings], [1, 2, 3, 4])
         self.assertEqual([item["role"] for item in bindings], ["FL", "FR", "RL", "RR"])
         self.assertTrue(
             all(item["port"].startswith("/dev/serial/by-") for item in bindings)
         )
         self.assertTrue(
-            documents["devices.yaml"]["dev"].startswith(("/dev/input/by-id/", "/dev/input/js"))
+            yaml.safe_load((config_root / "joy.yaml").read_text())["dev"].startswith(
+                ("/dev/input/by-id/", "/dev/input/js")
+            )
         )
 
         for legacy in (
-            REPO_ROOT / "src/quadruped_deploy/config/ri_4438.yaml",
-            REPO_ROOT / "src/quadruped_deploy/config/ri_4438_hardware.yaml",
+            REPO_ROOT / "src/quadruped_deploy/config/ri_4530.yaml",
+            REPO_ROOT / "src/quadruped_deploy/config/ri_4530_hardware.yaml",
             REPO_ROOT / "src/quadruped_deploy/config/joy.yaml",
             REPO_ROOT / "src/quadruped_deploy/policy/policy1.rknn",
             REPO_ROOT / "src/quadruped_deploy/policy/policy2.rknn",
@@ -94,7 +82,6 @@ class ModelContractTests(unittest.TestCase):
     def test_repository_artifacts_are_hash_bound_and_contract_valid(self) -> None:
         onnx_path = POLICY_DIR / "policy.onnx"
         rknn_path = POLICY_DIR / "policy.rknn"
-        metadata_path = POLICY_DIR / "metadata.yaml"
         contract = model_contract.validate_onnx(onnx_path)
 
         self.assertEqual(
@@ -103,20 +90,8 @@ class ModelContractTests(unittest.TestCase):
         )
         model_contract.validate_embedded_onnx_metadata(onnx_path)
         model_contract.validate_policy_config(POLICY_DIR / "config.yaml")
-        metadata = model_contract.validate_metadata(
-            metadata_path, onnx_path, rknn_path, contract
-        )
-        self.assertEqual(metadata["history_order"], "frame_major_current_first")
-        self.assertEqual(metadata["training_history_order"], "frame_major_oldest_first")
-        self.assertEqual(metadata["rknn_sha256"], model_contract.sha256_file(rknn_path))
-        self.assertEqual(metadata["source_onnx_input_dtype"], "float32")
-        self.assertEqual(metadata["source_onnx_output_dtype"], "float32")
-        self.assertEqual(metadata["rknn_input_dtype"], "float16")
-        self.assertEqual(metadata["rknn_output_dtype"], "float16")
-        self.assertEqual(metadata["host_input_dtype"], "float32")
-        self.assertEqual(metadata["requested_output_dtype"], "float32")
-        self.assertEqual(metadata["action_size"], 12)
-        self.assertFalse(metadata["board_runtime_verified"])
+        self.assertEqual(contract.input.shape, (1, 282))
+        self.assertEqual(contract.output.shape, (1, 12))
 
     def test_golden_vectors_pin_outputs_and_current_first_history(self) -> None:
         onnx_path = POLICY_DIR / "policy.onnx"
@@ -218,7 +193,7 @@ class ModelContractTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(model_contract.EXPECTED_ONNX_SHA256, result.stdout)
-        self.assertIn("policy/himloco/policy.rknn", result.stdout)
+        self.assertIn("robot/ri_4530/policy/locomotion/policy.rknn", result.stdout)
 
     def test_validate_only_cli_checks_existing_double_hash_binding(self) -> None:
         result = subprocess.run(

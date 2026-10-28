@@ -46,8 +46,6 @@ struct RobotBackendConfig
     JointArray motor_zero_angles{};
     JointArray joint_lower{};
     JointArray joint_upper{};
-    JointArray joint_damping{};
-    JointArray joint_frictionloss{};
     std::array<bool, 256U> allowed_feedback_modes{};
     double max_kp{0.0};
     double max_kd{0.0};
