@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
+#include <numeric>
 
 namespace quadruped_deploy
 {
@@ -17,7 +18,8 @@ bool fail(std::string* error, const char* reason)
     return false;
 }
 
-bool finite(const ObservationSynchronizer::Vec3& values)
+template <std::size_t N>
+bool finite(const std::array<double, N>& values)
 {
     return std::all_of(values.begin(), values.end(),
                        [](double value) { return std::isfinite(value); });
@@ -32,6 +34,17 @@ bool normalize(ObservationSynchronizer::Vec3& vector)
     for (double& value : vector) {
         value /= norm;
     }
+    return true;
+}
+
+bool normalize(ObservationSynchronizer::Quaternion& quaternion)
+{
+    const double norm = std::sqrt(quaternion[0] * quaternion[0] +
+                                  quaternion[1] * quaternion[1] +
+                                  quaternion[2] * quaternion[2] +
+                                  quaternion[3] * quaternion[3]);
+    if (!std::isfinite(norm) || norm < 1.0e-6) return false;
+    for (double& value : quaternion) value /= norm;
     return true;
 }
 
@@ -108,21 +121,31 @@ void ObservationSynchronizer::pushJoints(
 
 void ObservationSynchronizer::pushImu(
     const double received_at, const Vec3& angular_velocity,
-    const Vec3& projected_gravity)
+    const Vec3& projected_gravity, const Quaternion& orientation)
 {
     Vec3 gravity = projected_gravity;
+    Quaternion quaternion = orientation;
     if (!std::isfinite(received_at) || received_at <= 0.0 ||
-        !finite(angular_velocity) || !finite(gravity) || !normalize(gravity)) {
+        !finite(angular_velocity) || !finite(gravity) || !finite(quaternion) ||
+        !normalize(gravity) || !normalize(quaternion)) {
         return;
     }
     std::lock_guard<std::mutex> lock(mutex_);
     if (!imu_.empty() && received_at <= imu_.back().time) {
         return;
     }
-    imu_.push_back({received_at, angular_velocity, gravity});
+    imu_.push_back({received_at, angular_velocity, gravity, quaternion});
     if (imu_.size() > 256U) {
         imu_.pop_front();
     }
+}
+
+void ObservationSynchronizer::pushImu(
+    const double received_at, const Vec3& angular_velocity,
+    const Vec3& projected_gravity)
+{
+    pushImu(received_at, angular_velocity, projected_gravity,
+            Quaternion{{1.0, 0.0, 0.0, 0.0}});
 }
 
 bool ObservationSynchronizer::sample(
@@ -185,6 +208,18 @@ bool ObservationSynchronizer::sample(
             lower->angular_velocity[i], upper->angular_velocity[i], alpha);
         frame.projected_gravity[i] = interpolate(
             lower->projected_gravity[i], upper->projected_gravity[i], alpha);
+    }
+    frame.orientation = lower->orientation;
+    const double quaternion_dot = std::inner_product(
+        lower->orientation.begin(), lower->orientation.end(),
+        upper->orientation.begin(), 0.0);
+    const double sign = quaternion_dot < 0.0 ? -1.0 : 1.0;
+    for (std::size_t i = 0U; i < 4U; ++i) {
+        frame.orientation[i] = interpolate(
+            lower->orientation[i], sign * upper->orientation[i], alpha);
+    }
+    if (!normalize(frame.orientation)) {
+        return fail(error, "invalid interpolated IMU orientation");
     }
     if (!normalize(frame.projected_gravity)) {
         return fail(error, "invalid interpolated gravity direction");

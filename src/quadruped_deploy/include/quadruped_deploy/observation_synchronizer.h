@@ -19,6 +19,7 @@ public:
     using Joints = std::array<double, kJointCount>;
     using Sequences = std::array<std::uint64_t, kJointCount>;
     using Vec3 = std::array<double, 3U>;
+    using Quaternion = std::array<double, 4U>;  // w, x, y, z.
 
     struct Frame
     {
@@ -26,6 +27,7 @@ public:
         Joints velocity{};
         Vec3 angular_velocity{};
         Vec3 projected_gravity{};
+        Quaternion orientation{{1.0, 0.0, 0.0, 0.0}};
         double time{0.0};
         // 保留原始插值上端点，用于诊断。
         Joints joint_received_at{};
@@ -39,6 +41,8 @@ public:
     void pushJoints(const Joints& position, const Joints& velocity,
                     const Joints& received_at, const Sequences& sequence,
                     std::uint64_t topology_generation);
+    void pushImu(double received_at, const Vec3& angular_velocity,
+                 const Vec3& projected_gravity, const Quaternion& orientation);
     void pushImu(double received_at, const Vec3& angular_velocity,
                  const Vec3& projected_gravity);
 
@@ -59,6 +63,7 @@ private:
         double time;
         Vec3 angular_velocity;
         Vec3 projected_gravity;
+        Quaternion orientation;
     };
 
     mutable std::mutex mutex_;

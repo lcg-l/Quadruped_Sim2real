@@ -117,6 +117,8 @@ struct FsmOutput
     bool reset_policy_context{false};
     bool accept_policy_action{false};
     bool zero_velocity{true};
+    bool flip_motion_running{false};
+    bool flip_motion_finished{false};
 
     bool start_pose_interpolation{false};
     PoseTarget pose_target{PoseTarget::NONE};

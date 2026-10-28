@@ -49,7 +49,8 @@ flowchart LR
     IMU_NODE -- "/imu/data\nsensor_msgs/Imu" --> DEPLOY["quadruped_deploy_node\nDeployNode"]
     TELEOP -- "/cmd_vel\ngeometry_msgs/Twist" --> DEPLOY
     TELEOP -- "/joy_msg\nsim2real_msg/Joy" --> DEPLOY
-    MODEL["RKNN policy\nobs_history [1,282] -> actions [1,12]"] --> DEPLOY
+    MODEL["HIM/RUN RKNN\nobs_history [1,282] -> actions [1,12]"] --> DEPLOY
+    FLIP_MODEL["Flip RKNN\nobs [1,69] -> actions [1,12]\n+ reference CSV"] --> DEPLOY
     DEPLOY --> FSM["FSM + safety\nrclcpp::WallRate soft target: PD 1000 Hz / policy 50 Hz"]
     FSM -- "targets + Kp/Kd" --> BACKEND["RobotBackend"]
     BACKEND --> SDK["livelybot_serial::robot\nUART/CAN-FD"]
@@ -66,16 +67,18 @@ flowchart LR
 
 | 路径 | 职责 | 关键接口/入口 |
 | --- | --- | --- |
-| [`src/quadruped_deploy/`](../src/quadruped_deploy/) | 实车部署协调层：参数、FSM、四条工作线程、策略和硬件适配 | [`src/quadruped_deploy/src/quadruped_deploy_node.cpp`](../src/quadruped_deploy/src/quadruped_deploy_node.cpp)、[`policy/`](../policy/)、`launch/` |
+| [`src/quadruped_deploy/`](../src/quadruped_deploy/) | 实车部署协调层：参数、FSM、五条工作线程、HIM/Flip 策略和硬件适配 | [`src/quadruped_deploy/src/quadruped_deploy_node.cpp`](../src/quadruped_deploy/src/quadruped_deploy_node.cpp)、[`policy/`](../policy/)、`launch/` |
 | [`src/quadruped_fsm/`](../src/quadruped_fsm/) | 与 ROS/硬件无关的生命周期 FSM、手柄边沿解释和有限姿态插值 | [`include/quadruped_fsm/fsm_types.h`](../src/quadruped_fsm/include/quadruped_fsm/fsm_types.h)、[`src/control_state_machine.cpp`](../src/quadruped_fsm/src/control_state_machine.cpp) |
-| [`src/quadruped_policy/`](../src/quadruped_policy/) | 47 维观测帧、6 帧历史、RKNN runner 和模型张量契约 | [`include/quadruped_policy/policy_types.h`](../src/quadruped_policy/include/quadruped_policy/policy_types.h)、[`src/observation_builder.cpp`](../src/quadruped_policy/src/observation_builder.cpp) |
+| [`src/quadruped_policy/`](../src/quadruped_policy/) | HIM/RUN 的 47 维观测帧、6 帧历史、RKNN runner 和模型张量契约 | [`include/quadruped_policy/policy_types.h`](../src/quadruped_policy/include/quadruped_policy/policy_types.h)、[`src/quadruped_policy/src/observation_builder.cpp`](../src/quadruped_policy/src/observation_builder.cpp) |
+| [`src/quadruped_flip_policy/`](../src/quadruped_flip_policy/) | Flip Tracking 的 69 维观测、131 帧参考数据和独立 RKNN runner | [`include/quadruped_flip_policy/flip_rknn_policy_runner.h`](../src/quadruped_flip_policy/include/quadruped_flip_policy/flip_rknn_policy_runner.h)、[`src/quadruped_flip_policy/src/flip_rknn_policy_runner.cpp`](../src/quadruped_flip_policy/src/flip_rknn_policy_runner.cpp) |
 | [`src/livelybot_serial/`](../src/livelybot_serial/) | 电机 SDK：UART 收发、CRC、CAN board/port/motor 拓扑、反馈和停止/发送 | [`src/hardware/robot.cc`](../src/livelybot_serial/src/hardware/robot.cc)、[`src/lively_serial.cc`](../src/livelybot_serial/src/lively_serial.cc) |
 | [`src/serial/`](../src/serial/) | 通用串口库，被 `livelybot_serial` 和 IMU 驱动使用 | [`src/serial/`](../src/serial/) |
 | [`src/yesense_imu/`](../src/yesense_imu/) | Yesense 串口驱动及 ROS IMU/原始数据 Topic | [`src/yesense_driver.cpp`](../src/yesense_imu/src/yesense_driver.cpp)、`msg/`、`launch/` |
 | [`src/sim2real_msg/`](../src/sim2real_msg/) | 手柄模式输入消息 `sim2real_msg/Joy` | [`msg/Joy.msg`](../src/sim2real_msg/msg/Joy.msg) |
 | [`src/livelybot_msg/`](../src/livelybot_msg/) | 电机、低层命令/状态和 IMU 消息定义；部署主路径主要使用标准消息 | [`msg/`](../src/livelybot_msg/msg/) |
 | [`src/livelybot_bringup/`](../src/livelybot_bringup/) | 只读反馈、版本查询和电机调零工具 | [`src/motor_feedback.cpp`](../src/livelybot_bringup/src/motor_feedback.cpp)、[`src/motor_set_zero.cpp`](../src/livelybot_bringup/src/motor_set_zero.cpp) |
-| [`tools/model_convert/`](../tools/model_convert/) | PT/ONNX 到 RKNN 的转换和严格模型契约检查 | [`convert_model.sh`](../tools/model_convert/convert_model.sh)、[`model_contract.py`](../tools/model_convert/model_contract.py) |
+| [`tools/model_convert/`](../tools/model_convert/) | HIM/RUN PT/ONNX 到 RKNN 的转换和严格模型契约检查 | [`convert_model.sh`](../tools/model_convert/convert_model.sh)、[`model_contract.py`](../tools/model_convert/model_contract.py) |
+| [`tools/flip_policy/`](../tools/flip_policy/) | Flip 专用 NPZ/CSV、ONNX action-only 提取和 RKNN 转换 | [`convert_flip_model.sh`](../tools/flip_policy/convert_flip_model.sh)、[`flip_model_contract.py`](../tools/flip_policy/flip_model_contract.py) |
 | [`actions/`](../actions/) | 关键帧动作头文件候选；当前未接入部署节点 | [`action_sequence.h`](../actions/action_sequence.h)、[`quadruped_jump.h`](../actions/quadruped_jump.h)、[`quadruped_stair_step.h`](../actions/quadruped_stair_step.h) |
 | [`scripts/`](../scripts/) | 构建、部署、停止、调零、反馈的运维入口 | [`deploy.sh`](../scripts/deploy.sh)、[`build_humble.sh`](../scripts/build_humble.sh) |
 
@@ -93,7 +96,7 @@ flowchart LR
 
 对应代码在 [`quadruped_deploy_node.cpp`](../src/quadruped_deploy/src/quadruped_deploy_node.cpp) 的 `init()`、`onImu()`、
 `onJoy()`、`onCmdVel()` 和 `logLoop()` 中；消息定义见 [`Joy.msg`](../src/sim2real_msg/msg/Joy.msg)。部署节点使用
-`rclcpp::executors::MultiThreadedExecutor（2 个线程）` 处理订阅回调，四条控制/监测线程不通过 ROS Timer 驱动。
+`rclcpp::executors::MultiThreadedExecutor（2 个线程）` 处理订阅回调，五条控制/监测线程不通过 ROS Timer 驱动。
 
 ### 4.2 launch 中的外围节点和 Topic
 
@@ -124,7 +127,8 @@ flowchart TD
 
     subgraph DN["quadruped_deploy_node / DeployNode"]
         PD["PD loop\nrclcpp::WallRate soft target 1000 Hz"]
-        RL["Policy loop\nrclcpp::WallRate soft target 50 Hz"]
+        RL["HIM policy loop\nrclcpp::WallRate soft target 50 Hz"]
+        FLIP["Flip policy loop\nrclcpp::WallRate soft target 50 Hz"]
         SAFE["Safety monitor\nrclcpp::WallRate soft target 50 Hz"]
         LOG["Log/publish loop\nrclcpp::WallRate soft target 10 Hz"]
         FSM["FSM + policy_generation"]
@@ -140,6 +144,9 @@ flowchart TD
         RL --> CMD
         RL --> POLICY
         RL --> TARGET
+        FLIP --> IMU
+        FLIP --> JOINT
+        FLIP --> TARGET
         SAFE --> FSM
         SAFE --> IO
         LOG --> JOINT
@@ -159,11 +166,12 @@ flowchart TD
 | 循环 | `rclcpp::WallRate` 软目标频率 | 主要动作 | 共享数据/安全边界 |
 | --- | ---: | --- | --- |
 | `pdLoop()` | `rclcpp::WallRate` 软目标 1000 Hz | 读取电机反馈；按 FSM 选择失能、保持、起立/趴下插值、站立或 RL 目标；检查 generation 后发送位置/Kp/Kd | 写 `joint_position_`/`joint_velocity_`；读 `target_`；通过 `hardware_io_mutex_` 与停止操作互斥 |
-| `rlLoop()` | `rclcpp::WallRate` 软目标 50 Hz | 仅在 `RL_ACTIVE` 且模型 ready 时读取反馈/IMU/速度命令，构造 47 维帧，推进历史，调用 RKNN，转换动作为目标 | 受 `policy_mutex_` 保护；写 `target_` 和 `last_action_`；FSM generation 变化时丢弃旧推理结果 |
+| `rlLoop()` | `rclcpp::WallRate` 软目标 50 Hz | 仅在 `RL_ACTIVE` 且模型 ready 时读取反馈/IMU/速度命令，构造 47 维帧，推进历史，调用 HIM RKNN，转换动作为目标 | 受 `policy_mutex_` 保护；写 `target_` 和 `last_action_`；FSM generation 变化时丢弃旧推理结果 |
+| `flipLoop()` | `rclcpp::WallRate` 软目标 50 Hz | 仅在 `FLIP_ACTIVE` 且动作运行时同步反馈/IMU，读取下一参考帧，构造 69 维观测，调用 Flip RKNN，更新目标；完成 131 帧后通知 FSM 返回 FLIP 准备态 | 受 `flip_policy_mutex_` 保护；参考数据在运行器中按帧推进；同步超时/推理失败请求硬件故障 |
 | `motorMonitorLoop()` | `rclcpp::WallRate` 软目标 50 Hz（`safety/monitor_hz`） | 检查电机反馈时间戳/位置/速度和 IMU 新鲜度/角速度/投影重力；更新健康原子并触发 FSM fault | 安全失败进入 `FAULT_STOP`，调用有界 `stop_and_flush` |
 | `logLoop()` | `rclcpp::WallRate` 软目标 10 Hz | 复制共享反馈和目标，发布两个 `sensor_msgs/msg/JointState` | 只读 `joint_mutex_`、`target_mutex_`，不直接触碰 SDK |
 
-这里的 1000/50/50/10 Hz 分别是 PD、策略、安全和日志循环的 `rclcpp::WallRate` 软目标频率，不是实时 deadline。当前没有证据表明线程具有实时
+这里的 1000/50/50/50/10 Hz 分别是 PD、HIM 策略、Flip 策略、安全和日志循环的 `rclcpp::WallRate` 软目标频率，不是实时 deadline。当前没有证据表明线程具有实时
 优先级、最坏情况执行时间或端到端延迟上界，也没有独立 watchdog 在循环超时后切断硬件；调度抖动、推理耗时、串口阻塞
 和系统负载都可能使实际周期偏离目标。
 
@@ -187,21 +195,26 @@ stateDiagram-v2
     STANDING_UP --> STAND_HOLD: 插值完成
     STAND_HOLD --> RL_ACTIVE: LT+RT+LB / TOGGLE_RUN_REQUEST\n模型和 RL gate 已通过
     STANDING_UP --> RL_ACTIVE: LT+RT+LB / TOGGLE_RUN_REQUEST
-    RL_ACTIVE --> STANDING_UP: LT+RT+LB / TOGGLE_RUN_REQUEST
+    RL_ACTIVE --> FLIP_ACTIVE: LT+RT+LB / TOGGLE_RUN_REQUEST\nFlip 模型和 RL gate 已通过
+    FLIP_ACTIVE --> RL_ACTIVE: LT+RT+LB / TOGGLE_RUN_REQUEST\n仅准备态可切换
+    FLIP_ACTIVE --> FLIP_ACTIVE: LT+RT+A / BACK_FLIP_REQUEST\n后空翻完成后保持准备态
     PRONE_DISABLED --> LYING_DOWN: LT+RT+RB / SIT_REQUEST
     STAND_HOLD --> LYING_DOWN: SIT_REQUEST
     RL_ACTIVE --> LYING_DOWN: SIT_REQUEST
+    FLIP_ACTIVE --> LYING_DOWN: SIT_REQUEST\n动作运行时延后到动作结束
     LYING_DOWN --> PRONE_ENABLED: 插值完成
     PRONE_DISABLED --> PRONE_DISABLED: Back / Center
     PRONE_ENABLED --> PRONE_DISABLED: DISABLE / EMERGENCY_STOP
     STANDING_UP --> PRONE_DISABLED: DISABLE / EMERGENCY_STOP
     STAND_HOLD --> PRONE_DISABLED: DISABLE / EMERGENCY_STOP
     RL_ACTIVE --> PRONE_DISABLED: DISABLE / EMERGENCY_STOP
+    FLIP_ACTIVE --> PRONE_DISABLED: DISABLE / EMERGENCY_STOP
     LYING_DOWN --> PRONE_DISABLED: DISABLE / EMERGENCY_STOP
     PRONE_ENABLED --> FAULT_STOP: HARDWARE_FAULT / 健康失败
     STANDING_UP --> FAULT_STOP: HARDWARE_FAULT / 健康失败
     STAND_HOLD --> FAULT_STOP: HARDWARE_FAULT / 健康失败
     RL_ACTIVE --> FAULT_STOP: HARDWARE_FAULT / 健康失败
+    FLIP_ACTIVE --> FAULT_STOP: HARDWARE_FAULT / 健康失败
     LYING_DOWN --> FAULT_STOP: HARDWARE_FAULT / 健康失败
 ```
 
@@ -215,12 +228,14 @@ stateDiagram-v2
 | `STANDING_UP` | 从当前姿态向 `default_angles` 做有限时间插值，默认 3 s，使用站立增益。 |
 | `STAND_HOLD` | 参考项目的 `STAND`；站立目标保持在 `default_angles`，只有合法的策略和 RL gate ready 时才接受 RUN 进入请求。 |
 | `RL_ACTIVE` | 策略循环以 `rclcpp::WallRate` 50 Hz 为软目标更新目标，PD 循环以 `rclcpp::WallRate` 1000 Hz 为软目标发送目标；进入/离开 RL 会递增 generation 并重置历史。 |
+| `FLIP_ACTIVE` | 复用的 FLIP 状态。无动作时是特技准备态，使用站立目标和普通保持控制；收到后空翻事件后由独立 Flip runner 以 50 Hz 推进 131 帧 Tracking。动作完成后仍回到该准备态，LB 再切换回 `RL_ACTIVE`。 |
 | `LYING_DOWN` | 参考项目的 `SIT_TRANSITION`；从当前目标向 `sit_angles` 做有限时间插值，默认 3 s；完成后回到 `PRONE_ENABLED`。 |
 | `FAULT_STOP` | 故障停止锁存状态；发出软件停止请求、清空上下文，不会被普通 Back/Center 按键悄悄恢复到 enabled 状态，需人工检查并重启进程/重新初始化。 |
 
 当前 `JoystickInterpreter` 采用参考项目的模式语义：Center/Back 停止，LT+RT+Start 产生
 `STAND_REQUEST`，LT+RT+RB 产生 `SIT_REQUEST`，LT+RT+LB 通过锁存产生
-`TOGGLE_RUN_REQUEST`。Start/RB 是保持型命令，LB 在释放后才允许下一次切换；A/B 不改变模式。
+`TOGGLE_RUN_REQUEST`。Start/RB 是保持型命令，LB 在释放后才允许下一次切换；A/B/X/Y 产生方向事件，
+但只有 FLIP 准备态中的 A 当前会启动后空翻；B/X/Y 保留为空操作桩。
 实现见 [`joystick_interpreter.cpp`](../src/quadruped_fsm/src/joystick_interpreter.cpp) 和部署层的
 `joystickSnapshot()`。
 
@@ -269,7 +284,17 @@ stateDiagram-v2
 命令协议、反馈 mode、力矩限制和 watchdog 的执行器 gate，以及板端 RKNN 和 RL 控制增益 gate，
 默认均为 `false`，因此当前默认行为是诊断态 fail closed。
 
-### 7.3 12 维动作缩放和硬件映射
+### 7.3 Flip Tracking 69 维合同
+
+Flip 不使用 `quadruped_policy` 的 47 维帧、6 帧历史或速度命令。独立运行器从
+`policy/flip/backflip_reference.csv` 读取 131 帧参考数据，并以 `obs [1,69] -> actions [1,12]`
+调用 `flip.rknn`。观测布局、参考帧时序、动作缩放和转换命令见
+[Flip 策略部署说明](flip_policy_deployment.md) 与 [Flip 工具说明](../tools/flip_policy/README.md)。
+
+Flip 的目标由 `q_default + action_scale * action` 得到，随后使用独立的 Flip 跟踪发送路径；该路径不复用
+HIM 的动作历史，也不把参考 `joint_vel` 直接作为电机速度目标。参考 CSV 在运行器内加载，不能在控制循环中逐次读取文件。
+
+### 7.4 HIM 12 维动作缩放和硬件映射
 
 每条腿的动作缩放为 `[0.125, 0.5, 0.5]`，四腿重复（hip 为训练侧
 `action_scale 0.5 × hip_reduction 0.25`）：
@@ -349,10 +374,10 @@ flowchart LR
    `ros2 launch quadruped_deploy deploy_ri_4438.launch.py`。脚本显式传入仓库根 `policy_root`；launch 加载
    [`devices.yaml`](../policy/devices.yaml)、[`ri_4438_hardware.yaml`](../policy/ri_4438_hardware.yaml)、
    [`joy.yaml`](../policy/joy.yaml)、[`safety.yaml`](../policy/safety.yaml) 和所选策略的 `config.yaml`。
-5. **部署节点初始化**：创建 `RobotBackend`，检查 12 电机并先执行一次停止/排空；若模型路径为空、文件不存在或张量契约不符，
-   节点仍可保持非 RL 生命周期，但不会允许进入 `RL_ACTIVE`。
-6. **策略准备**：若已有训练导出的 ONNX/PT，按当前 47/6/12 契约执行
-   `tools/model_convert/convert_model.sh`；转换得到的 RKNN 必须写入所选策略目录的 `policy.rknn`，并在目标 ARM/RKNN 环境验证。
+5. **部署节点初始化**：创建 `RobotBackend`，检查 12 电机并先执行一次停止/排空；若 HIM 模型路径为空、文件不存在或张量契约不符，
+   节点仍可保持非 RL 生命周期，但不会允许进入 `RL_ACTIVE`。若 Flip 模型或参考 CSV 不可用，则不会允许进入 `FLIP_ACTIVE`。
+6. **策略准备**：HIM/RUN 模型按当前 47/6/12 契约执行 `tools/model_convert/convert_model.sh`；Flip 模型必须执行
+   `tools/flip_policy/convert_flip_model.sh`。两套转换产物分别写入 `policy/himloco/` 和 `policy/flip/`，并在目标 ARM/RKNN 环境验证。
 
 ### 9.2 常用脚本
 
@@ -364,17 +389,19 @@ flowchart LR
 | `./scripts/stop.sh` | ROS kill 后等待清理，必要时发送 TERM | 超时后报错并保留进程，不使用 SIGKILL 绕过停止/排空 |
 | `./scripts/feedback.sh` | 查询电机版本/反馈 | 使用 `feedback_ri_4438.launch.py`，不会替代实机安全检查 |
 | `./scripts/set_zero.sh` | 将当前姿态写入电气零位 | 必须先摆到 `motor_zero_angles`，且不能有其他控制节点占用电机 |
-| `./tools/model_convert/convert_model.sh --dry-run` | 打印 PT/ONNX→RKNN 检查/转换命令 | RKNN Toolkit2 是外部依赖，运行时库不等于转换工具 |
+| `./tools/model_convert/convert_model.sh --dry-run` | 打印 HIM/RUN PT/ONNX→RKNN 检查/转换命令 | RKNN Toolkit2 是外部依赖，运行时库不等于转换工具 |
+| `./tools/flip_policy/convert_flip_model.sh --validate-only` | 验证 Flip ONNX、NPZ/CSV 和 action-only 图，不写 RKNN | 不使用 HIM/RUN 的 `[1,282]` 转换合同 |
+| `./tools/flip_policy/convert_flip_model.sh --target rk3588 --force` | 生成 Flip `flip_action.onnx`、`flip.rknn` 和 metadata | 需匹配的主机 RKNN Toolkit2；仍需板端验证 |
 | `python3 tools/motor_error_debug/record_motor_errors.py --duration 10` | 记录/绘制电机误差 | 输出写入 `tools/motor_error_debug/motor_error_logs/` |
 
 ## 10. 已实现范围与 actions 边界
 
 ### 10.1 当前代码已实现/可静态确认的范围
 
-- ROS 2 主部署节点、`PRONE_DISABLED` 到 `RL_ACTIVE` 的生命周期 FSM，以及硬件故障停止路径；
-- `rclcpp::WallRate` 软目标 1000 Hz 位置 PD、`rclcpp::WallRate` 软目标 50 Hz 观测构造/RKNN 推理、`rclcpp::WallRate` 软目标 50 Hz 安全检查和
+- ROS 2 主部署节点、`PRONE_DISABLED` 到 `RL_ACTIVE`/`FLIP_ACTIVE` 的生命周期 FSM，以及硬件故障停止路径；
+- `rclcpp::WallRate` 软目标 1000 Hz 位置 PD、HIM/Flip 各自 `rclcpp::WallRate` 软目标 50 Hz 推理、`rclcpp::WallRate` 软目标 50 Hz 安全检查和
   `rclcpp::WallRate` 软目标 10 Hz 状态/目标发布；
-- 47 维单帧、6 帧 `frame_major_current_first` 历史、`[1,282]`→`[1,12]` 模型契约和每关节动作缩放；
+- HIM 的 47 维单帧、6 帧 `frame_major_current_first` 历史、`[1,282]`→`[1,12]` 模型契约，以及 Flip 的 69 维单帧、131 帧参考和 `[1,69]`→`[1,12]` 模型契约；
 - 12 电机方向/零位/限位、阻尼/摩擦前馈、UART/CAN-FD 拓扑和有界 stop-and-flush；
 - Yesense IMU 驱动、手柄到 `sim2real_msg/Joy`/`cmd_vel` 的 ROS 接口，以及主机侧 FSM/策略/串口测试源码。
 
@@ -382,8 +409,9 @@ flowchart LR
 
 ### 10.2 动作与仿真边界
 
-`RUN` 中 LT+RT+X/B/A 分别请求左/右/后空翻，Y 请求前空翻。前空翻默认禁用，
-其 CPU 回放尚未通过。轨迹、FSM 和执行限制见 [空翻说明](stage_wise_flips.md)。
+`RUN` 中 LT+RT+LB 进入 `FLIP` 准备态；仅在 `FLIP` 中 LT+RT+A 启动后空翻 Tracking。
+动作完成后回到 `FLIP` 准备态，B/X/Y 当前不执行动作。旧 Stage_Wise 轨迹边界见
+[历史说明](stage_wise_flips.md)，当前 Tracking 链路见 [Flip 部署说明](flip_policy_deployment.md)。
 仓库不包含配套的训练/仿真环境；模型转换工具只负责格式和张量契约。
 
 ## 11. 已知风险与待确认项
@@ -419,8 +447,8 @@ flowchart LR
 
 ### 11.2 具体风险和待确认项
 
-1. **模型文件/契约/性能需在目标板闭环**：`policy/himloco/` 中的 profile、metadata、ONNX 和 RKNN 必须来自同一导出/转换链，
-   并验证 `[1,282]`、`float32`、`obs_history`/`actions` 契约与 50 Hz 软目标下的实测推理耗时。
+1. **模型文件/契约/性能需在目标板闭环**：`policy/himloco/` 和 `policy/flip/` 中的 profile、metadata、ONNX、参考 CSV 和 RKNN 必须来自各自同一导出/转换链，
+   并分别验证 HIM 的 `[1,282]`、Flip 的 `[1,69]`、`float32`、输入输出名称和 50 Hz 软目标下的实测推理耗时。
 2. **实机验收边界**：构建与无硬件测试记录见 [迁移说明](ros2_migration.md)；RKNN、串口权限、设备枚举、四路 CAN 接线、IMU 姿态约定都需在目标机确认。
 3. **反馈 mode 尚未闭环**：部署与工具已改用 SDK 公共快照接口，相关旧编译阻断已解除；但固件可接受的反馈
    mode 值尚无协议记录和带动力台架证据，`feedback_mode_verified` 仍为 `false`，执行器 gate 因此保持关闭。
@@ -444,12 +472,13 @@ flowchart LR
 3. [`src/quadruped_deploy/launch/deploy_ri_4438.launch.py`](../src/quadruped_deploy/launch/deploy_ri_4438.launch.py)、
    [`policy/registry.yaml`](../policy/registry.yaml)、[`policy/himloco/config.yaml`](../policy/himloco/config.yaml) 和
    [`policy/ri_4438_hardware.yaml`](../policy/ri_4438_hardware.yaml)：确认策略、参数、设备和启动顺序；
-4. [`src/quadruped_deploy/src/quadruped_deploy_node.cpp`](../src/quadruped_deploy/src/quadruped_deploy_node.cpp)：阅读初始化、回调、FSM 应用和四条工作循环；
+4. [`src/quadruped_deploy/src/quadruped_deploy_node.cpp`](../src/quadruped_deploy/src/quadruped_deploy_node.cpp)：阅读初始化、回调、FSM 应用和五条工作循环；
 5. [`src/quadruped_fsm/include/quadruped_fsm/fsm_types.h`](../src/quadruped_fsm/include/quadruped_fsm/fsm_types.h) 与
    [`src/quadruped_fsm/src/control_state_machine.cpp`](../src/quadruped_fsm/src/control_state_machine.cpp)：确认状态、事件和故障优先级；
 6. [`src/quadruped_policy/include/quadruped_policy/policy_types.h`](../src/quadruped_policy/include/quadruped_policy/policy_types.h)、
    [`observation_builder.cpp`](../src/quadruped_policy/src/observation_builder.cpp)、[`observation_history.cpp`](../src/quadruped_policy/src/observation_history.cpp)
-   和 [`rknn_policy_runner.cpp`](../src/quadruped_policy/src/rknn_policy_runner.cpp)：确认 47/282/12 张量接口；
+   和 [`rknn_policy_runner.cpp`](../src/quadruped_policy/src/rknn_policy_runner.cpp)：确认 HIM 的 47/282/12 张量接口；再阅读
+   [`src/quadruped_flip_policy/src/flip_rknn_policy_runner.cpp`](../src/quadruped_flip_policy/src/flip_rknn_policy_runner.cpp)：确认 Flip 的 69/12 接口；
 7. [`src/quadruped_deploy/src/robot_backend.cpp`](../src/quadruped_deploy/src/robot_backend.cpp) →
    [`src/livelybot_serial/src/hardware/robot.cc`](../src/livelybot_serial/src/hardware/robot.cc) →
    [`src/livelybot_serial/src/hardware/canboard.cc`](../src/livelybot_serial/src/hardware/canboard.cc) →

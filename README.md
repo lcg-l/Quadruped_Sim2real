@@ -13,21 +13,30 @@ Sim2real_master/
 │   ├── ri_4438_hardware.yaml        # 电机拓扑、关节映射、增益与限位
 │   ├── safety.yaml                  # 反馈超时、IMU 与停止策略
 │   ├── registry.yaml                # 可用策略和默认策略
-│   └── himloco/
+│   ├── himloco/
 │       ├── config.yaml              # HIM 张量、历史、关节与动作契约
 │       ├── metadata.yaml            # 转换产物信息和哈希
 │       ├── policy.onnx              # 当前训练导出的模型
 │       ├── policy_compatible.onnx   # 兼容图：展开 ReduceL2、化简观测裁剪（不改权重）
 │       └── policy.rknn              # RK3588 运行模型
+│   └── flip/
+│       ├── config.yaml              # Flip Tracking 输入、参考帧和控制参数
+│       ├── metadata.yaml            # Flip 转换产物、合同和哈希
+│       ├── backflip.onnx            # 原始后空翻导出模型
+│       ├── flip_action.onnx         # 提取出的 action-only ONNX
+│       ├── flip.rknn                # RK3588 运行模型
+│       └── backflip_reference.csv   # NPZ 转换后的 131 帧参考数据
 ├── scripts/
 │   ├── build_humble.sh              # Humble 原生构建
 │   ├── deploy.sh                    # 启动 IMU、手柄和部署节点
 │   ├── feedback.sh                  # 读取电机状态
 │   ├── set_zero.sh                  # 写入电机电气零位
 │   └── stop.sh                      # 停止部署进程
-├── tools/model_convert/             # ONNX/RKNN 转换和合同校验
+├── tools/model_convert/             # HIM/RUN ONNX/RKNN 转换和合同校验
+├── tools/flip_policy/               # Flip 专用 NPZ/ONNX/RKNN 工具
 └── src/
     ├── quadruped_deploy/            # 实机协调节点与 launch
+    ├── quadruped_flip_policy/       # Flip Tracking 独立 RKNN 运行器
     ├── quadruped_policy/            # 观测、历史和推理后端
     ├── quadruped_fsm/               # 生命周期状态机
     ├── livelybot_serial/            # UART/CAN-FD 电机 SDK
@@ -35,10 +44,13 @@ Sim2real_master/
     └── yesense_imu/                 # Yesense IMU 驱动
 ```
 
-共享设备、手柄、硬件和安全配置只保存在 `policy/` 根目录。每个模型使用独立子目录；
-新增模型时，在 `policy/registry.yaml` 注册同名目录，并提供固定文件名
-`config.yaml`、`metadata.yaml`、`policy.onnx`、`policy_compatible.onnx` 和
-`policy.rknn`。
+共享设备、手柄、硬件和安全配置只保存在 `policy/` 根目录。HIM/RUN 是通过
+`policy/registry.yaml` 选择的主行走策略；Flip 是随部署节点加载的专用特技策略，
+不作为 `policy_name` 切换，也不复用 HIM 的 `[1,282]` 输入合同。
+
+HIM/RUN 使用 `policy.onnx`、`policy_compatible.onnx` 和 `policy.rknn`；Flip 使用
+`backflip.onnx`、`flip_action.onnx`、`flip.rknn`、`backflip_reference.csv` 和
+`metadata.yaml`。两套转换链路和运行器相互独立。
 
 当前 `himloco` bundle 使用 Toolkit2 2.3.2，板端 Runtime 已更新到 2.3.2，
 配套驱动为 0.9.8。已通过 1206 帧无动力回放验证；版本、来源及校验信息见
@@ -120,13 +132,15 @@ ros2 launch quadruped_deploy deploy_ri_4438.launch.py policy_name:=himloco
 | `IDLE` | 按住 LT+RT，再按住 Start；看到状态变化后松开 | 约 3 秒进入 `STAND` |
 | `STAND` | 按住 LT+RT，按一下 LB 后松开 | 进入 `RUN`，开始使用策略 |
 | `RUN` | 左摇杆上下/左右、右摇杆左右 | 前后、横向、偏航速度控制 |
-| `RUN` | 按住 LT+RT，按一下 LB 后松开 | 退出策略，回到 `STAND` |
+| `RUN` | 按住 LT+RT，按一下 LB 后松开 | 进入 `FLIP` 准备态 |
+| `FLIP` | 按住 LT+RT，按一下 LB 后松开 | 返回 `RUN` |
 | 任意非故障状态 | 按住 LT+RT，再按住 RB | 约 3 秒完成趴下并进入 `SIT` |
 | 任意运行状态 | 按 `Center` 或 `Back` | 软件停止并回到 `IDLE` |
 
-`RUN` 下新增 LT+RT+X 左空翻、LT+RT+B 右空翻、LT+RT+A 后空翻。
-LT+RT+Y 前空翻接口已接入，但因 CPU 回放未通过而默认禁止执行。
-详见 [Stage_Wise 空翻移植说明](docs/stage_wise_flips.md)。
+进入 `FLIP` 准备态后，按住 LT+RT 再按 A 触发新的后空翻 Tracking 策略；动作完成后仍停留在
+`FLIP` 准备态。B/X/Y 当前只保留方向事件桩，不执行动作。旧 Stage_Wise 轨迹说明保留为历史资料，
+不属于当前后空翻运行链路。详见 [Flip 策略部署说明](docs/flip_policy_deployment.md) 和
+[Stage_Wise 历史说明](docs/stage_wise_flips.md)。
 十字键和左摇杆点击不参与模式切换；右摇杆点击是备用停止。`Home`/`Back` 只是软件停止，
 不能代替物理急停。
 
@@ -168,6 +182,16 @@ profile、metadata、ONNX 和 RKNN 必须来自同一个策略目录。模型转
 
 运行时诊断见 [诊断指南](docs/runtime_diagnostics.md)，系统接口与已知限制见
 [架构说明](docs/architecture.md)。
+
+## Flip 策略简述
+
+Flip Tracking 模型使用单帧 `float32 [1,69] -> [1,12]`，不使用 HIM 的历史窗口、速度命令
+或 `quadruped_policy` 的 282 维输入。运行器在策略外加载 131 帧、50 Hz 的参考 CSV，构造参考关节角/速度、
+参考基座姿态、实际 IMU 角速度、实际关节状态和上一动作；网络输出经
+`default_joint_position + action_scale * action` 转为关节目标。
+
+转换和验证命令见 [Flip 策略工具](tools/flip_policy/README.md)。完整的输入布局、文件清单、状态流程和验收边界见
+[Flip 策略部署说明](docs/flip_policy_deployment.md)。
 
 手柄支持北通 BFM/DInput 与 XInput 自动识别、模式切换和热插拔。同一实体按键保持相同功能，
 不需要随模式修改 `policy/joy.yaml`。用 `ros2 topic echo /joystick_mode` 查看当前模式。

@@ -39,6 +39,7 @@ ros2 topic list
 | 底层电机反馈 | `ros2 topic echo --once /error_joint_states` | `ros2 topic hz /error_joint_states` |
 | 变换后 IMU | `ros2 topic echo --once /imu/data` | `ros2 topic hz /imu/data` |
 | 厂家原始 IMU | `ros2 topic echo --once /imu/original_data` | `ros2 topic hz /imu/original_data` |
+| Flip 模型/参考文件 | `ls -lh policy/flip/flip.rknn policy/flip/backflip_reference.csv` | 见 [Flip 部署说明](flip_policy_deployment.md) |
 | 观测日志 | `python3 tools/read_obs_log.py --list ~/sim2real_logs/obs` | 见 [第 8 节](#8-观测日志obs-log) |
 
 ## 3. 手柄输入
@@ -155,6 +156,7 @@ ros2 topic echo /rosout --filter "'[FSM]' in m.msg or '[Safety]' in m.msg or '[D
 | `STANDING_UP` (`STAND_TRANSITION`) | 正在执行站起插值 |
 | `STAND_HOLD` (`STAND`) | 站立保持 |
 | `RL_ACTIVE` (`RUN`) | 强化学习策略控制中 |
+| `FLIP_ACTIVE` (`FLIP`) | 特技准备态；动作运行时由 Flip Tracking 策略控制 |
 | `LYING_DOWN` (`SIT_TRANSITION`) | 正在执行趴下插值 |
 | `FAULT_STOP` | 故障停止 |
 
@@ -353,9 +355,25 @@ ros2 node info NODE_NAME
 板端 RKNN 与控制增益 gate，默认均为 `false`。
 
 当前 `policy/himloco` 已包含原始 ONNX、`policy_compatible.onnx`、RKNN 和 metadata；
-主机侧合同与 simulator parity 已通过。RK3588 板端加载、
+`policy/flip` 已包含后空翻 action-only ONNX、RKNN、131 帧参考 CSV 和 metadata。
+两套模型的主机侧合同与 simulator parity 已通过。RK3588 板端加载、
 50 Hz 推理、串口/CAN、STOP ACK、反馈 mode、力矩/watchdog、IMU 安装方向和零位仍需
 实机验证。诊断时不得绕过这些 gate。
+
+Flip 相关启动日志重点检查：
+
+```text
+[Flip] tracking policy loaded from .../policy/flip/flip.rknn
+[Flip] starting BACK
+[FSM] -> FLIP (generation=N)
+```
+
+如果出现 `tracking policy is unavailable`、`Flip request ignored` 或
+`direction is reserved for a future implementation`，分别表示 Flip 工件未加载、进入条件不满足，
+或 B/X/Y 方向仍未实现。A 必须先在 `RUN` 中用 LB 进入 `FLIP` 准备态，再按 LT+RT+A；在 `RUN` 直接按 A 不会启动新后空翻。
+
+动作完成后应看到 Flip 状态仍为 `FLIP`，而不是自动返回 `RUN`。再次按 LT+RT+LB 才返回行走策略。
+动作期间按键切换会被忽略，Back/Center、硬件故障和安全超时仍有优先级。
 
 
 ## 8. 观测日志（obs log）
@@ -479,6 +497,16 @@ phase 使用共同参考时刻相对本次 RUN 第一帧的时间；command 和 
 在同一把锁内读取。拓扑重连会重置电机序号，比较时通过拓扑版本区分，避免把新对象当成旧帧。
 策略调度仍为 50 Hz，查询仍为 50 Hz，history 仍为六帧；同步等待可能使实际推理次数减少。
 同步只基于主机接收时间，并不代表电机和 IMU 在硬件上同时采样，也不能消除传输之前的延迟。
+
+### Flip Tracking 反馈时序
+
+Flip 同样以 50 Hz 为软目标，但不使用 HIM 的六帧 history。每次动作步从同步后的关节位置/速度、IMU 角速度和实际姿态构造
+69 维输入，并从 CSV 取当前参考帧；参考帧与推理调用在 `quadruped_flip_policy` 内按 131 帧顺序推进。
+参考 `joint_vel` 只进入观测，不直接作为电机速度目标；上一动作保存为网络原始输出。动作完成后 runner 返回 `finished=true`，
+部署节点通知 FSM 清除动作运行标志并回到 FLIP 准备态。
+
+Flip 的 `flipLoop()` 不在超时情况下推进参考帧。同步数据超过电机/IMU 超时、推理失败或代次发生变化时，旧动作不会继续写入目标，
+并按现有故障路径处理。`qd_motor_target` 只反映当前目标，不能单独证明模型推理或动作成功。
 
 查询的 `sent` 只说明所有相关端口的查询帧写入成功，不表示已经收到反馈。
 不支持只读查询的旧协议会返回 `unsupported`，不再回退为零速度控制命令。

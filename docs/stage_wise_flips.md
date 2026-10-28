@@ -1,11 +1,16 @@
-# Stage_Wise 空翻移植（2026-10-11）
+# Stage_Wise 空翻移植历史说明（2026-10-11）
+
+> 本文记录旧的 Stage_Wise 预录轨迹链路，不是当前默认的后空翻实现。
+> 当前部署使用独立的 Flip Tracking 模型、RKNN 运行器和参考 CSV，详见
+> [Flip Tracking 后空翻部署说明](flip_policy_deployment.md)。不要将本文的
+> `policy/stage_wise_flips/*.csv`、轨迹力矩包络或 RUN 直接触发流程用于新策略。
 
 部署分支：mjlab，基线 e742576a809c858e48f60fa78aefe259122748e1。
 来源：训练机 /home/sunteng/Stage_Wise，HEAD f6cb70d，使用该目录现有工作区文件。
 
 ## 操作与当前限制
 
-仅 RUN 接受以下组合键；先按住 LT+RT，再按一个方向键。需要释放方向键后才能再次触发。
+旧链路仅在 RUN 接受以下组合键；先按住 LT+RT，再按一个方向键。需要释放方向键后才能再次触发。
 
 | 组合键 | 动作 | 本次状态 |
 |---|---|---|

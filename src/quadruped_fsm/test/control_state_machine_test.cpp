@@ -24,7 +24,7 @@ void enterState(ControlStateMachine& fsm, ControlState state) {
         case ControlState::FAULT_STOP: fsm.handle(ControlEvent::HARDWARE_FAULT); return;
         case ControlState::FLIP_ACTIVE:
             enableAndStand(fsm); fsm.handle(ControlEvent::TOGGLE_RUN_REQUEST);
-            fsm.handle(ControlEvent::BACK_FLIP_REQUEST); return;
+            fsm.handle(ControlEvent::TOGGLE_RUN_REQUEST); return;
     }
 }
 constexpr ControlState states[] = {ControlState::PRONE_DISABLED, ControlState::PRONE_ENABLED,
@@ -84,10 +84,13 @@ TEST(ControlStateMachineTest, OperatorSequenceUsesStartRbAndLb) {
     EXPECT_TRUE(output.reset_policy_context);
     EXPECT_FALSE(output.zero_velocity);
     output = fsm.handle(ControlEvent::TOGGLE_RUN_REQUEST);
-    ASSERT_EQ(output.state, ControlState::STANDING_UP);
-    EXPECT_TRUE(output.start_pose_interpolation);
+    ASSERT_EQ(output.state, ControlState::FLIP_ACTIVE);
+    EXPECT_FALSE(output.start_pose_interpolation);
     EXPECT_TRUE(output.reset_policy_context);
     EXPECT_TRUE(output.zero_velocity);
+    output = fsm.handle(ControlEvent::TOGGLE_RUN_REQUEST);
+    ASSERT_EQ(output.state, ControlState::RL_ACTIVE);
+    EXPECT_TRUE(output.reset_policy_context);
     output = fsm.handle(ControlEvent::SIT_REQUEST);
     ASSERT_EQ(output.state, ControlState::LYING_DOWN);
     EXPECT_EQ(output.pose_target, PoseTarget::PRONE);
@@ -102,7 +105,8 @@ TEST(ControlStateMachineTest, RunToggleOnlyAcceptsStandingOrRun) {
         auto expected = state;
         if (state == ControlState::STAND_HOLD || state == ControlState::STANDING_UP)
             expected = ControlState::RL_ACTIVE;
-        if (state == ControlState::RL_ACTIVE) expected = ControlState::STANDING_UP;
+        if (state == ControlState::RL_ACTIVE) expected = ControlState::FLIP_ACTIVE;
+        if (state == ControlState::FLIP_ACTIVE) expected = ControlState::RL_ACTIVE;
         EXPECT_EQ(fsm.handle(ControlEvent::TOGGLE_RUN_REQUEST).state, expected);
     }
 }
@@ -168,42 +172,48 @@ TEST(ControlStateMachineTest, GenerationIsMonotonicAcrossModeChanges) {
 }  // 命名空间结束：quadruped_fsm
 
 namespace quadruped_fsm {
-TEST(ControlStateMachineTest, FlipsRequireRunAndReturnWithNewPolicyGeneration) {
-    const std::array<ControlEvent,4> events{{ControlEvent::FRONT_FLIP_REQUEST,
-        ControlEvent::LEFT_FLIP_REQUEST,ControlEvent::RIGHT_FLIP_REQUEST,ControlEvent::BACK_FLIP_REQUEST}};
-    for (std::size_t i=0;i<events.size();++i) {
-        ControlStateMachine fsm;
-        EXPECT_EQ(fsm.handle(events[i]).state,ControlState::PRONE_DISABLED);
-        enableAndStand(fsm);
-        EXPECT_EQ(fsm.handle(events[i]).state,ControlState::STAND_HOLD);
-        ASSERT_EQ(fsm.handle(ControlEvent::TOGGLE_RUN_REQUEST).state,ControlState::RL_ACTIVE);
-        auto output=fsm.handle(events[i]);
-        EXPECT_EQ(output.state,ControlState::FLIP_ACTIVE);
-        EXPECT_EQ(output.flip_motion,static_cast<FlipMotion>(i+1));
-        EXPECT_TRUE(output.reset_policy_context);
-        EXPECT_TRUE(output.zero_velocity); EXPECT_FALSE(output.accept_policy_action);
-        auto generation=output.generation;
-        EXPECT_EQ(fsm.handle(events[i]).flip_motion,FlipMotion::NONE);
-        EXPECT_EQ(fsm.handle(ControlEvent::SIT_REQUEST).state,ControlState::FLIP_ACTIVE);
-        EXPECT_EQ(fsm.handle(ControlEvent::TOGGLE_RUN_REQUEST).state,ControlState::FLIP_ACTIVE);
-        FsmInput input;input.flip_finished=true;
-        output=fsm.update(input);
-        EXPECT_EQ(output.state,ControlState::RL_ACTIVE);
-        EXPECT_GT(output.generation,generation); EXPECT_TRUE(output.reset_policy_context);
+TEST(ControlStateMachineTest, FlipModeArmsWithRunToggleAndBackflipStartsInsideFlip) {
+    ControlStateMachine fsm;
+    enableAndStand(fsm);
+    ASSERT_EQ(fsm.handle(ControlEvent::TOGGLE_RUN_REQUEST).state, ControlState::RL_ACTIVE);
+    auto output = fsm.handle(ControlEvent::TOGGLE_RUN_REQUEST);
+    ASSERT_EQ(output.state, ControlState::FLIP_ACTIVE);
+    EXPECT_TRUE(output.reset_policy_context);
+    EXPECT_EQ(output.flip_motion, FlipMotion::NONE);
+
+    output = fsm.handle(ControlEvent::BACK_FLIP_REQUEST);
+    EXPECT_EQ(output.state, ControlState::FLIP_ACTIVE);
+    EXPECT_EQ(output.flip_motion, FlipMotion::BACK);
+    EXPECT_FALSE(output.state_changed);
+    EXPECT_EQ(fsm.handle(ControlEvent::BACK_FLIP_REQUEST).flip_motion, FlipMotion::NONE);
+}
+TEST(ControlStateMachineTest, UnsupportedFlipDirectionsRemainStubs) {
+    ControlStateMachine fsm;
+    enableAndStand(fsm);
+    fsm.handle(ControlEvent::TOGGLE_RUN_REQUEST);
+    ASSERT_EQ(fsm.handle(ControlEvent::TOGGLE_RUN_REQUEST).state, ControlState::FLIP_ACTIVE);
+    for (auto event : {ControlEvent::FRONT_FLIP_REQUEST,
+                       ControlEvent::LEFT_FLIP_REQUEST,
+                       ControlEvent::RIGHT_FLIP_REQUEST}) {
+        EXPECT_EQ(fsm.handle(event).flip_motion, FlipMotion::NONE);
+        EXPECT_EQ(fsm.state(), ControlState::FLIP_ACTIVE);
     }
 }
-TEST(ControlStateMachineTest, FlipStillHonorsFaultStopAndJoystickLoss) {
-    for (int fault=0;fault<3;++fault) {
-        StateMachineConfig c;c.sit_on_joystick_loss=true;
-        ControlStateMachine fsm(c);enableAndStand(fsm);
-        fsm.handle(ControlEvent::TOGGLE_RUN_REQUEST);fsm.handle(ControlEvent::FRONT_FLIP_REQUEST);
-        FsmInput input;input.flip_finished=true;
-        if(fault==0) { input.imu_healthy=false; EXPECT_EQ(fsm.update(input).state,ControlState::FAULT_STOP); }
-        if(fault==1) { input.joystick_fresh=false; EXPECT_EQ(fsm.update(input).state,ControlState::LYING_DOWN); }
-        if(fault==2) { EXPECT_TRUE(fsm.handle(ControlEvent::EMERGENCY_STOP).request_stop); EXPECT_EQ(fsm.state(),ControlState::PRONE_DISABLED); }
-    }
+TEST(ControlStateMachineTest, CompletedBackflipReturnsToFlipMode) {
+    ControlStateMachine fsm;
+    enableAndStand(fsm);
+    fsm.handle(ControlEvent::TOGGLE_RUN_REQUEST);
+    fsm.handle(ControlEvent::TOGGLE_RUN_REQUEST);
+    ASSERT_EQ(fsm.handle(ControlEvent::BACK_FLIP_REQUEST).flip_motion, FlipMotion::BACK);
+    FsmInput input;
+    input.flip_finished = true;
+    auto output = fsm.update(input);
+    EXPECT_EQ(output.state, ControlState::FLIP_ACTIVE);
+    EXPECT_TRUE(output.flip_motion_finished);
+    EXPECT_FALSE(output.accept_policy_action);
 }
-}
+
+}  // namespace quadruped_fsm
 
 namespace quadruped_fsm {
 namespace {
@@ -273,6 +283,7 @@ TEST(ControlStateMachineTest, LossDuringFlipLowersAfterLandingEvenIfReconnected)
         FsmInput input;
         fsm.handle(ControlEvent::STAND_REQUEST, input);
         fsm.handle(ControlEvent::TOGGLE_RUN_REQUEST, input);
+        ASSERT_EQ(fsm.handle(ControlEvent::TOGGLE_RUN_REQUEST, input).state, ControlState::FLIP_ACTIVE);
         ASSERT_EQ(fsm.handle(ControlEvent::BACK_FLIP_REQUEST, input).state, ControlState::FLIP_ACTIVE);
         input.joystick_fresh = false;
         EXPECT_EQ(fsm.update(input).state, ControlState::FLIP_ACTIVE);

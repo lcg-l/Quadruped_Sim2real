@@ -1,7 +1,7 @@
 # quadruped_deploy（ROS 2 Humble）
 
 `quadruped_deploy_node` 是 RI-4438 真机的唯一高层部署节点，保持 ROS 2
-Humble/ament 接口，运行 1 kHz 电机目标循环、50 Hz HIM 策略循环和 50 Hz 安全监视循环。
+Humble/ament 接口，运行 1 kHz 电机目标循环、50 Hz HIM 策略循环、50 Hz Flip Tracking 循环和 50 Hz 安全监视循环。
 
 ## 操作流程
 
@@ -12,7 +12,9 @@ Humble/ament 接口，运行 1 kHz 电机目标循环、50 Hz HIM 策略循环�
   -> LT + RT + Start：STAND_TRANSITION，3 s 平滑插值到站姿
   -> 插值完成后：STAND
   -> LT + RT + LB：RUN（只能从 STAND 进入）
-  -> LT + RT + LB：STAND_TRANSITION，再回到 STAND
+  -> LT + RT + LB：FLIP（特技准备态）
+  -> LT + RT + A：一次后空翻 Tracking，完成后保持 FLIP
+  -> LT + RT + LB：RUN
   -> LT + RT + RB：SIT_TRANSITION，3 s 平滑插值到趴姿
   -> 插值完成后：SIT
   -> Back 或 Center：stop_and_flush，IDLE
@@ -30,6 +32,11 @@ Start 和 RB 是保持型命令，LB 在释放或任一扳机释放后重新锁�
 `deploy_ri_4438.launch.py` 注入。模型不存在、
 形状错误或 metadata 不匹配时节点仍可启动到非 RL 状态，但 LB 不会进入 RL。
 
+Flip 是独立策略，不使用上述 282 维合同。其运行模型为
+`policy_root/flip/flip.rknn`，参考文件为 `policy_root/flip/backflip_reference.csv`，输入
+`float32 [1,69]`，输出 `float32 [1,12]`，参考数据为 131 帧、50 Hz。Flip 文件缺失或 runner 初始化失败时，
+节点不会接受进入 FLIP 或触发 A 后空翻。FLIP 中 B/X/Y 当前只保留方向事件桩。
+
 ## ROS 接口
 
 - 订阅：`/imu/data`、`/joy_msg`、`/cmd_vel`
@@ -39,6 +46,7 @@ Start 和 RB 是保持型命令，LB 在释放或任一扳机释放后重新锁�
 - 手柄与命令参数：`policy_root/joy.yaml`
 - 安全参数：`policy_root/safety.yaml`
 - HIM profile 与模型：`policy_root/policy_name/`
+- Flip 模型与参考：`policy_root/flip/`
 
 `/cmd_vel` 是 ROS 命令发布器的兼容回退；默认优先使用 `/joy_msg` 的直接摇杆值。
 命令超过 `command/timeout_sec` 后自动归零。

@@ -95,6 +95,10 @@ public:
                          const JointArray& kd, double torque_cap,
                          std::string* error = nullptr);
 
+    bool sendTrackingTargets(const JointArray& target, const JointArray& kp,
+                             const JointArray& kd, double torque_limit,
+                             std::string* error = nullptr);
+
     bool stopAndFlush(unsigned int repetitions = 3U);
 
     bool feedbackHealthy(double now_seconds,
@@ -106,6 +110,7 @@ public:
 private:
     bool sendTargetsImpl(const JointArray& target, const JointArray& kp,
                          const JointArray& kd, double torque_cap, bool flip,
+                         bool tracking,
                          std::string* error);
 
     static bool finiteArray(const JointArray& values) noexcept;

@@ -1,6 +1,6 @@
 # Sim2Real 主控板安装、部署与使用指南
 
-本文面向 RI-4438 四足机器人的主控板部署，覆盖板卡系统确认、ROS 2 Humble 安装、源码同步、原生编译、RKNN 模型准备、设备接入、校零、FSM 操作和停机流程。
+本文面向 RI-4438 四足机器人的主控板部署，覆盖板卡系统确认、ROS 2 Humble 安装、源码同步、原生编译、HIM/RUN 与 Flip RKNN 模型准备、设备接入、校零、FSM 操作和停机流程。
 
 文档按以下目标环境编写：
 
@@ -20,8 +20,8 @@
 
 | 阻断项 | 当前证据 | 进入带动力阶段前的门槛 |
 | --- | --- | --- |
-| 板端 RKNN 验证未完成 | 原始 ONNX、兼容 ONNX、RKNN 和 metadata 已在主机侧绑定 | 使用当前板端 Runtime 执行无动力 `rknn_init`、SDK version query 和已知向量推理 |
-| RKNN 板端验证未完成 | launch 通过 `policy_root/policy_name/policy.rknn` 加载产物 | RKNN 转换、板端加载、版本查询和已知向量推理全部通过 |
+| HIM/Flip 板端 RKNN 验证未完成 | 两套模型均已生成主机侧工件和 metadata；Flip metadata 当前 `board_runtime_verified: false` | 分别使用当前板端 Runtime 执行 `rknn_init`、SDK version query 和已知向量推理 |
+| RKNN 板端验证未完成 | launch 通过 `policy_root/policy_name/policy.rknn` 和 `policy_root/flip/flip.rknn` 加载产物 | HIM 与 Flip 的 RKNN 转换、板端加载、版本查询和已知向量推理全部通过 |
 | 策略合同需成组验证 | profile、metadata、ONNX 与 RKNN 必须属于同一次导出/转换 | 四个文件的合同、哈希和板端推理全部一致 |
 | 实机 PD 效果仍需验证 | 当前主机侧增益约 `32.5065/2.06943`，板端增益为零 | 依据固件协议或台架辨识确定有效增益；不要直接照抄或擅调参数 |
 | 实際限力仍需验证 | 常规动作已在主机侧限幅至 10 Nm，驱动内部力矩限制仍关闭 | 明确固件饱和机制并验证实际限力 |
@@ -32,14 +32,14 @@
 执行器 gate（命令协议、反馈 mode、力矩限制、watchdog）和 RL gate（板端 RKNN、控制增益）
 默认均为 `false`；这是当前预期的 fail-closed 状态。安全监视循环配置为 50 Hz。
 
-相关实现见 [robot_backend.cpp](../src/quadruped_deploy/src/robot_backend.cpp)、[robot.h](../src/livelybot_serial/include/livelybot_serial/hardware/robot.h)、[HIM profile](../policy/himloco/config.yaml) 和 [硬件参数](../policy/ri_4438_hardware.yaml)。
+相关实现见 [robot_backend.cpp](../src/quadruped_deploy/src/robot_backend.cpp)、[robot.h](../src/livelybot_serial/include/livelybot_serial/hardware/robot.h)、[HIM profile](../policy/himloco/config.yaml)、[Flip profile](../policy/flip/config.yaml) 和 [硬件参数](../policy/ri_4438_hardware.yaml)。
 
 ## 1. 全流程与职责划分
 
 ```mermaid
 flowchart LR
-    A[训练开发机<br/>原始 checkpoint] --> B[训练工程导出<br/>静态完整 HIM ONNX]
-    B --> C[模型转换机<br/>Toolkit2 生成 RKNN]
+    A[训练开发机<br/>原始 checkpoint/NPZ] --> B[训练工程导出<br/>HIM ONNX 或 Flip ONNX]
+    B --> C[模型转换机<br/>对应专用 Toolkit2 流程]
     C --> D[RKNN + metadata<br/>复制到主控板工作区]
     E[当前源码工作树<br/>包含未提交改动] --> F[rsync 到主控板]
     F --> G[RK3588/S 主控板<br/>Ubuntu 22.04 + Humble]
@@ -54,8 +54,10 @@ flowchart LR
 | 工作内容 | 推荐机器 | 结果 |
 | --- | --- | --- |
 | 训练和原始 `.pt` 管理 | 训练开发机 | checkpoint 保留在训练工程 |
-| 导出完整 HIM ONNX | 训练开发机 | 静态 `float32 [1,282] -> [1,12]` |
-| ONNX 合同检查、RKNN 转换 | 安装兼容 Toolkit2 的 PC | `.rknn` 和 `metadata.yaml` |
+| 导出 HIM ONNX | 训练开发机 | 静态 `float32 [1,282] -> [1,12]` |
+| 导出/准备 Flip ONNX 与 NPZ | 训练开发机 | 原始 `obs/time_step` 图、131 帧参考 NPZ |
+| HIM ONNX 合同检查、RKNN 转换 | 安装兼容 Toolkit2 的 PC | `policy.rknn` 和 HIM `metadata.yaml` |
+| Flip ONNX/NPZ 检查、action-only 提取、RKNN 转换 | 安装兼容 Toolkit2 的 PC | `flip_action.onnx`、`flip.rknn`、参考 CSV 和 Flip `metadata.yaml` |
 | ROS 节点、RKNN Runtime、设备驱动 | RK3588/S 主控板 | ARM64 原生可执行程序 |
 
 各阶段的总门槛如下：
@@ -304,6 +306,10 @@ ldd "$SIM2REAL_WS/install/quadruped_deploy/lib/quadruped_deploy/quadruped_deploy
 
 ### 7.1 正确的模型边界
 
+HIM/RUN 和 Flip 是两套独立的模型合同。`tools/model_convert/convert_model.sh` 只服务 HIM/RUN；
+后空翻必须使用 [Flip 工具](../tools/flip_policy/README.md) 和 [Flip 部署说明](flip_policy_deployment.md)。
+不要把 Flip 的 `[1,69]` 模型放入 `policy/himloco`，也不要使用 HIM 的 282 维 observation builder 运行 Flip。
+
 原始训练 `.pt` 留在训练工程中。它通常是训练 checkpoint，不能直接放入主控板，也不能当成仓库转换脚本所说的 TorchScript 输入。
 
 应在训练工程导出包含以下组件的完整 ONNX：
@@ -332,7 +338,7 @@ obs_history
 `x - Max(x - hi, 0)`——再用 Toolkit2 2.3.2 生成 `policy.rknn`；
 `metadata.yaml` 同时记录兼容图、RKNN 的 SHA256 和 `rknn_compatibility_transform`。
 
-### 7.2 先验证 ONNX
+### 7.2 HIM/RUN 模型验证与转换
 
 在已经安装 `onnx` 的转换 PC、仓库根目录中执行：
 
@@ -358,7 +364,7 @@ obs_history
 
 实际板卡若为 RK3588S，目标参数应与板型一致。任何动态维度、输入输出名称或形状错误都必须回到导出端处理。
 
-### 7.3 转换并复制产物
+### 7.3 HIM/RUN 转换并复制产物
 
 验证通过后，在转换 PC 的新终端重新设置本地仓库路径。不要假定第 3 节开发机终端中的变量仍然存在。真实转换需要 Python 和 Toolkit2，因此先激活第 5.2 节创建的环境：
 
@@ -415,6 +421,51 @@ sha256sum policy/himloco/metadata.yaml
 ```
 
 两端哈希必须一致。主 launch 的默认路径见 [deploy_ri_4438.launch.py](../src/quadruped_deploy/launch/deploy_ri_4438.launch.py)。在板端加载成功、查询 SDK 版本并完成已知输入的推理验证之前，不能进入 `RL_ACTIVE`。
+
+### 7.4 Flip 模型验证与转换
+
+从仓库根目录将 NPZ 参考数据转换为运行时 CSV，并执行主机侧校验：
+
+```bash
+python3 tools/flip_policy/npz_to_csv.py \
+  --input temp/ri4438_backflip.npz \
+  --output policy/flip/backflip_reference.csv \
+  --force
+bash tools/flip_policy/convert_flip_model.sh --validate-only
+```
+
+在匹配 RKNN Toolkit2 的转换环境生成板端模型：
+
+```bash
+bash tools/flip_policy/convert_flip_model.sh \
+  --target rk3588 \
+  --force
+```
+
+该流程检查 69 维 action-only 合同、动作子图对 `time_step`/参考输出的依赖、131 帧参考数据和 ONNX parity，
+再将 `flip.rknn` 与 metadata 写入 `policy/flip/`。目标板至少需要 `flip.rknn`、`backflip_reference.csv`、
+`config.yaml` 和 `metadata.yaml`；源 ONNX、action-only ONNX 与 NPZ 建议和同一批次一起留档。
+
+Flip 默认由 launch 注入以下参数，不通过 `policy_name` 切换：
+
+```text
+flip_policy_model_path = <policy_root>/flip/flip.rknn
+flip_reference_path    = <policy_root>/flip/backflip_reference.csv
+```
+
+### 7.5 复制和核对 Flip 产物
+
+复制到主控板后，分别记录文件哈希并与 `policy/flip/metadata.yaml` 核对：
+
+```bash
+sha256sum policy/flip/flip.rknn \
+  policy/flip/flip_action.onnx \
+  policy/flip/backflip_reference.csv \
+  policy/flip/metadata.yaml
+```
+
+Flip metadata 当前记录 `board_runtime_verified: false`，主机侧转换或构建通过不能替代板端加载、版本查询、
+已知向量推理和延迟验证。
 
 ## 8. 设备接入与权限
 
@@ -585,8 +636,9 @@ q_joint = q_raw * direction + motor_zero_angles
 | --- | --- |
 | 系统 | RK3588/S、ARM64、Ubuntu 22.04、板厂 RKNPU2 驱动已确认 |
 | 构建 | 目标板原生 ament/colcon 全部通过，没有私有接口绕过 |
-| 模型 | 完整 HIM、静态 `[1,282] -> [1,12]`、RKNN 与 metadata 哈希一致 |
-| RKNN | toolkit/runtime/driver 版本已记录，板端加载和 SDK version query 通过 |
+| HIM 模型 | 完整 HIM、静态 `[1,282] -> [1,12]`、RKNN 与 metadata 哈希一致 |
+| Flip 模型 | `flip_action.onnx` 为 `[1,69] -> [1,12]`，参考 CSV 为 131 帧/50 Hz，RKNN 与 metadata 哈希一致 |
+| RKNN | HIM 和 Flip 的 toolkit/runtime/driver 版本已记录，板端加载、SDK version query 和已知向量推理通过 |
 | 串口 | 四路物理身份稳定，重启进程和系统后仍一致 |
 | IMU | `base_link` 坐标、X+90° 安装变换与实物验证一致 |
 | 电机模式 | `0xB0` / control_type 12 的固件语义、反馈和故障行为有证据 |
@@ -626,7 +678,8 @@ source "$SIM2REAL_WS/install/setup.bash"
 | --- | --- | --- | --- |
 | `IDLE` | LT、RT 均按下到 `> 0.5`，同时保持 Start `> 0.5` | `STAND_TRANSITION`，约 3 秒后 `STAND` | 只有执行器 gate、电机反馈和 IMU 健康才接受 |
 | `STAND` | LT、RT 均按下并保持 LB `> 0.5` | `RUN` | 模型和 RL gate 必须有效；LB 释放后才能再次切换 |
-| `RUN` | LT、RT 均按下并保持 LB `> 0.5` | `STAND_TRANSITION`，约 3 秒后 `STAND` | 退出策略运行并重置策略历史 |
+| `RUN` | LT、RT 均按下并保持 LB `> 0.5` | `FLIP` 准备态 | 退出行走策略，Flip runner 保持待命 |
+| `FLIP` 准备态 | LT、RT 均按下并保持 LB `> 0.5` | `RUN` | 返回行走策略 |
 | 任意非故障状态 | LT、RT 均按下并保持 RB `> 0.5` | `SIT_TRANSITION`，约 3 秒后 `SIT` | 参考项目的趴下命令 |
 | 任意运行状态 | Back 或 Center | `IDLE` | 软件停止辅助，不等于硬件物理断能保证 |
 | 故障 | 自动进入 | `FAULT_STOP` | 状态锁存；排故后重启，不在原进程继续尝试 |
@@ -646,7 +699,8 @@ Linux 输入事件。它按设备身份、轴及按键码识别北通 BFM/DInput
 | LT + RT + Start | 起立 |
 | LT + RT + LB | STAND / RUN 切换 |
 | LT + RT + RB | 趴下 |
-| RUN 中 LT + RT + Y/X/B/A | 前/左/右/后空翻；前空翻默认仍禁用 |
+| FLIP 中 LT + RT + A | 触发后空翻 Tracking；131 帧完成后回到 FLIP 准备态 |
+| FLIP 中 LT + RT + B/X/Y | 当前无动作，仅保留方向事件桩 |
 | 左摇杆上下 / 左右 | 前后 / 横向速度 |
 | 右摇杆左右 | 转向速度 |
 | Home / Back / 右摇杆点击 | 软件停止并回到 IDLE |
