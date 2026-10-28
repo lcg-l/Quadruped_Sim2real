@@ -67,24 +67,6 @@ bool parseUnsigned(const std::string& text, std::uint32_t& value)
     }
 }
 
-template <typename T, std::size_t N>
-bool readArray(const YAML::Node& node, const char* key, std::array<T, N>& out,
-               std::string* error)
-{
-    const YAML::Node value = node[key];
-    if (!value || !value.IsSequence() || value.size() != N) {
-        if (error) *error = std::string("flip contract field '") + key + "' must contain " + std::to_string(N) + " values";
-        return false;
-    }
-    try {
-        for (std::size_t i = 0; i < N; ++i) out[i] = value[i].as<T>();
-    } catch (const YAML::Exception& exception) {
-        if (error) *error = std::string("invalid flip contract field '") + key + "': " + exception.what();
-        return false;
-    }
-    return true;
-}
-
 bool sameFloat(float left, float right) noexcept
 {
     return std::isfinite(left) && std::isfinite(right) && std::abs(left - right) <= 1.0e-5F;
@@ -218,6 +200,8 @@ bool FlipRknnPolicyRunner::loadReference(const std::string& path, std::string* e
 bool FlipRknnPolicyRunner::load(const std::string& model_path,
                                 const std::string& reference_csv,
                                 const std::string& config_path,
+                                const JointArray& default_position,
+                                const Action& action_scale,
                                 std::string* error)
 {
     ready_ = false;
@@ -226,7 +210,8 @@ bool FlipRknnPolicyRunner::load(const std::string& model_path,
     last_input_.fill(0.0F);
     frame_ = 0U;
     last_action_.fill(0.0F);
-    if (!loadContract(config_path, model_path, reference_csv, error)) return false;
+    if (!loadContract(config_path, model_path, reference_csv, default_position,
+                      action_scale, error)) return false;
     if (!loadReference(reference_csv, error)) return false;
 
     std::ifstream file(model_path, std::ios::binary | std::ios::ate);
@@ -275,6 +260,8 @@ bool FlipRknnPolicyRunner::load(const std::string& model_path,
 bool FlipRknnPolicyRunner::loadContract(const std::string& config_path,
                                         const std::string& model_path,
                                         const std::string& reference_csv,
+                                        const JointArray& default_position,
+                                        const Action& action_scale,
                                         std::string* error)
 {
     try {
@@ -301,8 +288,19 @@ bool FlipRknnPolicyRunner::loadContract(const std::string& config_path,
             if (error) *error = "flip timing/quaternion contract is invalid (expected 131 frames, dt=0.02, wxyz)";
             return false;
         }
-        if (!readArray(config, "default_joint_position", default_position_, error) ||
-            !readArray(config, "action_scale", action_scale_, error)) return false;
+        default_position_ = default_position;
+        action_scale_ = action_scale;
+        if (!finiteArray(default_position_.data(), default_position_.size()) ||
+            !finiteArray(action_scale_.data(), action_scale_.size())) {
+            if (error) *error = "shared policy pose/action arrays must be finite";
+            return false;
+        }
+        for (const float scale : action_scale_) {
+            if (scale <= 0.0F) {
+                if (error) *error = "shared action_scale values must be positive";
+                return false;
+            }
+        }
         kp_ = config["kp"].as<float>();
         kd_ = config["kd"].as<float>();
         torque_limit_ = config["torque_limit_nm"].as<float>();
@@ -359,9 +357,9 @@ bool FlipRknnPolicyRunner::step(const Observation& observation, StepResult& resu
     const auto reference_rotation = quaternionToRotation(reference.body_quaternion);
     // Match tracking/ri_4438's motion_anchor_ori_b contract. The training
     // environment removes the arbitrary global yaw difference before forming
-    // the reference pose in the robot body frame. IMU zeroing intentionally
-    // preserves heading, so omitting this step feeds the policy the robot's
-    // installation yaw and can produce out-of-distribution actions on frame 0.
+    // the reference pose in the robot body frame. The IMU orientation retains
+    // heading, so omitting this step feeds the policy the robot's installation
+    // yaw and can produce out-of-distribution actions on frame 0.
     const auto actual_transpose = transposeRotation(observation.actual_rotation);
     const auto actual_to_reference = multiplyRotation(
         observation.actual_rotation, transposeRotation(reference_rotation));

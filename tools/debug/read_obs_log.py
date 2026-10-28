@@ -3,9 +3,9 @@
 文件是自描述二进制容器：偏移 0 为 8 字节魔数 S2ROBS01；偏移 8 为小端 uint32 头长度；偏移 12 为包含来源与记录布局的 JSON 头；之后为每条固定 1320 字节的记录。正常关闭时写入 JSON 尾部，最后 4 字节为小端 uint32 尾部长度。
 SIGKILL 结束的运行没有尾部，但最后一个不完整记录之前的完整记录仍可恢复。
 用法：
-    python3 tools/read_obs_log.py ~/sim2real_logs/obs/himloco-2026-09-24-17-44-45.obslog
-    python3 tools/read_obs_log.py <log> --npz /tmp/run.npz
-    python3 tools/read_obs_log.py --list ~/sim2real_logs/obs"""
+    python3 tools/debug/read_obs_log.py ~/sim2real_logs/obs/himloco-2026-09-24-17-44-45.obslog
+    python3 tools/debug/read_obs_log.py <log> --npz /tmp/run.npz
+    python3 tools/debug/read_obs_log.py --list ~/sim2real_logs/obs"""
 from __future__ import annotations
 
 import argparse

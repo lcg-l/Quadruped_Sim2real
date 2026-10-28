@@ -76,7 +76,7 @@ Flip 的默认姿态、动作缩放、Kp/Kd 和力矩上限由同目录的 `conf
 目标环境为 Ubuntu 22.04 / ROS 2 Humble，使用原生 ament/colcon 构建：
 
 ```bash
-./build.sh --test
+./scripts/build.sh --test
 source install/setup.bash
 ros2 launch quadruped_deploy deploy_ri_4530.launch.py --show-args
 ```

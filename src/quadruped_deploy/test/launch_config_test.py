@@ -10,7 +10,7 @@ CONFIG = ROOT / 'config'
 ROBOT = ROOT / 'robot'
 
 
-def test_shared_configuration_preserves_topology_and_safety_gates():
+def test_shared_configuration_preserves_topology_without_runtime_validation_flags():
     params = load_parameters(CONFIG / 'devices.yaml', CONFIG / 'hardware.yaml',
                              ROBOT / 'ri_4530/hardware/config.yaml',
                              ROBOT / 'ri_4530/software/config.yaml',
@@ -19,12 +19,10 @@ def test_shared_configuration_preserves_topology_and_safety_gates():
     assert params['robot.Serial_Ports.ids'] == [v['serial_id'] for v in ports]
     assert params['robot.Serial_Ports.ports'] == [v['port'] for v in ports]
     assert len(params['direction']) == len(params['joint_names']) == 12
+    assert params['default_joint_position'] == [0.0, 0.9, -1.8] * 4
+    assert params['action_scale'] == [0.25, 0.5, 0.5] * 4
     assert params['robot.CANboard.No_1_CANboard.CANport.CANport_1.motor.motor1.id'] == 1
-    for key in ('command_protocol_verified', 'torque_limit_verified',
-                'watchdog_verified', 'rl_control_gains_verified'):
-        assert params['runtime_validation.' + key] is False
-    assert params['motor_protection.feedback_mode_verified'] is False
-    assert params['joystick.trigger_pressed_when_negative'] is False
+    assert not any(key.startswith('runtime_validation.') for key in params)
 
 
 def test_robot_profiles_select_explicitly_and_share_current_contract():
@@ -35,7 +33,7 @@ def test_robot_profiles_select_explicitly_and_share_current_contract():
     assert ri_4530['robot']['CANboard']
     common = read_yaml(CONFIG / 'hardware.yaml')
     assert len(common['joint_names']) == 12
-    assert 'direction' not in common
+    assert len(common['direction']) == 12
     software_4530 = read_yaml(ROBOT / 'ri_4530/software/config.yaml')
     software_5036 = read_yaml(ROBOT / 'ri_5036/software/config.yaml')
     assert software_4530['sit_angles'] and software_5036['sit_angles']

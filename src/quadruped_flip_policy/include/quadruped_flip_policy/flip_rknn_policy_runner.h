@@ -55,6 +55,8 @@ public:
 
     bool load(const std::string& model_path, const std::string& reference_csv,
               const std::string& config_path,
+              const JointArray& default_position,
+              const Action& action_scale,
               std::string* error = nullptr);
     bool ready() const noexcept { return ready_; }
     bool step(const Observation& observation, StepResult& result,
@@ -84,6 +86,8 @@ private:
     bool loadContract(const std::string& config_path,
                       const std::string& model_path,
                       const std::string& reference_csv,
+                      const JointArray& default_position,
+                      const Action& action_scale,
                       std::string* error);
     bool infer(const std::array<float, kObservationSize>& observation,
                Action& action, std::string* error);

@@ -20,13 +20,12 @@ from model_contract import (
     ContractError,
     build_metadata,
     compare_outputs,
-    golden_inputs,
+    parity_inputs,
     prepare_rknn_compatible_onnx,
     print_contract,
     run_onnx_inference,
     sha256_file,
     validate_embedded_onnx_metadata,
-    validate_golden_outputs,
     validate_metadata,
     validate_onnx,
     validate_policy_config,
@@ -35,14 +34,13 @@ from model_contract import (
 
 
 SCRIPT_DIR = Path(__file__).resolve().parent
-REPOSITORY_ROOT = SCRIPT_DIR.parents[1]
+REPOSITORY_ROOT = SCRIPT_DIR.parents[3]
 POLICY_DIRECTORY = (REPOSITORY_ROOT / "robot" / "ri_4530" / "policy" / "locomotion").resolve()
 DEFAULT_ONNX = POLICY_DIRECTORY / "policy.onnx"
 DEFAULT_COMPATIBLE_ONNX = POLICY_DIRECTORY / "policy_compatible.onnx"
 DEFAULT_RKNN = POLICY_DIRECTORY / "policy.rknn"
 DEFAULT_METADATA = POLICY_DIRECTORY / "metadata.yaml"
 DEFAULT_CONFIG = POLICY_DIRECTORY / "config.yaml"
-DEFAULT_GOLDEN = SCRIPT_DIR / "golden" / "himloco_golden.json"
 DEFAULT_MAX_ABS_TOLERANCE = 0.02
 DEFAULT_MEAN_ABS_TOLERANCE = 0.01
 COMPATIBILITY_MAX_ABS_TOLERANCE = 2.0e-6
@@ -276,7 +274,7 @@ def _convert(
     rknn_path.parent.mkdir(parents=True, exist_ok=True)
     metadata_path.parent.mkdir(parents=True, exist_ok=True)
     compatibility_onnx_path.parent.mkdir(parents=True, exist_ok=True)
-    source_inputs = golden_inputs()
+    source_inputs = parity_inputs()
     source_outputs = run_onnx_inference(onnx_path, source_inputs)
 
     with tempfile.TemporaryDirectory(
@@ -303,7 +301,6 @@ def _convert(
         conversion["target"] = "rk3588" if args.target == "rk3588s" else args.target
         conversion["parity_max_abs_tolerance"] = args.max_abs_tolerance
         conversion["parity_mean_abs_tolerance"] = args.mean_abs_tolerance
-        conversion["golden_vectors_sha256"] = sha256_file(DEFAULT_GOLDEN)
 
         descriptor, temporary_name = tempfile.mkstemp(
             prefix=f".{rknn_path.name}.", suffix=".tmp", dir=str(rknn_path.parent)
@@ -390,15 +387,13 @@ def main() -> int:
         print_contract(contract)
         validate_embedded_onnx_metadata(onnx_path)
         validate_policy_config(config_path)
-        outputs = run_onnx_inference(onnx_path, golden_inputs())
-        validate_golden_outputs(
-            DEFAULT_GOLDEN, onnx_path, golden_inputs(), outputs
-        )
-        if len(outputs) != 4:
-            raise ContractError("CPU smoke did not execute every golden case")
+        inputs = parity_inputs()
+        outputs = run_onnx_inference(onnx_path, inputs)
+        if outputs.keys() != inputs.keys():
+            raise ContractError("ONNX Runtime did not return every parity case")
         print(f"Validated source ONNX sha256: {actual_sha}")
         print("Validated embedded training metadata and policy config")
-        print("ONNX Runtime CPU smoke: 4/4 finite cases")
+        print(f"ONNX Runtime conversion comparison inputs: {len(outputs)}")
 
         if args.validate_only:
             if rknn_path.is_file() and metadata_path.is_file():

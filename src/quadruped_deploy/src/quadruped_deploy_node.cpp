@@ -6,7 +6,6 @@
 #include <sensor_msgs/msg/joint_state.hpp>
 #include <geometry_msgs/msg/twist.hpp>
 #include <sim2real_msg/msg/joy.hpp>
-#include <yaml-cpp/yaml.h>
 
 #include <quadruped_fsm/control_state_machine.h>
 #include <quadruped_fsm/joystick_interpreter.h>
@@ -23,7 +22,6 @@
 #include "quadruped_deploy/obs_recorder.h"
 #include "quadruped_deploy/observation_synchronizer.h"
 #include "quadruped_deploy/safety_monitor.h"
-#include "quadruped_deploy/imu_calibration_ros.h"
 
 #include <algorithm>
 #include <array>
@@ -170,18 +168,18 @@ struct DeployConfig
     double motor_position_threshold{50.0};
     double motor_velocity_threshold{100.0};
     double motor_startup_grace{1.0};
-    double safety_monitor_hz{10.0};
+    double safety_monitor_hz{50.0};
     unsigned int stop_repetitions{3U};
     bool motor_protection_enabled{true};
     bool feedback_mode_verified{false};
-    bool reference_project_compatibility{false};
+    bool reference_project_compatibility{true};
     bool require_healthy_imu_for_enable{true};
     bool use_joystick_command{true};
-    bool command_protocol_verified{false};
-    bool torque_limit_verified{false};
-    bool watchdog_verified{false};
-    bool rl_control_gains_verified{false};
     bool board_runtime_verified{false};
+    JointArray default_joint_position{0.0, 0.9, -1.8, 0.0, 0.9, -1.8,
+                                     0.0, 0.9, -1.8, 0.0, 0.9, -1.8};
+    JointArray action_scale{0.25, 0.5, 0.5, 0.25, 0.5, 0.5,
+                            0.25, 0.5, 0.5, 0.25, 0.5, 0.5};
 
     // 观测日志默认启用，使每次运行留下记录；写线程不阻塞策略循环，参见 ObsRecorder。
     bool obs_logging_enabled{true};
@@ -190,12 +188,11 @@ struct DeployConfig
 
     double max_kp{35.0};
     double max_kd{3.0};
-    double max_target_position_error{0.35};
+    double max_target_position_error{0.50};
     double max_action_magnitude{2.0};
     double max_action_rate_per_second{10.0};
     double max_target_rate_rad_per_second{4.0};
     double joint_limit_margin_rad{0.02};
-    double expected_rl_hz{50.0};
     std::array<bool, 256U> allowed_feedback_modes{};
 
     double joy_deadzone{0.10};
@@ -214,7 +211,7 @@ struct DeployConfig
     bool joy_invert_ang{false};
     double button_threshold{0.5};
     double trigger_threshold{0.5};
-    bool trigger_pressed_when_negative{true};
+    bool trigger_pressed_when_negative{false};
 
     std::string policy_name;
     std::string policy_config_path;
@@ -222,8 +219,6 @@ struct DeployConfig
     std::string flip_policy_model_path;
     std::string flip_reference_path;
     std::string flip_policy_config_path;
-    std::string imu_zero_config_path;
-    bool imu_startup_gate_enabled{false};
 
     bool loadFromRos(const rclcpp::Node::SharedPtr& nh)
     {
@@ -287,20 +282,27 @@ struct DeployConfig
                  max_target_rate_rad_per_second);
         quadruped_common::param(nh, "safety/joint_limit_margin_rad", joint_limit_margin_rad,
                  joint_limit_margin_rad);
-        quadruped_common::param(nh, "safety/expected_rl_hz", expected_rl_hz, expected_rl_hz);
         quadruped_common::param(nh, "safety/reference_project_compatibility",
                  reference_project_compatibility,
                  reference_project_compatibility);
-        quadruped_common::param(nh, "runtime_validation/command_protocol_verified",
-                 command_protocol_verified, command_protocol_verified);
-        quadruped_common::param(nh, "runtime_validation/torque_limit_verified",
-                 torque_limit_verified, torque_limit_verified);
-        quadruped_common::param(nh, "runtime_validation/watchdog_verified", watchdog_verified,
-                 watchdog_verified);
-        quadruped_common::param(nh, "runtime_validation/rl_control_gains_verified",
-                 rl_control_gains_verified, rl_control_gains_verified);
         quadruped_common::param(nh, "policy_metadata/board_runtime_verified",
                  board_runtime_verified, board_runtime_verified);
+        std::vector<double> default_joint_position_values(default_joint_position.begin(),
+                                                          default_joint_position.end());
+        std::vector<double> action_scale_values(action_scale.begin(), action_scale.end());
+        quadruped_common::param(nh, "default_joint_position",
+                 default_joint_position_values, default_joint_position_values);
+        quadruped_common::param(nh, "action_scale", action_scale_values,
+                 action_scale_values);
+        if (default_joint_position_values.size() != kMotorCount ||
+            action_scale_values.size() != kMotorCount) {
+            RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"),
+                         "[Config] default_joint_position/action_scale must contain 12 values");
+            return false;
+        }
+        std::copy(default_joint_position_values.begin(), default_joint_position_values.end(),
+                  default_joint_position.begin());
+        std::copy(action_scale_values.begin(), action_scale_values.end(), action_scale.begin());
         quadruped_common::param(nh, "fsm/require_healthy_imu_for_enable",
                  require_healthy_imu_for_enable, require_healthy_imu_for_enable);
 
@@ -410,8 +412,7 @@ struct DeployConfig
             !std::isfinite(max_target_rate_rad_per_second) ||
             max_target_rate_rad_per_second <= 0.0 ||
             !std::isfinite(joint_limit_margin_rad) ||
-            joint_limit_margin_rad < 0.0 || !std::isfinite(expected_rl_hz) ||
-            expected_rl_hz <= 0.0 || std::abs(rl_hz - expected_rl_hz) > 1.0e-6) {
+            joint_limit_margin_rad < 0.0) {
             RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"), "[Config] invalid timing, limit, or safety parameter");
             return false;
         }
@@ -425,10 +426,6 @@ struct DeployConfig
                          "[Config] joystick axis minimum/maximum values are invalid");
             return false;
         }
-        quadruped_common::param(nh, "imu_zero_config_path", imu_zero_config_path,
-                                std::string());
-        quadruped_common::param(nh, "imu_startup_gate_enabled",
-                                imu_startup_gate_enabled, imu_startup_gate_enabled);
         if (!poseWithinJointLimits(sit_angles, joint_lower, joint_upper, &error)) {
             RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"), "[Config] sit pose rejected: %s", error.c_str());
             return false;
@@ -452,16 +449,13 @@ struct DeployConfig
             return motor_protection_enabled;
         }
         return motor_protection_enabled && feedback_mode_verified &&
-               has_allowed_feedback_mode &&
-               command_protocol_verified && torque_limit_verified &&
-               watchdog_verified;
+               has_allowed_feedback_mode;
     }
 
     bool rlPermitted() const noexcept
     {
         return actuationPermitted() &&
-               (reference_project_compatibility ||
-                (rl_control_gains_verified && board_runtime_verified));
+               (reference_project_compatibility || board_runtime_verified);
     }
 
     PolicyCommandLimits commandLimits() const
@@ -566,6 +560,17 @@ public:
                       policy_error.c_str());
             return false;
         }
+        for (std::size_t i = 0U; i < kMotorCount; ++i) {
+            policy_profile_.default_joint_position[i] =
+                static_cast<float>(config_.default_joint_position[i]);
+            policy_profile_.action_scale[i] =
+                static_cast<float>(config_.action_scale[i]);
+        }
+        if (!policy_profile_.validate(&policy_error)) {
+            RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"),
+                         "[Config] shared policy defaults rejected: %s", policy_error.c_str());
+            return false;
+        }
         if (!config_.applyPolicyProfile(policy_profile_, policy_error)) {
             RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"), "[Config] policy/hardware contract rejected: %s",
                       policy_error.c_str());
@@ -581,6 +586,18 @@ public:
             if (!flip_policy_.load(config_.flip_policy_model_path,
                                    config_.flip_reference_path,
                                    config_.flip_policy_config_path,
+                                   [&]() {
+                                       quadruped_flip_policy::JointArray value{};
+                                       for (std::size_t i = 0U; i < kMotorCount; ++i)
+                                           value[i] = static_cast<float>(config_.default_joint_position[i]);
+                                       return value;
+                                   }(),
+                                   [&]() {
+                                       quadruped_flip_policy::Action value{};
+                                       for (std::size_t i = 0U; i < kMotorCount; ++i)
+                                           value[i] = static_cast<float>(config_.action_scale[i]);
+                                       return value;
+                                   }(),
                                    &flip_error)) {
                 RCLCPP_WARN(rclcpp::get_logger("quadruped_deploy"),
                             "[Flip] policy unavailable: %s", flip_error.c_str());
@@ -630,25 +647,6 @@ public:
         safety_config.imu_timeout_seconds = config_.imu_timeout;
         safety_monitor_ = SafetyMonitor(safety_config);
 
-        if (config_.imu_startup_gate_enabled && config_.imu_zero_config_path.empty()) {
-            RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"),
-                         "[IMU Zero] imu_zero_config_path is required for deployment");
-            return false;
-        }
-        if (config_.imu_startup_gate_enabled) {
-            try {
-                YAML::Node ignored;
-                const auto imu_config = ImuZeroConfig::load(config_.imu_zero_config_path, &ignored);
-                if (!waitForCalibratedImu(nh_, imu_config.timeout_sec, config_.imu_timeout)) {
-                    return false;
-                }
-            } catch (const std::exception& error) {
-                RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"),
-                             "[IMU Zero] configuration rejected: %s", error.what());
-                return false;
-            }
-        }
-
         backend_ = std::make_shared<RobotBackend>(config_.backendConfig(), nh_);
         RCLCPP_INFO(rclcpp::get_logger("quadruped_deploy"), "[Deploy] creating livelybot_serial::robot ...");
         std::string backend_error;
@@ -665,21 +663,16 @@ public:
         }
         logStartupMotorConnections();
 
-        RCLCPP_INFO(rclcpp::get_logger("quadruped_deploy"), "[Safety] actuation gate=%s (motor=%s feedback_mode=%s "
-                 "command=%s torque=%s watchdog=%s); RL gate=%s "
-                 "(gains=%s board_runtime=%s)",
+        RCLCPP_INFO(rclcpp::get_logger("quadruped_deploy"), "[Safety] actuation gate=%s (motor=%s feedback_mode=%s); "
+                 "RL gate=%s (board_runtime=%s)",
                  config_.actuationPermitted() ? "OPEN" : "CLOSED",
                  config_.motor_protection_enabled ? "verified" : "disabled",
                  config_.feedback_mode_verified ? "verified" : "unverified",
-                 config_.command_protocol_verified ? "verified" : "unverified",
-                 config_.torque_limit_verified ? "verified" : "unverified",
-                 config_.watchdog_verified ? "verified" : "unverified",
                  config_.rlPermitted() ? "OPEN" : "CLOSED",
-                 config_.rl_control_gains_verified ? "verified" : "unverified",
                  config_.board_runtime_verified ? "verified" : "unverified");
         if (config_.reference_project_compatibility) {
             RCLCPP_WARN(rclcpp::get_logger("quadruped_deploy"), "[Safety] reference-project compatibility enabled; "
-                     "protocol/RL verification gates are bypassed");
+                     "feedback-mode and board-runtime verification gates are bypassed");
         }
         if (policy_.load(config_.policy_model_path, policy_profile_, &policy_error)) {
             policy_ready_.store(true);

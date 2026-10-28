@@ -9,7 +9,7 @@ ROBOT_ROOT="${SIM2REAL_ROBOT_ROOT:-$REPO_ROOT/robot/$ROBOT_NAME}"
 POLICY_ROOT="${SIM2REAL_POLICY_ROOT:-$ROBOT_ROOT}"
 POLICY_NAME="${SIM2REAL_POLICY_NAME:-himloco}"
 if [[ ! -f "$REPO_ROOT/install/setup.bash" ]]; then
-  echo "ERROR: missing install/setup.bash; run ./build.sh first." >&2; exit 1
+  echo "ERROR: missing install/setup.bash; run ./scripts/build.sh first." >&2; exit 1
 fi
 if [[ -n "${ROS_DISTRO:-}" && "$ROS_DISTRO" != humble ]]; then
   echo 'ERROR: open a clean terminal with ROS 2 Humble.' >&2; exit 1

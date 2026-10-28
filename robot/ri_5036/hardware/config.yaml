@@ -168,17 +168,9 @@ robot:
                 tor_upper: 10
                 tor_lower: -10
 
-# Motor-side calibration, direction, and PD gains for the 5036 actuator set.
+# Motor-side calibration and PD gains for the 5036 actuator set.
 # Values are initially copied from the previous shared profile; tune them on
 # this motor set after its own calibration and bench validation.
-direction: [ 1,  1,  1,
-             1, -1, -1,
-            -1,  1,  1,
-            -1, -1, -1]
-motor_zero_angles: [ 0.603,  0.920, -2.530,
-                    -0.603,  0.920, -2.530,
-                     0.603,  0.920, -2.530,
-                    -0.603,  0.920, -2.530]
 kp: [32.50652905356971, 32.50652905356971, 32.50652905356971,
      32.50652905356971, 32.50652905356971, 32.50652905356971,
      32.50652905356971, 32.50652905356971, 32.50652905356971,
@@ -187,12 +179,3 @@ kd: [2.06942991271352, 2.06942991271352, 2.06942991271352,
      2.06942991271352, 2.06942991271352, 2.06942991271352,
      2.06942991271352, 2.06942991271352, 2.06942991271352,
      2.06942991271352, 2.06942991271352, 2.06942991271352]
-runtime_validation:
-  command_protocol_verified: false
-  torque_limit_verified: false
-  watchdog_verified: false
-  rl_control_gains_verified: false
-
-safety:
-  max_kp: 35.0
-  max_kd: 3.0

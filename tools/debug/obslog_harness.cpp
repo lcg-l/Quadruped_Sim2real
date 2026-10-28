@@ -1,8 +1,8 @@
-// 验证工具：通过部署节点使用的同一路径驱动生产 ObsRecorder，并生成实际日志供 tools/read_obs_log.py 解析；不属于常规构建。
+// 验证工具：通过部署节点使用的同一路径驱动生产 ObsRecorder，并生成实际日志供 tools/debug/read_obs_log.py 解析；不属于常规构建。
 // 在板端仓库根目录编译：
-// g++ -std=c++17 -O2 -I src/quadruped_deploy/include -o /tmp/obslog_harness_bin /tmp/obslog_harness.cpp src/quadruped_deploy/src/obs_recorder.cpp -lpthread
+// g++ -std=c++17 -O2 -I src/quadruped_deploy/include -o /tmp/obslog_harness_bin tools/debug/obslog_harness.cpp src/quadruped_deploy/src/obs_recorder.cpp -lpthread
 // 运行：/tmp/obslog_harness_bin /tmp/obslog_harness 200
-// 然后读取：python3 tools/read_obs_log.py /tmp/obslog_harness/obs/*.obslog
+// 然后读取：python3 tools/debug/read_obs_log.py /tmp/obslog_harness/obs/*.obslog
 
 #include <cmath>
 #include <cstdio>

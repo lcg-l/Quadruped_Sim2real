@@ -47,7 +47,7 @@ from flip_model_contract import (
 
 
 SCRIPT_DIR = Path(__file__).resolve().parent
-REPOSITORY_ROOT = SCRIPT_DIR.parents[1]
+REPOSITORY_ROOT = SCRIPT_DIR.parents[3]
 DEFAULT_POLICY_DIR = REPOSITORY_ROOT / "robot" / "ri_4530" / "policy" / "flips"
 DEFAULT_ONNX = DEFAULT_POLICY_DIR / "backflip.onnx"
 DEFAULT_NPZ = DEFAULT_POLICY_DIR / "ri4438_backflip.npz"

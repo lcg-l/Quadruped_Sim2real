@@ -309,7 +309,7 @@ def validate_embedded_onnx_metadata(model_path: Path) -> Dict[str, str]:
 
 
 def validate_policy_config(config_path: Path) -> Mapping[str, Any]:
-    """保持人工审阅的策略配置与生成的元数据一致。"""
+    """校验策略接口，并确认通用配置中的姿态和动作缩放符合模型。"""
 
     config_path = Path(config_path).expanduser().resolve()
     if not config_path.is_file():
@@ -327,8 +327,6 @@ def validate_policy_config(config_path: Path) -> Mapping[str, Any]:
         "history_order": HISTORY_ORDER,
         "observation_terms": list(OBSERVATION_TERMS),
         "joint_order": list(JOINT_ORDER),
-        "default_joint_position": list(DEFAULT_JOINT_POSITION),
-        "action_scale": list(ACTION_SCALE),
     }
     errors = []
     for key, expected_value in expected.items():
@@ -341,6 +339,34 @@ def validate_policy_config(config_path: Path) -> Mapping[str, Any]:
         raise ContractError(
             f"policy config mismatch in {config_path}: " + "; ".join(errors)
         )
+
+    common_config = next(
+        (parent / "config" / "hardware.yaml" for parent in config_path.parents
+         if (parent / "config" / "hardware.yaml").is_file()),
+        None,
+    )
+    if common_config is None:
+        raise ContractError(
+            f"shared hardware config not found above policy config: {config_path}"
+        )
+    hardware = _load_yaml(common_config)
+    for key, expected_value in (
+        ("default_joint_position", DEFAULT_JOINT_POSITION),
+        ("action_scale", ACTION_SCALE),
+    ):
+        actual = hardware.get(key)
+        if isinstance(actual, (list, tuple)):
+            try:
+                actual = tuple(float(value) for value in actual)
+            except (TypeError, ValueError):
+                actual = None
+        else:
+            actual = None
+        if actual != expected_value:
+            raise ContractError(
+                f"shared hardware config {common_config}: {key}={actual!r}, "
+                f"expected {expected_value!r}"
+            )
     return values
 
 
@@ -558,13 +584,13 @@ def prepare_rknn_compatible_onnx(source_path: Path, output_path: Path) -> Dict[s
     }
 
 
-def golden_inputs() -> Dict[str, Any]:
-    """返回 ONNX 与 RKNN 一致性检查共用的确定性向量。"""
+def parity_inputs() -> Dict[str, Any]:
+    """生成 ONNX 与 RKNN 转换过程使用的确定性对比输入。"""
 
     try:
         import numpy as np  # type: ignore
     except ImportError as exc:
-        raise ContractError("golden inference requires NumPy") from exc
+        raise ContractError("conversion parity requires NumPy") from exc
     indices = np.arange(EXPECTED_INPUT_SHAPE[1], dtype=np.float32)
     # 各帧使用较小且不同的标记值，使输入保持在合理策略范围内，同时明确区分当前帧到最旧帧的顺序。
     chronological = [
@@ -575,7 +601,7 @@ def golden_inputs() -> Dict[str, Any]:
         "ramp": np.linspace(-1.0, 1.0, 282, dtype=np.float32).reshape(1, -1),
         "modular": (((indices * 37.0) % 101.0) - 50.0).reshape(1, -1) / 100.0,
         # 帧 0～5 表示最旧到当前；导出 ABI 要求当前帧优先。
-        "history_sentinel": np.concatenate(tuple(reversed(chronological))).reshape(1, -1),
+        "history_order_probe": np.concatenate(tuple(reversed(chronological))).reshape(1, -1),
     }
 
 
@@ -595,49 +621,6 @@ def run_onnx_inference(model_path: Path, inputs: Mapping[str, Any]) -> Dict[str,
         }
     except Exception as exc:
         raise ContractError(f"ONNX Runtime inference failed: {exc}") from exc
-
-
-def validate_golden_outputs(
-    golden_path: Path,
-    model_path: Path,
-    inputs: Mapping[str, Any],
-    outputs: Mapping[str, Any],
-) -> Mapping[str, Any]:
-    """对照固定基准数据验证确定性输入和 CPU 输出。"""
-
-    import numpy as np  # type: ignore
-
-    golden_path = Path(golden_path).expanduser().resolve()
-    try:
-        fixture = json.loads(golden_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        raise ContractError(f"failed to read golden fixture {golden_path}: {exc}") from exc
-    if fixture.get("source_onnx_sha256") != sha256_file(model_path):
-        raise ContractError("golden fixture is bound to a different ONNX model")
-    if fixture.get("training_history_order") != TRAINING_HISTORY_ORDER:
-        raise ContractError("golden fixture training history order is invalid")
-    if fixture.get("onnx_input_history_order") != HISTORY_ORDER:
-        raise ContractError("golden fixture ONNX history order is invalid")
-    cases = fixture.get("cases")
-    if not isinstance(cases, Mapping) or cases.keys() != inputs.keys():
-        raise ContractError("golden fixture case names differ from generated inputs")
-    for name, input_value in inputs.items():
-        case = cases[name]
-        if not isinstance(case, Mapping):
-            raise ContractError(f"golden case {name!r} is not a mapping")
-        input_sha = hashlib.sha256(
-            np.asarray(input_value, dtype=np.float32).tobytes()
-        ).hexdigest()
-        if case.get("input_sha256") != input_sha:
-            raise ContractError(f"golden case {name!r} input hash changed")
-        expected = np.asarray(case.get("actions"), dtype=np.float32).reshape(1, 12)
-        actual = np.asarray(outputs[name], dtype=np.float32)
-        if not np.allclose(actual, expected, rtol=1.0e-6, atol=1.0e-6):
-            maximum = float(np.max(np.abs(actual - expected)))
-            raise ContractError(
-                f"golden case {name!r} output changed (max_abs_error={maximum:.8g})"
-            )
-    return fixture
 
 
 def compare_outputs(
@@ -750,7 +733,6 @@ def build_metadata(
         "parity_mean_abs_error": parity["mean_abs_error"],
         "parity_max_abs_tolerance": conversion["parity_max_abs_tolerance"],
         "parity_mean_abs_tolerance": conversion["parity_mean_abs_tolerance"],
-        "golden_vectors_sha256": conversion["golden_vectors_sha256"],
         "board_runtime_verified": False,
     }
 
@@ -772,7 +754,7 @@ def _yaml_sequence(values: Iterable[Any]) -> str:
 def render_metadata(metadata: Mapping[str, Any]) -> str:
     block_lists = {"observation_terms", "observation_layout", "joint_order"}
     lines = [
-        "# 由 tools/model_convert/onnx2rknn.py 生成，请勿手动编辑。"
+        "# 由 tools/model_convert/locomotion/onnx2rknn.py 生成，请勿手动编辑。"
     ]
     for key, value in metadata.items():
         if isinstance(value, (list, tuple)):

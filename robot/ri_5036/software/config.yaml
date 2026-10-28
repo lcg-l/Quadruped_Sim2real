@@ -1,6 +1,12 @@
 # RI-5036 software posture, joint limits, and loop timing.
 # Kept separate from RI-4530 so its calibrated postures and limits can evolve
 # independently. Initial values preserve the previous shared configuration.
+# Calibrated electrical zero in the URDF joint convention.
+motor_zero_angles: [ 0.603,  0.920, -2.530,
+                    -0.603,  0.920, -2.530,
+                     0.603,  0.920, -2.530,
+                    -0.603,  0.920, -2.530]
+
 sit_angles: [0.0, 1.4, -2.45,
              0.0, 1.4, -2.45,
              0.0, 1.4, -2.45,
@@ -19,6 +25,3 @@ pd_hz: 1000.0
 rl_hz: 50.0
 stand_duration: 3.0
 sit_duration: 3.0
-
-safety:
-  expected_rl_hz: 50.0

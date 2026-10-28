@@ -39,6 +39,12 @@ constexpr JointArray kDefaultJointPosition = {
     0.0F, 0.9F, -1.8F,
     0.0F, 0.9F, -1.8F,
 };
+constexpr Action kDefaultActionScale = {
+    0.25F, 0.5F, 0.5F,
+    0.25F, 0.5F, 0.5F,
+    0.25F, 0.5F, 0.5F,
+    0.25F, 0.5F, 0.5F,
+};
 
 constexpr char kExpectedInputName[] = "obs_history";
 constexpr char kExpectedOutputName[] = "actions";

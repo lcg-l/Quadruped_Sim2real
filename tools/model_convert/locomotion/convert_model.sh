@@ -2,8 +2,8 @@
 # 验证选定机器人 locomotion profile 下的 policy.onnx，并转换为 RK3588 使用的模型。
 set -Eeuo pipefail
 
-ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-CONVERTER="$ROOT_DIR/tools/model_convert/onnx2rknn.py"
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+CONVERTER="$ROOT_DIR/tools/model_convert/locomotion/onnx2rknn.py"
 POLICY_DIR="${POLICY_DIR:-$ROOT_DIR/robot/ri_4530/policy/locomotion}"
 
 ONNX_PATH="$POLICY_DIR/policy.onnx"

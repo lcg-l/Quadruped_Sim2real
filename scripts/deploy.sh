@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Start the ROS 2 deployment. bringup.py starts raw IMU, calibration and the
-# motor controller in that order; calibration must succeed before actuation.
+# Start the ROS 2 deployment with the IMU driver and motor controller.
 set -Eeuo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

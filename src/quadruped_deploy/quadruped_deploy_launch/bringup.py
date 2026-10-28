@@ -24,7 +24,6 @@ def make_launch(mode):
         # explicit. Keep the newer robot as the safe default.
         'robot_name': 'ri_4530',
         'devices_config_path': PathJoinSubstitution([config_root, 'devices.yaml']),
-        'imu_zero_config_path': PathJoinSubstitution([config_root, 'imu_zero.yaml']),
         'common_hardware_config_path': PathJoinSubstitution([config_root, 'hardware.yaml']),
     }
     if mode in ('deploy', 'feedback', 'set_zero'):
@@ -90,12 +89,7 @@ def make_launch(mode):
             node('quadruped_deploy', 'joystick_adapter.py', {**joy, **devices}, name='joy_teleop')
         if mode == 'deploy':
             node('yesense_imu', 'yesense_imu_node', devices, name='yesense_imu_node',
-                 remappings=[('imu/data', '/imu/data_uncalibrated')],
                  respawn=True, respawn_delay=3.0)
-            node('quadruped_deploy', 'imu_calibration_node', {
-                'imu_zero_config_path': values['imu_zero_config_path'],
-                'calibrate_only': False,
-            }, name='imu_calibration_node', required=True)
             params = {**devices, **load_parameters(values['common_hardware_config_path'],
                       values['hardware_config_path'],
                       values['software_config_path'],
@@ -105,8 +99,6 @@ def make_launch(mode):
                 params[key] = values[key]
             params['flip_policy_config_path'] = values['flip_policy_config_path']
             params.update({
-                'imu_zero_config_path': values['imu_zero_config_path'],
-                'imu_startup_gate_enabled': True,
                 'front_flip_enabled': boolean(values['front_flip_enabled']),
                 'flip_trajectory_dir': str(Path(values['robot_root']) / 'policy' / 'flips'),
                 'obs_logging.enabled': boolean(values['obs_logging_enabled']),
@@ -115,14 +107,6 @@ def make_launch(mode):
             })
             node('quadruped_deploy', 'quadruped_deploy_node', params,
                  name='quadruped_deploy_node', required=True)
-        elif mode == 'imu_zero':
-            node('yesense_imu', 'yesense_imu_node', devices, name='yesense_imu_node',
-                 remappings=[('imu/data', '/imu/data_uncalibrated')],
-                 respawn=True, respawn_delay=3.0)
-            node('quadruped_deploy', 'imu_calibration_node', {
-                'imu_zero_config_path': values['imu_zero_config_path'],
-                'calibrate_only': True,
-            }, name='imu_calibration_node', required=True)
         elif mode in ('feedback', 'set_zero'):
             params = {**devices, **load_parameters(values['hardware_config_path'])}
             if mode == 'feedback':

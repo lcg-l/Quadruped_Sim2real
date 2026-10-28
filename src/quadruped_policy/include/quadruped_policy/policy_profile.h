@@ -21,7 +21,7 @@ enum class HistoryOrder : std::uint8_t
 
 const char* historyOrderName(HistoryOrder order) noexcept;
 
-// 运行时管理的策略语义。固定大小 C++ 缓冲区受 policy_types.h 约束；模型专用值从所选策略目录加载，并在硬件初始化前验证。
+// 运行时管理的策略语义。固定大小 C++ 缓冲区受 policy_types.h 约束；策略契约从策略目录加载，默认姿态和动作缩放由通用硬件配置提供。
 struct PolicyProfile
 {
     std::uint32_t contract_version{0U};
