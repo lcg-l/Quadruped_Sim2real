@@ -1639,14 +1639,16 @@ private:
                         send_state != quadruped_fsm::ControlState::FAULT_STOP &&
                         config_.actuationPermitted() &&
                         generation == policy_generation_.load();
-                    if (send_allowed &&
-                        (backend_ == nullptr ||
-                         (current_state == quadruped_fsm::ControlState::FLIP_ACTIVE &&
-                          flip_motion_active_.load()
-                              ? backend_->sendTrackingTargets(target, kp, kd, config_.flip_torque_limit, &error)
-                              : (flip_command ? backend_->sendFlipTargets(target, kp, kd, flip_torque_cap, &error)
-                                               : backend_->sendTargets(target, kp, kd, &error))))) {
-                        send_failed = true;
+                    if (send_allowed) {
+                        const bool sent = backend_ != nullptr &&
+                            (current_state == quadruped_fsm::ControlState::FLIP_ACTIVE &&
+                             flip_motion_active_.load()
+                                 ? backend_->sendTrackingTargets(target, kp, kd, config_.flip_torque_limit, &error)
+                                 : (flip_command ? backend_->sendFlipTargets(target, kp, kd, flip_torque_cap, &error)
+                                                  : backend_->sendTargets(target, kp, kd, &error)));
+                        if (!sent) {
+                            send_failed = true;
+                        }
                     }
                 }
                 if (send_failed) {
