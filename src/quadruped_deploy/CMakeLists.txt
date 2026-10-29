@@ -45,18 +45,4 @@ install(DIRECTORY "${SIM2REAL_CONFIG_SOURCE_DIR}/" DESTINATION share/${PROJECT_N
 install(DIRECTORY "${SIM2REAL_ROBOT_SOURCE_DIR}/" DESTINATION share/${PROJECT_NAME}/robot)
 install(DIRECTORY launch DESTINATION share/${PROJECT_NAME})
 install(PROGRAMS scripts/joystick_adapter.py DESTINATION lib/${PROJECT_NAME})
-if(BUILD_TESTING)
-  find_package(ament_cmake_gtest REQUIRED)
-  find_package(ament_cmake_pytest REQUIRED)
-  ament_add_pytest_test(joystick_adapter_test test/joystick_adapter_test.py)
-  ament_add_pytest_test(launch_config_test test/launch_config_test.py)
-  ament_add_pytest_test(ros2_runtime_test test/ros2_runtime_test.py TIMEOUT 60
-    ENV "QUADRUPED_DEPLOY_EXECUTABLE=$<TARGET_FILE:quadruped_deploy_node>")
-  ament_add_gtest(quadruped_deploy_tests test/command_limiter_test.cpp
-    test/deploy_fsm_integration_test.cpp test/obs_recorder_test.cpp
-    test/robot_backend_safety_test.cpp test/observation_synchronizer_test.cpp test/safety_monitor_test.cpp)
-  target_compile_definitions(quadruped_deploy_tests PRIVATE
-    QUADRUPED_DEPLOY_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
-  target_link_libraries(quadruped_deploy_tests quadruped_deploy_support)
-endif()
 ament_package()

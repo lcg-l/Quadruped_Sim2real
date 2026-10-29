@@ -9,7 +9,7 @@
 namespace quadruped_policy
 {
 
-// 固定大小且不分配内存的策略输入历史。内部索引零始终为最新帧；导出模型边界顺序由已验证的 PolicyProfile 显式选择。
+// 固定大小且不分配内存的策略输入历史。内部索引零始终为最新帧；导出模型边界顺序由 PolicyProfile 显式选择。
 class ObservationHistory
 {
 public:

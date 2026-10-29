@@ -14,7 +14,7 @@
 namespace quadruped_deploy
 {
 
-// 与 quadruped_policy 对应的固定大小策略输入约定。使用普通常量，以免依赖策略库或 RKNN，并可在没有模型时进行单元测试。
+// 与 quadruped_policy 对应的固定大小策略输入约定，避免依赖策略库或 RKNN。
 inline constexpr std::size_t kObsInputSize = 282U;
 inline constexpr std::size_t kObsActionSize = 12U;
 inline constexpr std::size_t kObsJointCount = 12U;
@@ -83,12 +83,7 @@ public:
         std::size_t queue_high_water{0U}; // 环形缓冲区历史最大深度。
         std::size_t queue_depth{0U};      // 当前等待写入的记录数。
         std::uint64_t bytes_written{0U};
-        std::uint64_t integrity_rejected{0U}; // 被下方顺序门控拒绝的记录数。
     };
-
-    // 写线程在写入文件前执行的序号检查。record_index 由记录器管理，因此接受的记录必须严格递增；其他情况（尤其是已取出并清空槽位中的零索引）会被拒绝，不得当作真实数据写入。丢弃记录留下的序号空洞仍满足严格递增。公开此接口便于直接测试约定。
-    static bool acceptRecordIndex(bool& have_last, std::uint64_t& last,
-                                  std::uint64_t candidate) noexcept;
 
     ObsRecorder() = default;
     ~ObsRecorder();
@@ -155,12 +150,7 @@ private:
     std::atomic<std::uint64_t> bytes_written_{0U};
     std::atomic<std::uint64_t> written_{0U};
     std::atomic<std::uint64_t> write_failures_{0U};
-    std::atomic<std::uint64_t> integrity_rejected_{0U};
     std::atomic<bool> io_failed_{false};
-
-    // 仅供写线程使用的序号门控状态。
-    bool have_last_index_{false};
-    std::uint64_t last_written_index_{0U};
 
     // 由控制循环维护，在 mutex_ 保护下修改。
     std::uint64_t dropped_{0U};

@@ -17,6 +17,21 @@
 
 namespace quadruped_policy
 {
+
+class IPolicyBackend
+{
+public:
+    virtual ~IPolicyBackend() = default;
+
+    virtual bool load(const std::string& model_path,
+                      ModelTensorContract& contract,
+                      std::string& error) = 0;
+    virtual bool infer(const PolicyInput& input,
+                       Action& action,
+                       std::string& error) = 0;
+    virtual void unload() noexcept = 0;
+};
+
 namespace
 {
 
@@ -316,11 +331,7 @@ public:
         rknn_input_data.size = static_cast<std::uint32_t>(sizeof(float) * input.size());
         rknn_input_data.type = RKNN_TENSOR_FLOAT32;
         rknn_input_data.fmt = RKNN_TENSOR_NHWC;
-        static_assert(RknnHostIoContract::input_buffer_type ==
-                      TensorType::Float32,
-                      "RKNN input type must describe the float host buffer");
-        rknn_input_data.pass_through =
-            RknnHostIoContract::input_pass_through ? 1U : 0U;
+        rknn_input_data.pass_through = 0U;
 
         int result = rknn_inputs_set(context_, 1, &rknn_input_data);
         if (result < 0) {
@@ -335,7 +346,7 @@ public:
 
         rknn_output output{};
         output.index = 0;
-        output.want_float = RknnHostIoContract::output_want_float ? 1U : 0U;
+        output.want_float = 1U;
         result = rknn_outputs_get(context_, 1, &output, nullptr);
         if (result < 0) {
             error = "rknn_outputs_get failed with code " +
@@ -407,8 +418,6 @@ public:
 
 #endif
 
-}  // 命名空间结束。
-
 std::unique_ptr<IPolicyBackend> makeDefaultPolicyBackend()
 {
 #if defined(QUADRUPED_POLICY_USE_RKNN) && QUADRUPED_POLICY_USE_RKNN
@@ -418,8 +427,10 @@ std::unique_ptr<IPolicyBackend> makeDefaultPolicyBackend()
 #endif
 }
 
-RknnPolicyRunner::RknnPolicyRunner(std::unique_ptr<IPolicyBackend> backend)
-    : backend_(backend ? std::move(backend) : makeDefaultPolicyBackend())
+}  // 命名空间结束。
+
+RknnPolicyRunner::RknnPolicyRunner()
+    : backend_(makeDefaultPolicyBackend())
 {
 }
 

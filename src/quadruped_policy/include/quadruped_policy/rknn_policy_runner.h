@@ -10,33 +10,12 @@
 namespace quadruped_policy
 {
 
-// 转换后的 RKNN 存储 float16 张量，部署进程使用 float32 观测和动作缓冲区。因此 RKNN 必须转换输入（pass_through=false），并返回 float32 输出。公开这些标志，便于主机测试在不链接 librknnrt 时验证 ARM 后端请求。
-struct RknnHostIoContract
-{
-    static constexpr TensorType input_buffer_type = TensorType::Float32;
-    static constexpr bool input_pass_through = false;
-    static constexpr bool output_want_float = true;
-};
-
-// 通过小型后端接口隔离 RKNN 符号，避免出现在公共头文件中。ARM 构建由 CMake 选择生产实现；测试可注入替身，不依赖仅适用于 ARM 的 RKNN 动态库。
-class IPolicyBackend
-{
-public:
-    virtual ~IPolicyBackend() = default;
-
-    virtual bool load(const std::string& model_path,
-                      ModelTensorContract& contract,
-                      std::string& error) = 0;
-    virtual bool infer(const PolicyInput& input,
-                       Action& action,
-                       std::string& error) = 0;
-    virtual void unload() noexcept = 0;
-};
+class IPolicyBackend;
 
 class RknnPolicyRunner
 {
 public:
-    explicit RknnPolicyRunner(std::unique_ptr<IPolicyBackend> backend = nullptr);
+    RknnPolicyRunner();
     ~RknnPolicyRunner();
 
     RknnPolicyRunner(const RknnPolicyRunner&) = delete;
@@ -72,9 +51,6 @@ private:
     bool ready_{false};
     std::string last_error_;
 };
-
-// 供测试和需要报告所选实现的下游集成使用。启用 RKNN 的 ARM 构建默认使用 RKNN 后端；其他环境使用带错误说明的禁用后端。
-std::unique_ptr<IPolicyBackend> makeDefaultPolicyBackend();
 
 }  // 命名空间结束：quadruped_policy
 

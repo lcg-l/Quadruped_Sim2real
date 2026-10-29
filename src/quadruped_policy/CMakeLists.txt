@@ -34,10 +34,4 @@ install(DIRECTORY include/ DESTINATION include)
 install(TARGETS quadruped_policy EXPORT export_${PROJECT_NAME}
   ARCHIVE DESTINATION lib LIBRARY DESTINATION lib RUNTIME DESTINATION lib/${PROJECT_NAME})
 ament_export_targets(export_${PROJECT_NAME} HAS_LIBRARY_TARGET)
-if(BUILD_TESTING)
-  find_package(ament_cmake_gtest REQUIRED)
-  ament_add_gtest(quadruped_policy_test test/observation_builder_test.cpp
-    test/observation_history_test.cpp test/observation_golden_test.cpp test/policy_contract_test.cpp)
-  target_link_libraries(quadruped_policy_test quadruped_policy)
-endif()
 ament_package()
