@@ -94,4 +94,4 @@ ARM/RKNN 实际推理、串口/CAN 与电机起停仍须在目标板验收。
 已在转换图中等价改写为 `Mul -> ReduceSum -> Sqrt`（`policy_compatible.onnx`）。
 当前板端 Runtime 为 2.3.2、驱动为 0.9.8；生产 `RknnPolicyRunner` 与独立 C API
 已通过 1206 帧无动力回放，与 ONNX 对比最大绝对偏差 0.00677。运行库版本见
-`src/quadruped_policy/rknn/runtime_version.json`；无动力推理验证不代替实机运动验收。
+`src/rknn_runtime/rknn/runtime_version.json`；无动力推理验证不代替实机运动验收。

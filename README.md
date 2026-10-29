@@ -18,6 +18,17 @@ src/                             ROS 2 软件包
 ./scripts/build.sh
 ```
 
+需要直接调用 RKNN C API 的 ROS 2 包应依赖 `rknn_runtime`，不要再引用策略包目录下的私有路径：
+
+```cmake
+find_package(rknn_runtime REQUIRED)
+ament_target_dependencies(my_target rknn_runtime)
+```
+
+这样即可使用 `#include <rknn_api.h>`，并通过 `rknn_runtime::rknn_runtime`
+链接统一安装的 `librknnrt.so`。包内提供的运行时适用于 RK3588/aarch64；非 ARM
+主机可关闭各策略包的 RKNN 选项进行纯逻辑测试。
+
 ## 部署与停止
 
 ```bash
