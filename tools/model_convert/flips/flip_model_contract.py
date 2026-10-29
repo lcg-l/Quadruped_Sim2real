@@ -19,7 +19,6 @@ from typing import Any, Dict, Iterable, Mapping, Sequence, Tuple
 import numpy as np
 
 
-FRAME_COUNT = 131
 FRAME_DT_SECONDS = 0.02
 POLICY_HZ = 50.0
 OBS_INPUT_NAME = "obs"
@@ -104,12 +103,12 @@ def _scalar_text(value: Any, name: str) -> str:
     return str(array.item())
 
 
-def _require_array(data: Mapping[str, Any], name: str, shape: Tuple[int, ...]) -> np.ndarray:
+def _require_frame_array(data: Mapping[str, Any], name: str, width: int) -> np.ndarray:
     if name not in data:
         raise ContractError(f"NPZ is missing required field {name!r}")
     array = np.asarray(data[name])
-    if array.shape != shape:
-        raise ContractError(f"NPZ field {name!r} has shape {array.shape}, expected {shape}")
+    if array.ndim != 2 or array.shape[1] != width or array.shape[0] == 0:
+        raise ContractError(f"NPZ field {name!r} has shape {array.shape}, expected (frames, {width})")
     if not np.issubdtype(array.dtype, np.number) or not np.isfinite(array).all():
         raise ContractError(f"NPZ field {name!r} must contain finite numeric values")
     return array.astype(np.float32, copy=True)
@@ -123,22 +122,26 @@ def _validate_reference_arrays(
     *,
     source_sha256: str,
 ) -> ReferenceData:
-    if q_ref.shape != (FRAME_COUNT, 12):
-        raise ContractError(f"q_ref must have shape ({FRAME_COUNT}, 12), got {q_ref.shape}")
-    if dq_ref.shape != (FRAME_COUNT, 12):
-        raise ContractError(f"dq_ref must have shape ({FRAME_COUNT}, 12), got {dq_ref.shape}")
-    if quat_ref.shape != (FRAME_COUNT, 4):
+    frame_count = q_ref.shape[0]
+    if q_ref.shape != (frame_count, 12):
+        raise ContractError(f"q_ref must have shape ({frame_count}, 12), got {q_ref.shape}")
+    if dq_ref.shape != (frame_count, 12):
+        raise ContractError(f"dq_ref must have shape ({frame_count}, 12), got {dq_ref.shape}")
+    if quat_ref.shape != (frame_count, 4):
         raise ContractError(
-            f"base body quaternion must have shape ({FRAME_COUNT}, 4), got {quat_ref.shape}"
+            f"base body quaternion must have shape ({frame_count}, 4), got {quat_ref.shape}"
         )
-    if time.shape != (FRAME_COUNT,):
-        raise ContractError(f"time must have shape ({FRAME_COUNT},), got {time.shape}")
+    if time.shape != (frame_count,):
+        raise ContractError(f"time must have shape ({frame_count},), got {time.shape}")
     for name, array in (("joint_pos", q_ref), ("joint_vel", dq_ref), ("body_quat_w", quat_ref), ("time", time)):
         if not np.isfinite(array).all():
             raise ContractError(f"{name} contains non-finite values")
-    expected_time = np.arange(FRAME_COUNT, dtype=np.float32) * FRAME_DT_SECONDS
+    expected_time = np.arange(frame_count, dtype=np.float32) * FRAME_DT_SECONDS
     if not np.allclose(time, expected_time, atol=2e-6, rtol=0.0):
-        raise ContractError("reference time must be 0..2.60 seconds at 0.02 second intervals")
+        final_time = float(expected_time[-1])
+        raise ContractError(
+            f"reference time must be 0..{final_time:.2f} seconds at 0.02 second intervals"
+        )
     norms = np.linalg.norm(quat_ref, axis=1)
     if np.any(norms < 1e-8):
         raise ContractError("body_quat_w[:, 0] contains a zero-length quaternion")
@@ -151,9 +154,16 @@ def load_reference_npz(path: Path) -> ReferenceData:
         raise ContractError(f"reference NPZ not found: {path}")
     try:
         with np.load(path, allow_pickle=False) as data:
-            q_ref = _require_array(data, "joint_pos", (FRAME_COUNT, 12))
-            dq_ref = _require_array(data, "joint_vel", (FRAME_COUNT, 12))
-            body_quat = _require_array(data, "body_quat_w", (FRAME_COUNT, 13, 4))
+            q_ref = _require_frame_array(data, "joint_pos", 12)
+            dq_ref = _require_frame_array(data, "joint_vel", 12)
+            body_quat = np.asarray(data.get("body_quat_w"))
+            if body_quat.ndim != 3 or body_quat.shape[1:] != (13, 4) or body_quat.shape[0] == 0:
+                raise ContractError(
+                    f"NPZ field 'body_quat_w' has shape {body_quat.shape}, expected (frames, 13, 4)"
+                )
+            if not np.issubdtype(body_quat.dtype, np.number) or not np.isfinite(body_quat).all():
+                raise ContractError("NPZ field 'body_quat_w' must contain finite numeric values")
+            body_quat = body_quat.astype(np.float32, copy=True)
             if "time" not in data:
                 raise ContractError("NPZ is missing required field 'time'")
             time = np.asarray(data["time"], dtype=np.float32)
@@ -193,7 +203,7 @@ def write_reference_csv(reference: ReferenceData, path: Path) -> None:
     with path.open("w", encoding="utf-8", newline="") as stream:
         writer = csv.writer(stream, lineterminator="\n")
         writer.writerow(CSV_HEADER)
-        for index in range(FRAME_COUNT):
+        for index in range(reference.frame_count):
             writer.writerow(
                 [index, _float_text(reference.time[index])]
                 + [_float_text(value) for value in reference.q_ref[index]]
@@ -215,9 +225,10 @@ def load_reference_csv(path: Path, *, source_sha256: str = "") -> ReferenceData:
             rows = list(reader)
     except (OSError, StopIteration, csv.Error) as exc:
         raise ContractError(f"failed to read reference CSV {path}: {exc}") from exc
-    if len(rows) != FRAME_COUNT:
-        raise ContractError(f"reference CSV must contain {FRAME_COUNT} data rows, got {len(rows)}")
-    values = np.empty((FRAME_COUNT, len(CSV_HEADER)), dtype=np.float32)
+    if not rows:
+        raise ContractError("reference CSV must contain at least one data row")
+    frame_count = len(rows)
+    values = np.empty((frame_count, len(CSV_HEADER)), dtype=np.float32)
     for row_index, row in enumerate(rows):
         if len(row) != len(CSV_HEADER):
             raise ContractError(f"CSV row {row_index} has {len(row)} columns, expected {len(CSV_HEADER)}")
@@ -225,8 +236,8 @@ def load_reference_csv(path: Path, *, source_sha256: str = "") -> ReferenceData:
             values[row_index] = np.asarray([float(value) for value in row], dtype=np.float32)
         except ValueError as exc:
             raise ContractError(f"CSV row {row_index} contains a non-numeric value") from exc
-    if not np.array_equal(values[:, 0], np.arange(FRAME_COUNT, dtype=np.float32)):
-        raise ContractError("reference CSV frame column must contain 0..130")
+    if not np.array_equal(values[:, 0], np.arange(frame_count, dtype=np.float32)):
+        raise ContractError(f"reference CSV frame column must contain 0..{frame_count - 1}")
     return _validate_reference_arrays(
         values[:, 2:14],
         values[:, 14:26],

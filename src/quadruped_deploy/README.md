@@ -35,7 +35,7 @@ Start 和 RB 是保持型命令，LB 在释放或任一扳机释放后重新锁�
 Flip 是独立策略，不使用上述 282 维合同。其运行模型为
 `robot/<robot_name>/policy/flips/flip.rknn`，参考文件为
 `robot/<robot_name>/policy/flips/backflip_reference.csv`，输入
-`float32 [1,69]`，输出 `float32 [1,12]`，参考数据为 131 帧、50 Hz。Flip 文件缺失或 runner 初始化失败时，
+`float32 [1,69]`，输出 `float32 [1,12]`，参考数据帧数由轨迹文件决定，运行频率为 50 Hz。Flip 文件缺失或 runner 初始化失败时，
 节点不会接受进入 FLIP 或触发 A 后空翻。FLIP 中 B/X/Y 当前只保留方向事件桩。
 Flip 的时序、张量形状、动作缩放、Kp/Kd 和力矩上限由同目录的 `config.yaml`、参考数据和
 模型合同工具共同约束并在启动时校验；部署节点不再维护第二份 Flip 数值参数。启用观测日志时，

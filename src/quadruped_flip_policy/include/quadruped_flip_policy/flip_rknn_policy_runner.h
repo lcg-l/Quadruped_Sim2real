@@ -13,7 +13,6 @@ namespace quadruped_flip_policy
 constexpr std::size_t kJointCount = 12U;
 constexpr std::size_t kObservationSize = 69U;
 constexpr std::size_t kActionSize = 12U;
-constexpr std::size_t kReferenceFrameCount = 131U;
 
 using JointArray = std::array<float, kJointCount>;
 using Action = std::array<float, kActionSize>;
@@ -101,6 +100,7 @@ private:
     float kd_{2.0694F};
     float torque_limit_{10.0F};
     float policy_hz_{50.0F};
+    float frame_dt_seconds_{0.02F};
     std::uint32_t frame_{0U};
     std::array<float, kObservationSize> last_input_{};
     void* context_{nullptr};

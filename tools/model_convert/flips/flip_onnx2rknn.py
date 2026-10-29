@@ -24,7 +24,6 @@ from flip_model_contract import (
     ContractError,
     DEFAULT_JOINT_POSITION,
     ACTION_SCALE,
-    FRAME_COUNT,
     FRAME_DT_SECONDS,
     JOINT_ORDER,
     OBS_INPUT_NAME,
@@ -47,7 +46,7 @@ from flip_model_contract import (
 
 
 SCRIPT_DIR = Path(__file__).resolve().parent
-REPOSITORY_ROOT = SCRIPT_DIR.parents[3]
+REPOSITORY_ROOT = SCRIPT_DIR.parents[2]
 DEFAULT_POLICY_DIR = REPOSITORY_ROOT / "robot" / "ri_4530" / "policy" / "flips"
 DEFAULT_ONNX = DEFAULT_POLICY_DIR / "backflip.onnx"
 DEFAULT_NPZ = DEFAULT_POLICY_DIR / "ri4438_backflip.npz"
@@ -233,7 +232,7 @@ def _build_metadata(
         "action_input_shape": list(OBS_SHAPE),
         "action_output_name": "actions",
         "action_output_shape": list(ACTION_SHAPE),
-        "reference_frame_count": FRAME_COUNT,
+        "reference_frame_count": source_contract["reference"].frame_count,
         "reference_dt_seconds": FRAME_DT_SECONDS,
         "policy_hz": POLICY_HZ,
         "quaternion_order": QUATERNION_ORDER,
@@ -275,7 +274,10 @@ def main() -> int:
         if args.dry_run:
             print(f"DRY-RUN: source ONNX {onnx_path}")
             print(f"DRY-RUN: source actions dependencies: {dependencies}")
-            print(f"DRY-RUN: reference frames={FRAME_COUNT}, dt={FRAME_DT_SECONDS}, quaternion={QUATERNION_ORDER}")
+            print(
+                f"DRY-RUN: reference frames={reference_info['reference'].frame_count}, "
+                f"dt={FRAME_DT_SECONDS}, quaternion={QUATERNION_ORDER}"
+            )
             print(f"DRY-RUN: would write action-only ONNX {action_path}")
             print(f"DRY-RUN: would write RKNN {rknn_path}")
             print(f"DRY-RUN: would write metadata {metadata_path}")

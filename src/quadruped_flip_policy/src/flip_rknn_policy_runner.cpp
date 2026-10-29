@@ -188,10 +188,15 @@ bool FlipRknnPolicyRunner::loadReference(const std::string& path, std::string* e
             if (error) *error = "flip reference frame numbers are not contiguous";
             return false;
         }
+        const float expected_time = static_cast<float>(frame.frame) * frame_dt_seconds_;
+        if (std::abs(frame.time - expected_time) > 2.0e-6F) {
+            if (error) *error = "flip reference timestamps do not match frame_dt_seconds";
+            return false;
+        }
         reference_.push_back(frame);
     }
-    if (reference_.size() != kReferenceFrameCount) {
-        if (error) *error = "flip reference must contain exactly 131 frames";
+    if (reference_.empty()) {
+        if (error) *error = "flip reference must contain at least one frame";
         return false;
     }
     return true;
@@ -281,11 +286,11 @@ bool FlipRknnPolicyRunner::loadContract(const std::string& config_path,
             return false;
         }
         policy_hz_ = config["policy_hz"].as<float>();
+        frame_dt_seconds_ = config["frame_dt_seconds"].as<float>();
         if (!std::isfinite(policy_hz_) || policy_hz_ <= 0.0F ||
-            config["frame_count"].as<int>() != 131 ||
-            std::abs(config["frame_dt_seconds"].as<double>() - 0.02) > 1.0e-9 ||
+            !std::isfinite(frame_dt_seconds_) || frame_dt_seconds_ <= 0.0F ||
             config["quaternion_order"].as<std::string>() != "wxyz") {
-            if (error) *error = "flip timing/quaternion contract is invalid (expected 131 frames, dt=0.02, wxyz)";
+            if (error) *error = "flip timing/quaternion contract is invalid";
             return false;
         }
         default_position_ = default_position;

@@ -71,7 +71,7 @@ python3 tools/model_convert/flips/npz_to_csv.py \
   --output robot/ri_4530/policy/flips/backflip_reference.csv
 ```
 
-合同固定为 131 帧、`0.02 s` 间隔、`50 Hz`、四元数顺序 `wxyz`。运行器在启动时校验 `config.yaml`、模型文件名、参考文件和张量形状。
+参考轨迹帧数由 NPZ/CSV 数据决定，不作为固定合同值。合同仍校验轨迹非空、各数组帧数一致、帧号连续、`0.02 s` 间隔、`50 Hz` 和四元数顺序 `wxyz`。运行器在启动时校验 `config.yaml`、模型文件名、参考文件和张量形状。
 
 ## 4. 运行时动作和安全限制
 

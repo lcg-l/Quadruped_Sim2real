@@ -7,11 +7,16 @@ import argparse
 from pathlib import Path
 import sys
 
-from flip_model_contract import ContractError, load_reference_npz, sha256_file, write_reference_csv
+from flip_model_contract import (
+    ContractError,
+    load_reference_npz,
+    sha256_file,
+    write_reference_csv,
+)
 
 
 SCRIPT_DIR = Path(__file__).resolve().parent
-REPOSITORY_ROOT = SCRIPT_DIR.parents[3]
+REPOSITORY_ROOT = SCRIPT_DIR.parents[2]
 DEFAULT_INPUT = REPOSITORY_ROOT / "temp" / "ri4438_backflip.npz"
 DEFAULT_OUTPUT = REPOSITORY_ROOT / "robot" / "ri_4530" / "policy" / "flips" / "backflip_reference.csv"
 
