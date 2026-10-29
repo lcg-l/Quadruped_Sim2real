@@ -33,11 +33,12 @@ Start 和 RB 是保持型命令，LB 在释放或任一扳机释放后重新锁�
 形状错误或 metadata 不匹配时节点仍可启动到非 RL 状态，但 LB 不会进入 RL。
 
 Flip 是独立策略，不使用上述 282 维合同。其运行模型为
-`policy_root/flip/flip.rknn`，参考文件为 `policy_root/flip/backflip_reference.csv`，输入
+`robot/<robot_name>/policy/flips/flip.rknn`，参考文件为
+`robot/<robot_name>/policy/flips/backflip_reference.csv`，输入
 `float32 [1,69]`，输出 `float32 [1,12]`，参考数据为 131 帧、50 Hz。Flip 文件缺失或 runner 初始化失败时，
 节点不会接受进入 FLIP 或触发 A 后空翻。FLIP 中 B/X/Y 当前只保留方向事件桩。
-Flip 的默认姿态、动作缩放、Kp/Kd 和力矩上限由同目录的 `config.yaml` 与 `metadata.yaml`
-共同提供并在启动时交叉校验；部署节点不再维护第二份 Flip 数值参数。启用观测日志时，
+Flip 的时序、张量形状、动作缩放、Kp/Kd 和力矩上限由同目录的 `config.yaml`、参考数据和
+模型合同工具共同约束并在启动时校验；部署节点不再维护第二份 Flip 数值参数。启用观测日志时，
 每次 Flip 还会在 `obs_logging/save_path` 写入 `flip-*.csv`，包含实际 69 维输入、12 维原始动作、
 参考帧、真实反馈和目标角，用于逐帧复现部署行为。
 
@@ -45,14 +46,14 @@ Flip 的默认姿态、动作缩放、Kp/Kd 和力矩上限由同目录的 `conf
 
 - 订阅：`/imu/data`、`/joy_msg`、`/cmd_vel`
 - 发布：`qd_motor_state`、`qd_motor_target`
-- 共享设备参数：`policy_root/devices.yaml`
+- 共享设备参数：`config/devices.yaml`
 - 机器人电机参数：`robot/<robot_name>/hardware/config.yaml`
-- 手柄与命令参数：`policy_root/joy.yaml`
+- 手柄与命令参数：`config/joy.yaml`
 - 共享关节顺序与安全参数：`config/hardware.yaml`
 - 型号专用电机与 PD 参数：`robot/<robot_name>/hardware/config.yaml`
 - 型号专用姿态、关节限位与循环频率：`robot/<robot_name>/software/config.yaml`
-- HIM profile 与模型：`policy_root/policy_name/`
-- Flip 模型与参考：`policy_root/flip/`
+- HIM profile 与模型：`robot/<robot_name>/policy/locomotion/`
+- Flip 模型与参考：`robot/<robot_name>/policy/flips/`
 
 `/cmd_vel` 是 ROS 命令发布器的兼容回退；默认优先使用 `/joy_msg` 的直接摇杆值。
 命令超过 `command/timeout_sec` 后自动归零。
@@ -69,7 +70,7 @@ Flip 的默认姿态、动作缩放、Kp/Kd 和力矩上限由同目录的 `conf
 `ObsRecorder` 的热路径只做定长拷贝进环形缓冲，写入由独立线程批量完成且不在控制回路
 `fsync`；队列满时丢弃并计数，不阻塞 50 Hz 策略循环。实际代价可从 `[Timing]` 的
 `obslog_*` 字段确认。读取方式、容量上限和关闭方法见
-[运行时诊断指南第 8 节](../../docs/runtime_diagnostics.md)。
+[运行时诊断指南](../../docs/runtime_diagnostics.md)。
 
 ## 构建与验证
 
@@ -81,7 +82,7 @@ source install/setup.bash
 ros2 launch quadruped_deploy deploy_ri_4530.launch.py --show-args
 ```
 
-迁移测试与硬件验证边界见 [迁移说明](../../docs/ros2_migration.md)。
+构建测试与硬件验证边界见 [构建与验证](../../docs/build_and_validation.md)；完整部署流程见 [主控板部署](../../docs/deployment.md)。
 ARM/RKNN 实际推理、串口/CAN 与电机起停仍须在目标板验收。
 
 源码态使用仓库根 `scripts/deploy.sh`，脚本会把 `config/` 和选定的 `robot/<robot_name>/` 传给 launch。

@@ -1,0 +1,103 @@
+# 策略与模型部署
+
+## 1. 工件目录
+
+每个机器人拥有独立策略目录：
+
+```text
+robot/<robot>/policy/locomotion/
+  config.yaml
+  policy.onnx
+  policy_compatible.onnx
+  policy.rknn
+
+robot/<robot>/policy/flips/
+  config.yaml
+  backflip.onnx
+  flip_action.onnx
+  flip.rknn
+  ri4438_backflip.npz
+  backflip_reference.csv
+  manifest.json
+```
+
+运行时模型路径由 launch 根据 `robot_root` 注入，不再从旧的仓库根 `policy/` 目录读取。
+
+## 2. Locomotion/HIM 转换
+
+入口脚本：
+
+```bash
+tools/model_convert/locomotion/convert_model.sh
+```
+
+该流程检查 ONNX、profile、输入输出名称、数据类型和固定形状，并生成面向 RK3588 的 RKNN。默认输入输出合同为：
+
+```text
+obs_history: float32 [1,282]
+actions:     float32 [1,12]
+```
+
+282 维由 6 帧、每帧 47 维组成，历史顺序为 `frame_major_current_first`。动作按共享默认姿态和动作缩放转换为 12 个目标关节角。
+
+常用检查：
+
+```bash
+tools/model_convert/locomotion/convert_model.sh --validate-only
+tools/model_convert/locomotion/convert_model.sh --dry-run
+```
+
+替换已存在的 RKNN 前必须明确使用 `--force`，并保留对应 ONNX、兼容 ONNX、profile 和转换记录。
+
+## 3. Flip Tracking 转换
+
+入口脚本：
+
+```bash
+tools/model_convert/flips/convert_flip_model.sh
+```
+
+Flip 原始模型可能包含 `obs`、`time_step` 和参考输出；部署时提取 action-only 图：
+
+```text
+obs float32 [1,69] -> actions float32 [1,12]
+```
+
+参考数据由 NPZ 转成运行时 CSV：
+
+```bash
+python3 tools/model_convert/flips/npz_to_csv.py \
+  --input robot/ri_4530/policy/flips/ri4438_backflip.npz \
+  --output robot/ri_4530/policy/flips/backflip_reference.csv
+```
+
+合同固定为 131 帧、`0.02 s` 间隔、`50 Hz`、四元数顺序 `wxyz`。运行器在启动时校验 `config.yaml`、模型文件名、参考文件和张量形状。
+
+## 4. 运行时动作和安全限制
+
+两种策略均使用 12 关节顺序：`FL、FR、RL、RR`，每条腿为 `hip、thigh、calf`。HIM 与 Flip 的动作都必须经过关节限位、目标有效性和后端发送检查。
+
+Flip 通过 `FLIP` 准备态进入；模型缺失、参考文件缺失、runner 初始化失败或安全 gate 未通过时，不能进入 Flip 或触发动作。
+
+## 5. RKNN Runtime
+
+当前统一运行时位于 `src/rknn_runtime/`，版本记录在 `rknn/runtime_version.json`。下游 CMake 包使用：
+
+```cmake
+find_package(rknn_runtime REQUIRED)
+ament_target_dependencies(my_target rknn_runtime)
+```
+
+不要重新复制 `librknnrt.so` 或直接引用策略包内的私有路径。板端验证至少应包含 runtime/driver 查询、`rknn_init`、输入输出属性检查和已知向量推理。
+
+## 6. 工件验收
+
+- profile 与实际模型名称、形状和输入输出名称一致。
+- ONNX checker 和模型合同检查通过。
+- RKNN 转换目标为实际板型，通常为 `rk3588` 或 `rk3588s`。
+- RKNN 在目标板成功加载，且驱动版本匹配。
+- 无动力推理误差在已批准的范围内。
+- 工件和配置来自同一导出/转换批次。
+- 替换模型后重新构建或重启部署节点。
+
+无动力推理通过不代表运动控制已经验收。

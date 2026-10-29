@@ -17,7 +17,7 @@
 #                  且误触只会让机器人停车，方向上安全。
 #   L / R 不再映射: 当前 FSM 的 joystickSnapshot() 不读取这两个字段。
 #
-# 复核方法见 docs/controller_installation_and_operation.md 12.3。
+# 复核方法见 docs/configuration.md 和 docs/deployment.md。
 
 # Linux joystick device settings consumed by joystick_adapter.py.
 dev: "/dev/input/js0"

@@ -10,6 +10,7 @@ tools/model_convert/locomotion/  locomotion 模型转换
 tools/model_convert/flips/       flips 模型转换
 tools/debug/                     调试工具
 src/                             ROS 2 软件包
+docs/                            架构、部署、配置、模型和诊断文档
 ```
 
 ## 构建
@@ -42,3 +43,7 @@ ament_target_dependencies(my_target rknn_runtime)
 ./scripts/moter_set_zero.sh
 ./scripts/moter_feedback.sh
 ```
+
+## 文档
+
+从 [文档入口](docs/README.md) 开始。主控板部署、配置参考、模型转换、运行时诊断和 systemd 服务管理均已按当前目录结构整理。
