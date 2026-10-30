@@ -26,6 +26,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -176,6 +177,8 @@ struct DeployConfig
     bool require_healthy_imu_for_enable{true};
     bool use_joystick_command{true};
     bool board_runtime_verified{false};
+    bool cpu_runtime_verified{false};
+    std::string policy_backend{"npu"};
     JointArray default_joint_position{0.0, 0.9, -1.8, 0.0, 0.9, -1.8,
                                      0.0, 0.9, -1.8, 0.0, 0.9, -1.8};
     JointArray action_scale{0.25, 0.5, 0.5, 0.25, 0.5, 0.5,
@@ -288,6 +291,19 @@ struct DeployConfig
                  reference_project_compatibility);
         quadruped_common::param(nh, "policy_metadata/board_runtime_verified",
                  board_runtime_verified, board_runtime_verified);
+        quadruped_common::param(nh, "policy_metadata/cpu_runtime_verified",
+                 cpu_runtime_verified, cpu_runtime_verified);
+        quadruped_common::param(nh, "policy_backend", policy_backend,
+                 policy_backend);
+        std::transform(policy_backend.begin(), policy_backend.end(),
+                       policy_backend.begin(), [](const unsigned char value) {
+                           return static_cast<char>(std::tolower(value));
+                       });
+        if (policy_backend != "cpu" && policy_backend != "npu") {
+            RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"),
+                         "[Config] policy_backend must be cpu or npu");
+            return false;
+        }
         std::vector<double> default_joint_position_values(default_joint_position.begin(),
                                                           default_joint_position.end());
         std::vector<double> action_scale_values(action_scale.begin(), action_scale.end());
@@ -341,6 +357,17 @@ struct DeployConfig
             policy_model_path.empty()) {
             RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"), "[Config] policy_name, policy_config_path, "
                       "and policy_model_path are required");
+            return false;
+        }
+        const std::string model_extension =
+            std::filesystem::path(policy_model_path).extension().string();
+        const std::string expected_extension =
+            policy_backend == "cpu" ? ".onnx" : ".rknn";
+        if (model_extension != expected_extension) {
+            RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"),
+                         "[Config] policy_backend=%s requires a %s model, got %s",
+                         policy_backend.c_str(), expected_extension.c_str(),
+                         policy_model_path.c_str());
             return false;
         }
 
@@ -456,8 +483,11 @@ struct DeployConfig
 
     bool rlPermitted() const noexcept
     {
+        const bool runtime_verified = policy_backend == "cpu"
+                                          ? cpu_runtime_verified
+                                          : board_runtime_verified;
         return actuationPermitted() &&
-               (reference_project_compatibility || board_runtime_verified);
+               (reference_project_compatibility || runtime_verified);
     }
 
     PolicyCommandLimits commandLimits() const
@@ -665,20 +695,29 @@ public:
         logStartupMotorConnections();
 
         RCLCPP_INFO(rclcpp::get_logger("quadruped_deploy"), "[Safety] actuation gate=%s (motor=%s feedback_mode=%s); "
-                 "RL gate=%s (board_runtime=%s)",
+                 "RL gate=%s (%s_runtime=%s)",
                  config_.actuationPermitted() ? "OPEN" : "CLOSED",
                  config_.motor_protection_enabled ? "verified" : "disabled",
                  config_.feedback_mode_verified ? "verified" : "unverified",
                  config_.rlPermitted() ? "OPEN" : "CLOSED",
-                 config_.board_runtime_verified ? "verified" : "unverified");
+                 config_.policy_backend.c_str(),
+                 (config_.policy_backend == "cpu"
+                      ? config_.cpu_runtime_verified
+                      : config_.board_runtime_verified)
+                     ? "verified"
+                     : "unverified");
         if (config_.reference_project_compatibility) {
             RCLCPP_WARN(rclcpp::get_logger("quadruped_deploy"), "[Safety] reference-project compatibility enabled; "
-                     "feedback-mode and board-runtime verification gates are bypassed");
+                     "feedback-mode and policy-runtime verification gates are bypassed");
         }
+        policy_ = quadruped_policy::RknnPolicyRunner(
+            quadruped_policy::makePolicyBackend(config_.policy_backend));
         if (policy_.load(config_.policy_model_path, policy_profile_, &policy_error)) {
             policy_ready_.store(true);
-            RCLCPP_INFO(rclcpp::get_logger("quadruped_deploy"), "[Deploy] policy '%s' loaded: %s",
+            RCLCPP_INFO(rclcpp::get_logger("quadruped_deploy"),
+                     "[Deploy] policy '%s' backend '%s' loaded: %s",
                      config_.policy_name.c_str(),
+                     policy_.backendName(),
                      config_.policy_model_path.c_str());
         } else {
             policy_ready_.store(false);

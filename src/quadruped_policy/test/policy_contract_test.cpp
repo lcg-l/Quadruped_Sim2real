@@ -165,6 +165,8 @@ public:
 
     void unload() noexcept override { loaded_ = false; }
 
+    const char* name() const noexcept override { return "test"; }
+
 private:
     ModelTensorContract contract_;
     bool finite_output_;
@@ -186,7 +188,7 @@ std::filesystem::path repositoryPolicyConfig()
         .parent_path()                     // quadruped_policy 包目录。
         .parent_path()                     // 源码目录。
         .parent_path()                     // 仓库根目录。
-        / "policy" / "himloco" / "config.yaml";
+        / "robot" / "ri_4530" / "policy" / "locomotion" / "config.yaml";
 }
 
 }  // 命名空间结束。

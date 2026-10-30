@@ -7,6 +7,7 @@
 - `colcon` 和 `python3-colcon-common-extensions`
 - C++17、ament_cmake、rclcpp/rclpy 和 rosidl
 - RK3588/aarch64 主机需要可用的 RKNN 驱动；非 ARM 主机只能进行关闭 RKNN 后端的逻辑测试
+- CPU 后端需要工作区中的 `onnx_runtime` ROS 包
 
 每个新终端先执行：
 
@@ -31,6 +32,10 @@ source install/setup.bash
 ./scripts/build.sh --test
 ./scripts/build.sh --build-type Debug
 ./scripts/build.sh --cmake-arg -DQUADRUPED_POLICY_USE_RKNN=OFF
+
+# 非 AArch64 主机需要显式关闭 CPU/NPU 后端进行纯逻辑测试
+./scripts/build.sh --cmake-arg -DQUADRUPED_POLICY_USE_RKNN=OFF \
+  --cmake-arg -DQUADRUPED_POLICY_USE_ONNXRUNTIME=OFF
 ```
 
 `--test` 会在构建后运行 `colcon test` 和 `colcon test-result --verbose`。

@@ -33,7 +33,7 @@ ament_target_dependencies(my_target rknn_runtime)
 ## 部署与停止
 
 ```bash
-./scripts/deploy.sh
+./scripts/deploy.sh npu
 ./scripts/stop.sh
 ```
 

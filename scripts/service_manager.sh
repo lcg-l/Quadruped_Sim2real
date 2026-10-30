@@ -9,6 +9,7 @@ SERVICE_NAME="quadruped-deploy.service"
 UNIT_PATH="/etc/systemd/system/$SERVICE_NAME"
 UNIT_MARKER="# 由 service_manager.sh 自动管理,请勿手动修改！"
 FORCE=0
+POLICY_BACKEND=""
 
 if [[ -t 1 && -t 2 && -z "${NO_COLOR:-}" ]]; then
   COLOR_RESET=$'\033[0m'
@@ -36,11 +37,14 @@ log_error() {
 
 usage() {
   cat <<EOF
-用法：$0 [--force] <命令>
-  或：$0 <命令> [--force]
+用法：$0 [--force] <命令> [后端]
+  或：$0 <命令> [后端] [--force]
 
 命令：
-  install    安装并启用部署服务，但不会启动服务
+  install -cpu|install cpu
+             安装 CPU 推理部署服务，但不会启动服务
+  install -npu|install npu
+             安装 NPU 推理部署服务，但不会启动服务
   uninstall  停止、禁用并卸载部署服务
   status     检查服务安装、启用和运行状态
   start      启动已安装的部署服务
@@ -102,6 +106,10 @@ validate_install_inputs() {
   [[ -x "$SCRIPT_DIR/deploy.sh" ]] || die "deploy.sh 不存在或不可执行：$SCRIPT_DIR/deploy.sh"
   [[ -x "$SCRIPT_DIR/stop.sh" ]] || die "stop.sh 不存在或不可执行：$SCRIPT_DIR/stop.sh"
   [[ -f "$REPO_ROOT/install/setup.bash" ]] || die "缺少 $REPO_ROOT/install/setup.bash，请先构建工作区。"
+  case "${POLICY_BACKEND,,}" in
+    cpu|npu) POLICY_BACKEND="${POLICY_BACKEND,,}" ;;
+    *) die "安装 systemd 服务时必须显式指定后端：install -cpu 或 install -npu。" ;;
+  esac
 
   local user
   user="$(service_user)"
@@ -126,7 +134,7 @@ Wants=network-online.target
 Type=simple
 User=$user
 WorkingDirectory=$REPO_ROOT
-ExecStart=$SCRIPT_DIR/deploy.sh
+ExecStart=$SCRIPT_DIR/deploy.sh $POLICY_BACKEND
 ExecStop=$SCRIPT_DIR/stop.sh
 KillSignal=SIGINT
 KillMode=control-group
@@ -171,6 +179,16 @@ install_service() {
 
 service_is_active() {
   systemctl is-active --quiet "$SERVICE_NAME"
+}
+
+registered_policy_backend() {
+  local exec_start
+  exec_start="$(grep -E '^ExecStart=' "$UNIT_PATH" | head -n 1 || true)"
+  if [[ "$exec_start" =~ deploy\.sh[[:space:]]+(cpu|npu)([[:space:]]|$) ]]; then
+    printf '%s\n' "${BASH_REMATCH[1]}"
+    return 0
+  fi
+  printf '%s\n' '未知'
 }
 
 stop_service() {
@@ -222,10 +240,12 @@ status_service() {
     return 2
   fi
 
-  local enabled active
+  local enabled active registered_backend
   enabled="$(systemctl is-enabled "$SERVICE_NAME" 2>/dev/null || true)"
   active="$(systemctl is-active "$SERVICE_NAME" 2>/dev/null || true)"
+  registered_backend="$(registered_policy_backend)"
   log_info "服务已安装：$SERVICE_NAME"
+  log_info "注册推理后端：$registered_backend"
   log_info "启用状态：${enabled:-未知}"
   log_info "运行状态：${active:-未知}"
   systemctl --no-pager --full status "$SERVICE_NAME" || true
@@ -259,6 +279,14 @@ main() {
         [[ -z "$command" ]] || { log_error "只能指定一个命令。"; usage >&2; exit 2; }
         command="$argument"
         ;;
+      -cpu|cpu)
+        [[ -z "$POLICY_BACKEND" ]] || { log_error "只能指定一个推理后端。"; usage >&2; exit 2; }
+        POLICY_BACKEND="cpu"
+        ;;
+      -npu|npu)
+        [[ -z "$POLICY_BACKEND" ]] || { log_error "只能指定一个推理后端。"; usage >&2; exit 2; }
+        POLICY_BACKEND="npu"
+        ;;
       *)
         log_error "未知参数或命令：$argument"
         usage >&2
@@ -268,6 +296,16 @@ main() {
   done
 
   [[ -n "$command" ]] || { log_error "缺少命令。"; usage >&2; exit 2; }
+  if [[ "$command" == install && -z "$POLICY_BACKEND" ]]; then
+    log_error "install 必须显式指定后端：install -cpu 或 install -npu。"
+    usage >&2
+    exit 2
+  fi
+  if [[ "$command" != install && -n "$POLICY_BACKEND" ]]; then
+    log_error "只有 install 命令可以指定推理后端。"
+    usage >&2
+    exit 2
+  fi
   if (( FORCE )) && [[ "$command" != install && "$command" != uninstall ]]; then
     log_error "--force 只能与 install 或 uninstall 命令一起使用。"
     exit 2

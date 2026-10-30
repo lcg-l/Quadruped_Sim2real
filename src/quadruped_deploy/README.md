@@ -29,7 +29,8 @@ Start 和 RB 是保持型命令，LB 在释放或任一扳机释放后重新锁�
 策略包提供单帧 47 维、六帧 `frame_major_current_first` 历史（282 维）和 12 维动作输出。部署节点
 不做旧 observation scale 或二次归一化，动作使用
 `default_joint + action * [0.25, 0.5, 0.5] x 4`。模型和 metadata 路径由
-`deploy_ri_4530.launch.py` 注入。模型不存在、
+`deploy_ri_4530.launch.py` 注入；源码入口可用 `./scripts/deploy.sh cpu` 或
+`./scripts/deploy.sh npu` 选择 `policy.onnx` 或 `policy.rknn`。模型不存在、
 形状错误或 metadata 不匹配时节点仍可启动到非 RL 状态，但 LB 不会进入 RL。
 
 Flip 是独立策略，不使用上述 282 维合同。其运行模型为
@@ -69,7 +70,7 @@ Flip 的时序、张量形状、动作缩放、Kp/Kd 和力矩上限由同目录
 `$HOME/sim2real_logs/obs/<策略名>-<时间戳>.obslog`，每条记录包含 282 维
 `policy_input`（与送进网络的张量逐元素一致）、网络原始动作、限幅后动作、下发关节目标，
 以及 `policy_time`、`inference_ms`、`generation` 和 `fsm_state`；文件头写入策略名与
-`policy.rknn` 的 SHA256，使日志可以自证与哪份工件同源。
+实际模型路径，使日志可以自证与哪份工件同源。
 
 `ObsRecorder` 的热路径只做定长拷贝进环形缓冲，写入由独立线程批量完成且不在控制回路
 `fsync`；队列满时丢弃并计数，不阻塞 50 Hz 策略循环。实际代价可从 `[Timing]` 的

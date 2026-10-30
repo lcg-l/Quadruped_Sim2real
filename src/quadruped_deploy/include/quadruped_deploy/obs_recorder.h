@@ -28,7 +28,7 @@ struct ObsRecord
     std::uint32_t reserved{0U};       // 显式填充字段，写入零。
     double policy_time{0.0};          // 用于步态相位的已运行策略时间。
     double monotonic_time{0.0};       // 使用观测时的主机稳态时钟。
-    double inference_ms{0.0};         // RKNN 推理耗时。
+    double inference_ms{0.0};         // 策略推理耗时。
     std::array<float, kObsInputSize> policy_input{};    // 网络实际看到的完整输入。
     std::array<float, kObsActionSize> raw_action{};     // 网络输出。
     std::array<float, kObsActionSize> limited_action{}; // 安全限幅后的动作。

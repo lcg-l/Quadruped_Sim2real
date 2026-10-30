@@ -56,3 +56,10 @@ def test_rejects_invalid_binding_and_boolean():
     assert boolean('false') is False
     with pytest.raises(ValueError):
         boolean('yes')
+
+
+def test_policy_backend_selects_cpu_and_npu_model_contracts():
+    launch_source = (Path(__file__).resolve().parents[1] /
+                     'quadruped_deploy_launch' / 'bringup.py').read_text()
+    assert "values['policy_backend'] not in ('cpu', 'npu')" in launch_source
+    assert "'policy.onnx' if values['policy_backend'] == 'cpu' else 'policy.rknn'" in launch_source

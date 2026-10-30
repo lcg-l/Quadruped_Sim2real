@@ -52,11 +52,29 @@ source install/setup.bash
 
 ## 4. 启动和操作
 
-默认部署：
+策略推理后端可在启动入口选择：
 
 ```bash
-./scripts/deploy.sh
+./scripts/deploy.sh npu   # 使用 policy.rknn
+./scripts/deploy.sh cpu   # 使用 policy.onnx，由 ONNX Runtime CPU 推理
 ```
+
+CPU 方式要求构建时启用工作区的 `onnx_runtime` ROS 包；后端不会在加载失败时静默切换到另一种方式。
+
+这里的后端选择只作用于 locomotion/HIM/RUN 策略：
+
+| 启动参数 | locomotion/RL | FLIP Tracking | IMU |
+| --- | --- | --- | --- |
+| `cpu` | `policy.onnx`，CPU/ONNX Runtime | 仍使用独立的 `*.rknn` RKNN 后端 | 独立的 Yesense IMU 节点 |
+| `npu` | `policy.rknn`，NPU/RKNN | 仍使用独立的 `*.rknn` RKNN 后端 | 独立的 Yesense IMU 节点 |
+
+因此，`./scripts/deploy.sh cpu` 不会把 FLIP 或 IMU 切换到 CPU。当前 FLIP 仍要求
+`quadruped_flip_policy` 编译并启用 RKNN；CPU ONNX 后端只替代 locomotion/RL 的推理。
+locomotion 和 FLIP 使用独立线程和独立策略状态，不能用 RL 的加载结果推断 FLIP 是否可用。
+
+locomotion 和 FLIP 默认均为 `50 Hz`。CPU 模式下每次 RL 推理需要在约 `20 ms` 周期内完成；
+如果推理耗时超过该周期，可能造成 RL 实际周期变长、动作更新不均匀和行走抖动。该现象
+不等同于 IMU 驱动本身切换或必然掉帧，应结合运行时 `[Timing]` 日志和 `/imu/data` 频率分别确认。
 
 启动后初始状态为 `IDLE`。默认操作流程为：
 
@@ -87,7 +105,7 @@ Start 和 RB 为保持型命令；LB 在释放或扳机释放后重新锁存。�
 源码脚本默认使用 `ri_4530`。选择另一套已支持配置：
 
 ```bash
-SIM2REAL_ROBOT_NAME=ri_5036 ./scripts/deploy.sh
+SIM2REAL_ROBOT_NAME=ri_5036 ./scripts/deploy.sh npu
 ```
 
 型号专用硬件、软件、locomotion 和 Flip 文件必须成组使用。当前 launch 层只接受 `ri_4530` 和 `ri_5036`。
@@ -99,6 +117,8 @@ SIM2REAL_ROBOT_NAME=ri_5036 ./scripts/deploy.sh
 - IMU 坐标、姿态和健康状态正确。
 - 电机反馈、控制模式、PD 增益和力矩限制已验证。
 - RKNN Runtime、驱动和模型版本匹配。
+- 若使用 CPU locomotion，ONNX Runtime 已启用且实测 `max_inference_ms` 小于 50 Hz 的 20 ms 周期；
+  FLIP 仍需单独确认 RKNN 模型加载和运行时可用。
 - 软件 executor/RL gate 已由负责人明确开启。
 - 机器人处于支撑或受控测试条件，人员和障碍物已清离。
 

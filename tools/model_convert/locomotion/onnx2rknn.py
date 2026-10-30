@@ -34,7 +34,7 @@ from model_contract import (
 
 
 SCRIPT_DIR = Path(__file__).resolve().parent
-REPOSITORY_ROOT = SCRIPT_DIR.parents[3]
+REPOSITORY_ROOT = SCRIPT_DIR.parents[2]
 POLICY_DIRECTORY = (REPOSITORY_ROOT / "robot" / "ri_4530" / "policy" / "locomotion").resolve()
 DEFAULT_ONNX = POLICY_DIRECTORY / "policy.onnx"
 DEFAULT_COMPATIBLE_ONNX = POLICY_DIRECTORY / "policy_compatible.onnx"

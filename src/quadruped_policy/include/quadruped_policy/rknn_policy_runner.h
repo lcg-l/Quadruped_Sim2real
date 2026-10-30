@@ -31,6 +31,8 @@ public:
                        Action& action,
                        std::string& error) = 0;
     virtual void unload() noexcept = 0;
+
+    virtual const char* name() const noexcept = 0;
 };
 
 class RknnPolicyRunner
@@ -44,7 +46,7 @@ public:
     RknnPolicyRunner(RknnPolicyRunner&&) noexcept;
     RknnPolicyRunner& operator=(RknnPolicyRunner&&) noexcept;
 
-    // 运行时只检查 RKNN 实际张量是否能连接到固定策略接口。
+    // 运行时检查所选后端的实际张量是否能连接到固定策略接口。
     bool load(const std::string& model_path,
               const PolicyProfile& profile,
               std::string* error = nullptr);
@@ -59,6 +61,7 @@ public:
     bool ready() const noexcept { return ready_; }
     const ModelTensorContract& contract() const noexcept { return contract_; }
     const std::string& lastError() const noexcept { return last_error_; }
+    const char* backendName() const noexcept;
 
     static bool validateContract(const ModelTensorContract& contract,
                                  std::string* error = nullptr);
@@ -73,8 +76,9 @@ private:
     std::string last_error_;
 };
 
-// 供测试和需要报告所选实现的下游集成使用。启用 RKNN 的 ARM 构建默认使用 RKNN 后端；其他环境使用带错误说明的禁用后端。
+// 供测试和需要报告所选实现的下游集成使用。默认后端保持 NPU/RKNN；部署入口可按参数选择 CPU/ONNX。
 std::unique_ptr<IPolicyBackend> makeDefaultPolicyBackend();
+std::unique_ptr<IPolicyBackend> makePolicyBackend(const std::string& backend);
 
 }  // 命名空间结束：quadruped_policy
 

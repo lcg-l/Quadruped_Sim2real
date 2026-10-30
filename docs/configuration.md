@@ -84,7 +84,10 @@ SIM2REAL_POLICY_NAME  默认 himloco
 例如：
 
 ```bash
-SIM2REAL_ROBOT_NAME=ri_5036 ./scripts/deploy.sh
+SIM2REAL_ROBOT_NAME=ri_5036 ./scripts/deploy.sh npu
+
+# 使用 CPU 直接推理
+./scripts/deploy.sh cpu
 ```
 
 当前硬件脚本使用共享文件锁，反馈、调零和部署不能并行占用设备。

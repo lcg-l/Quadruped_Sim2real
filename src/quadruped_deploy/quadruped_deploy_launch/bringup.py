@@ -35,7 +35,8 @@ def make_launch(mode):
     if mode == 'deploy':
         defaults.update({
             'policy_config_path': PathJoinSubstitution([robot_root, 'policy', 'locomotion', 'config.yaml']),
-            'policy_model_path': PathJoinSubstitution([robot_root, 'policy', 'locomotion', 'policy.rknn']),
+            'policy_backend': 'npu',
+            'policy_model_path': '',
             'front_flip_enabled': 'false',
             'obs_logging_enabled': 'true',
             'obs_logging_save_path': os.path.expanduser('~/sim2real_logs'),
@@ -58,7 +59,13 @@ def make_launch(mode):
         values['config_root'] = str(Path(values['config_root']))
         values['robot_root'] = str(Path(values['robot_root']))
         values['policy_config_path'] = str(Path(values['robot_root']) / 'policy' / 'locomotion' / 'config.yaml')
-        values['policy_model_path'] = str(Path(values['robot_root']) / 'policy' / 'locomotion' / 'policy.rknn')
+        values['policy_backend'] = values['policy_backend'].lower()
+        if values['policy_backend'] not in ('cpu', 'npu'):
+            raise ValueError('policy_backend must be cpu or npu: ' + values['policy_backend'])
+        if not values['policy_model_path']:
+            model_name = 'policy.onnx' if values['policy_backend'] == 'cpu' else 'policy.rknn'
+            values['policy_model_path'] = str(
+                Path(values['robot_root']) / 'policy' / 'locomotion' / model_name)
         values['flip_policy_dir'] = str(Path(values['robot_root']) / 'policy' / 'flips')
         # Legacy single-backflip paths remain available for older launch overrides.
         values['flip_policy_model_path'] = str(Path(values['flip_policy_dir']) / 'flip.rknn')
@@ -96,7 +103,7 @@ def make_launch(mode):
                       values['hardware_config_path'],
                       values['software_config_path'],
                       values['joy_config_path'])}
-            for key in ('policy_name', 'policy_config_path', 'policy_model_path',
+            for key in ('policy_name', 'policy_backend', 'policy_config_path', 'policy_model_path',
                         'flip_policy_dir', 'flip_policy_model_path', 'flip_reference_path'):
                 params[key] = values[key]
             params['flip_policy_config_path'] = values['flip_policy_config_path']

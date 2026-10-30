@@ -79,7 +79,36 @@ IMU 应有稳定时间戳、四元数和角速度；电机反馈应覆盖 12 个
 
 然后确认进程退出、设备状态和物理急停。`stop.sh` 当前无法获得硬件停止 ACK。
 
-## 7. 观测日志
+## 7. RL/FLIP 后端与周期诊断
+
+启动参数只切换 locomotion/RL 后端：
+
+```text
+deploy.sh cpu: RL 使用 policy.onnx/CPU，FLIP 仍使用 *.rknn/RKNN
+deploy.sh npu: RL 使用 policy.rknn/NPU，FLIP 仍使用 *.rknn/RKNN
+```
+
+IMU 始终由独立的 Yesense 节点发布。若 CPU 模式下 RL 行走抖动，先检查部署日志中的
+`[Timing]` 行：locomotion 默认 `50 Hz`，每周期约 `20 ms`。重点比较：
+
+- `max_inference_ms`：RL 单次 CPU 推理最大耗时；接近或超过 `20 ms` 表示可能无法稳定跟上周期。
+- `max_policy_period_ms`：RL 实际两次策略更新的最大间隔；明显超过 `20 ms` 表示发生周期延迟。
+- `max_imu_age_ms`：RL 使用的 IMU 数据年龄；升高表示策略使用了较旧的传感器样本。
+- `repeated_joint_samples`、`missing_joint_samples`：电机反馈是否重复或缺失。
+
+同时执行以下只读检查，区分 IMU 发布问题和策略线程负载问题：
+
+```bash
+ros2 topic hz /imu/data
+ros2 topic hz /qd_motor_state
+```
+
+FLIP 不使用 RL 的 `policy.onnx`。FLIP 失败时应另外确认启动日志中的
+`[Flip] available tracking policies loaded`，并检查 `~/sim2real_logs/flip-*.csv` 中的
+`inference_ms` 和帧间 `monotonic_time`。这可以区分 FLIP RKNN 推理、参考轨迹或 IMU/反馈
+连续性问题。
+
+## 8. 观测日志
 
 部署节点默认将策略输入、原始动作、限幅后动作、目标关节、推理耗时、FSM 状态和模型来源信息写入用户目录下的 `~/sim2real_logs/obs`。日志写入使用独立线程和有限队列，队列满时可能丢弃记录，不应被视为实时控制反馈。
 
@@ -91,7 +120,7 @@ python3 tools/debug/read_obs_log.py --help
 
 分析日志时同时记录机器人型号、策略配置、RKNN 文件哈希和运行库版本。
 
-## 8. 停止超时
+## 9. 停止超时
 
 检查部署 PID 文件和进程：
 

@@ -12,22 +12,29 @@
 ## 2. 安装与启动
 
 ```bash
-./scripts/service_manager.sh install
+./scripts/service_manager.sh install -npu
 ./scripts/service_manager.sh start
 ```
 
 `install` 会创建并启用 systemd unit，但不会自动启动部署程序。默认服务用户为执行安装命令的用户；也可以显式指定：
 
 ```bash
-SIM2REAL_SERVICE_USER=robot ./scripts/service_manager.sh install
+SIM2REAL_SERVICE_USER=robot ./scripts/service_manager.sh install -npu
 ```
 
 服务的 `ExecStart` 是 `scripts/deploy.sh`，`ExecStop` 是 `scripts/stop.sh`，停止信号为 `SIGINT`。
 
 ## 3. 状态、停止和重启
 
+查看状态时会同时显示该 systemd unit 注册的推理后端：
+
 ```bash
 ./scripts/service_manager.sh status
+```
+
+输出中的“注册推理后端”来自 unit 的 `ExecStart` 配置，不依赖当前终端环境变量。
+
+```bash
 ./scripts/service_manager.sh stop
 ./scripts/service_manager.sh restart
 ```

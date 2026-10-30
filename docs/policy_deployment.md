@@ -86,6 +86,21 @@ python3 tools/model_convert/flips/npz_to_csv.py \
 
 ## 4. 运行时动作和安全限制
 
+### 4.1 Locomotion 与 FLIP 的后端边界
+
+部署入口的 `cpu|npu` 参数只控制 locomotion/HIM/RUN 模型：
+
+- `cpu` 加载 `policy.onnx`，通过 `onnx_runtime` 在 CPU 上推理。
+- `npu` 加载 `policy.rknn`，通过 `rknn_runtime` 在 NPU 上推理。
+- FLIP Tracking 由独立的 `quadruped_flip_policy` runner 执行，当前固定使用各方向的
+  `*.rknn` 模型和 RKNN 后端，不会因为选择 `cpu` 自动切换到 ONNX/CPU。
+- IMU 由独立的 `yesense_imu` 节点提供，不属于策略推理后端。
+
+locomotion 和 FLIP 都以配置中的 `50 Hz` 运行。CPU 模式下 locomotion 的单次推理应稳定
+低于 `20 ms` 周期，否则可能出现策略周期拉长、目标更新不均匀和行走抖动。FLIP 动作
+异常不能直接归因于 CPU locomotion 推理，应单独检查 FLIP RKNN 模型加载、参考轨迹、IMU
+姿态连续性和电机反馈。
+
 两种策略均使用 12 关节顺序：`FL、FR、RL、RR`，每条腿为 `hip、thigh、calf`。HIM 与 Flip 的动作都必须经过关节限位、目标有效性和后端发送检查。
 
 Flip 通过 `FLIP` 准备态进入；模型缺失、参考文件缺失、runner 初始化失败或安全 gate 未通过时，不能进入 Flip 或触发动作。
