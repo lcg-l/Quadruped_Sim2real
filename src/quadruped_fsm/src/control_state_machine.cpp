@@ -203,13 +203,17 @@ FsmOutput ControlStateMachine::handle(const ControlEvent event, const FsmInput& 
         case ControlEvent::BACK_FLIP_REQUEST:
             if (state_ == ControlState::FLIP_ACTIVE && !flip_motion_running_ &&
                 poweredTransitionPermitted(input)) {
-                if (event == ControlEvent::BACK_FLIP_REQUEST) {
-                    auto output = makeOutput();
-                    output.flip_motion = FlipMotion::BACK;
-                    flip_motion_running_ = true;
-                    output.flip_motion_running = true;
-                    return output;
+                auto output = makeOutput();
+                switch (event) {
+                    case ControlEvent::FRONT_FLIP_REQUEST: output.flip_motion = FlipMotion::FRONT; break;
+                    case ControlEvent::LEFT_FLIP_REQUEST: output.flip_motion = FlipMotion::LEFT; break;
+                    case ControlEvent::RIGHT_FLIP_REQUEST: output.flip_motion = FlipMotion::RIGHT; break;
+                    case ControlEvent::BACK_FLIP_REQUEST: output.flip_motion = FlipMotion::BACK; break;
+                    default: break;
                 }
+                flip_motion_running_ = true;
+                output.flip_motion_running = true;
+                return output;
             }
             return makeOutput();
         case ControlEvent::NONE:

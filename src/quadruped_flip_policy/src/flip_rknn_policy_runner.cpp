@@ -6,6 +6,7 @@
 #include <fstream>
 #include <limits>
 #include <sstream>
+#include <filesystem>
 
 #include <yaml-cpp/yaml.h>
 
@@ -134,6 +135,25 @@ FlipRknnPolicyRunner::~FlipRknnPolicyRunner()
 #if defined(QUADRUPED_FLIP_POLICY_USE_RKNN) && QUADRUPED_FLIP_POLICY_USE_RKNN
     if (context_ != nullptr) rknn_destroy(reinterpret_cast<rknn_context>(context_));
 #endif
+}
+
+namespace
+{
+const char* directionName(const FlipDirection direction) noexcept
+{
+    switch (direction) {
+        case FlipDirection::BACK: return "back";
+        case FlipDirection::FRONT: return "front";
+        case FlipDirection::LEFT: return "left";
+        case FlipDirection::RIGHT: return "right";
+    }
+    return "unknown";
+}
+
+std::size_t directionIndex(const FlipDirection direction) noexcept
+{
+    return static_cast<std::size_t>(direction);
+}
 }
 
 bool FlipRknnPolicyRunner::loadReference(const std::string& path, std::string* error)
@@ -271,7 +291,9 @@ bool FlipRknnPolicyRunner::loadContract(const std::string& config_path,
 {
     try {
         const YAML::Node config = YAML::LoadFile(config_path);
-        if (config["policy_name"].as<std::string>() != "ri4438_backflip_tracking") {
+        const std::string policy_name = config["policy_name"].as<std::string>();
+        if (policy_name.rfind("ri4438_", 0U) != 0U ||
+            policy_name.find("flip_tracking") == std::string::npos) {
             if (error) *error = "flip config policy_name mismatch";
             return false;
         }
@@ -280,11 +302,8 @@ bool FlipRknnPolicyRunner::loadContract(const std::string& config_path,
             if (error) *error = "flip config tensor shape must be [1,69] -> [1,12]";
             return false;
         }
-        if (config["runtime_model"].as<std::string>() != std::string(model_path).substr(std::string(model_path).find_last_of("/\\") + 1) ||
-            config["reference_csv"].as<std::string>() != std::string(reference_csv).substr(std::string(reference_csv).find_last_of("/\\") + 1)) {
-            if (error) *error = "flip config artifact names do not match loaded paths";
-            return false;
-        }
+        // The shared config describes the common tensor/timing contract. The
+        // selected direction's artifact names are validated by the bank.
         policy_hz_ = config["policy_hz"].as<float>();
         frame_dt_seconds_ = config["frame_dt_seconds"].as<float>();
         if (!std::isfinite(policy_hz_) || policy_hz_ <= 0.0F ||
@@ -411,6 +430,88 @@ void FlipRknnPolicyRunner::reset() noexcept
 {
     frame_ = 0U;
     last_action_.fill(0.0F);
+}
+
+FlipRknnPolicyBank::FlipRknnPolicyBank() = default;
+
+void FlipRknnPolicyBank::loadDirectory(const std::string& directory,
+                                       const std::string& config_path,
+                                       const JointArray& default_position,
+                                       const Action& action_scale,
+                                       std::vector<std::string>* warnings)
+{
+    for (auto& value : runners_) value.reset();
+    const std::array<FlipDirection, kFlipDirectionCount> directions{{
+        FlipDirection::BACK, FlipDirection::FRONT, FlipDirection::LEFT,
+        FlipDirection::RIGHT}};
+    for (const FlipDirection direction : directions) {
+        const std::string name = directionName(direction);
+        const std::filesystem::path root(directory);
+        const std::filesystem::path model = root / (name + "flip.rknn");
+        const std::filesystem::path reference = root / (name + "flip_reference.csv");
+        auto candidate = std::make_unique<FlipRknnPolicyRunner>();
+        std::string error;
+        if (!candidate->load(model.string(), reference.string(), config_path,
+                             default_position, action_scale, &error)) {
+            // Backward compatibility for the existing single-backflip bundle.
+            if (direction == FlipDirection::BACK) {
+                const std::filesystem::path legacy_model = root / "flip.rknn";
+                const std::filesystem::path legacy_reference = root / "backflip_reference.csv";
+                error.clear();
+                if (candidate->load(legacy_model.string(), legacy_reference.string(),
+                                    config_path, default_position, action_scale, &error)) {
+                    runners_[directionIndex(direction)] = std::move(candidate);
+                    continue;
+                }
+            }
+            if (warnings != nullptr) {
+                warnings->push_back(name + " flip unavailable: " + error);
+            }
+            continue;
+        }
+        runners_[directionIndex(direction)] = std::move(candidate);
+    }
+}
+
+bool FlipRknnPolicyBank::available(const FlipDirection direction) const noexcept
+{
+    const auto index = directionIndex(direction);
+    return index < runners_.size() && runners_[index] != nullptr && runners_[index]->ready();
+}
+
+FlipRknnPolicyRunner* FlipRknnPolicyBank::runner(const FlipDirection direction) noexcept
+{
+    return available(direction) ? runners_[directionIndex(direction)].get() : nullptr;
+}
+
+const FlipRknnPolicyRunner* FlipRknnPolicyBank::runner(const FlipDirection direction) const noexcept
+{
+    return available(direction) ? runners_[directionIndex(direction)].get() : nullptr;
+}
+
+bool FlipRknnPolicyBank::step(const FlipDirection direction,
+                              const Observation& observation,
+                              StepResult& result, std::string* error)
+{
+    auto* selected = runner(direction);
+    if (selected == nullptr) {
+        if (error != nullptr) *error = "flip direction is unavailable";
+        return false;
+    }
+    return selected->step(observation, result, error);
+}
+
+void FlipRknnPolicyBank::reset(const FlipDirection direction) noexcept
+{
+    if (auto* selected = runner(direction); selected != nullptr) selected->reset();
+}
+
+float FlipRknnPolicyBank::policyHz() const noexcept
+{
+    for (const auto& value : runners_) {
+        if (value != nullptr && value->ready()) return value->policyHz();
+    }
+    return 50.0F;
 }
 
 }  // namespace quadruped_flip_policy

@@ -33,10 +33,14 @@ Start 和 RB 是保持型命令，LB 在释放或任一扳机释放后重新锁�
 形状错误或 metadata 不匹配时节点仍可启动到非 RL 状态，但 LB 不会进入 RL。
 
 Flip 是独立策略，不使用上述 282 维合同。其运行模型为
-`robot/<robot_name>/policy/flips/flip.rknn`，参考文件为
-`robot/<robot_name>/policy/flips/backflip_reference.csv`，输入
-`float32 [1,69]`，输出 `float32 [1,12]`，参考数据帧数由轨迹文件决定，运行频率为 50 Hz。Flip 文件缺失或 runner 初始化失败时，
-节点不会接受进入 FLIP 或触发 A 后空翻。FLIP 中 B/X/Y 当前只保留方向事件桩。
+Flip tracking 策略按方向放在
+`robot/<robot_name>/policy/flips/`：模型使用
+`backflip.rknn`、`frontflip.rknn`、`leftflip.rknn`、`rightflip.rknn`，参考文件使用
+`backflip_reference.csv`、`frontflip_reference.csv`、`leftflip_reference.csv`、
+`rightflip_reference.csv`。输入为 `float32 [1,69]`，输出为 `float32 [1,12]`，
+参考数据帧数由各方向文件决定，运行频率为 50 Hz。启动时每个方向独立加载；某个方向缺失或 runner 初始化失败只会使该方向不可用，其他方向仍可使用。
+旧的 `flip.rknn` + `backflip_reference.csv` 工件仍可作为后空翻回退。
+FLIP 模式中的方向请求为：`Y` 前空翻、`X` 左空翻、`B` 右空翻、`A` 后空翻。
 Flip 的时序、张量形状、动作缩放、Kp/Kd 和力矩上限由同目录的 `config.yaml`、参考数据和
 模型合同工具共同约束并在启动时校验；部署节点不再维护第二份 Flip 数值参数。启用观测日志时，
 每次 Flip 还会在 `obs_logging/save_path` 写入 `flip-*.csv`，包含实际 69 维输入、12 维原始动作、

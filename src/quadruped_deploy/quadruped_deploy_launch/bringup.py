@@ -59,8 +59,10 @@ def make_launch(mode):
         values['robot_root'] = str(Path(values['robot_root']))
         values['policy_config_path'] = str(Path(values['robot_root']) / 'policy' / 'locomotion' / 'config.yaml')
         values['policy_model_path'] = str(Path(values['robot_root']) / 'policy' / 'locomotion' / 'policy.rknn')
-        values['flip_policy_model_path'] = str(Path(values['robot_root']) / 'policy' / 'flips' / 'flip.rknn')
-        values['flip_reference_path'] = str(Path(values['robot_root']) / 'policy' / 'flips' / 'backflip_reference.csv')
+        values['flip_policy_dir'] = str(Path(values['robot_root']) / 'policy' / 'flips')
+        # Legacy single-backflip paths remain available for older launch overrides.
+        values['flip_policy_model_path'] = str(Path(values['flip_policy_dir']) / 'flip.rknn')
+        values['flip_reference_path'] = str(Path(values['flip_policy_dir']) / 'backflip_reference.csv')
         values['flip_policy_config_path'] = str(Path(values['robot_root']) / 'policy' / 'flips' / 'config.yaml')
         devices = load_parameters(values['devices_config_path'])
         if mode == 'deploy':
@@ -95,7 +97,7 @@ def make_launch(mode):
                       values['software_config_path'],
                       values['joy_config_path'])}
             for key in ('policy_name', 'policy_config_path', 'policy_model_path',
-                        'flip_policy_model_path', 'flip_reference_path'):
+                        'flip_policy_dir', 'flip_policy_model_path', 'flip_reference_path'):
                 params[key] = values[key]
             params['flip_policy_config_path'] = values['flip_policy_config_path']
             params.update({

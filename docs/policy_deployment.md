@@ -14,10 +14,21 @@ robot/<robot>/policy/locomotion/
 robot/<robot>/policy/flips/
   config.yaml
   backflip.onnx
-  flip_action.onnx
-  flip.rknn
   ri4438_backflip.npz
   backflip_reference.csv
+  backflip.rknn
+  frontflip.onnx
+  ri4438_frontflip.npz
+  frontflip_reference.csv
+  frontflip.rknn
+  leftflip.onnx
+  ri4438_leftflip.npz
+  leftflip_reference.csv
+  leftflip.rknn
+  rightflip.onnx
+  ri4438_rightflip.npz
+  rightflip_reference.csv
+  rightflip.rknn
   manifest.json
 ```
 
@@ -71,7 +82,7 @@ python3 tools/model_convert/flips/npz_to_csv.py \
   --output robot/ri_4530/policy/flips/backflip_reference.csv
 ```
 
-参考轨迹帧数由 NPZ/CSV 数据决定，不作为固定合同值。合同仍校验轨迹非空、各数组帧数一致、帧号连续、`0.02 s` 间隔、`50 Hz` 和四元数顺序 `wxyz`。运行器在启动时校验 `config.yaml`、模型文件名、参考文件和张量形状。
+参考轨迹帧数由 NPZ/CSV 数据决定，不作为固定合同值。合同仍校验轨迹非空、各数组帧数一致、帧号连续、`0.02 s` 间隔、`50 Hz` 和四元数顺序 `wxyz`。转换脚本会逐方向处理，缺少或转换失败的方向只输出警告并跳过。运行器在启动时逐方向加载，单个方向不可用不会阻塞其他方向；旧的 `flip.rknn` + `backflip_reference.csv` 可作为后空翻回退。
 
 ## 4. 运行时动作和安全限制
 

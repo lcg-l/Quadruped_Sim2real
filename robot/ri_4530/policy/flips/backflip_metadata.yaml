@@ -1,0 +1,125 @@
+contract_version: 1
+policy_name: ri4438_backflip_tracking
+direction: back
+framework: tracking_rknn
+source_onnx: backflip.onnx
+action_only_onnx: backflip_action.onnx
+rknn_model: backflip.rknn
+reference_npz: ri4438_backflip.npz
+reference_csv: backflip_reference.csv
+source_onnx_sha256: 6e80eef15de7c03db8f00c53b88309e8f04d253bfc4c61129ebdb169d7a45467
+action_only_onnx_sha256: 9b6b2d0675bd2aeec4b016c616accd5a81f624354fb1c3007c6dd04d2b6110a9
+rknn_sha256: dc853fa17bc3eeb1fafda3dbdaf94fdb2b3bacbb6d7da22684b80f0f24b805f2
+source_npz_sha256: bae48a43ed51615a76e18370f825584aba018df0449b91803369f816a03286dd
+reference_csv_sha256: 59dce0ad0286bc4710d64b0c35d8a86929daee816467a9b58598f463e65c9d60
+source_inputs:
+  obs:
+    dtype: float32
+    shape:
+    - 1
+    - 69
+  time_step:
+    dtype: float32
+    shape:
+    - 1
+    - 1
+source_outputs:
+  actions:
+    dtype: float32
+    shape:
+    - 1
+    - 12
+  joint_pos:
+    dtype: float32
+    shape:
+    - 1
+    - 12
+  joint_vel:
+    dtype: float32
+    shape:
+    - 1
+    - 12
+  body_pos_w:
+    dtype: float32
+    shape:
+    - 1
+    - 13
+    - 3
+  body_quat_w:
+    dtype: float32
+    shape:
+    - 1
+    - 13
+    - 4
+  body_lin_vel_w:
+    dtype: float32
+    shape:
+    - 1
+    - 13
+    - 3
+  body_ang_vel_w:
+    dtype: float32
+    shape:
+    - 1
+    - 13
+    - 3
+action_input_name: obs
+action_input_shape:
+- 1
+- 69
+action_output_name: actions
+action_output_shape:
+- 1
+- 12
+reference_frame_count: 131
+reference_dt_seconds: 0.02
+policy_hz: 50.0
+quaternion_order: wxyz
+reference_body_index: 0
+joint_order:
+- FL_hip_joint
+- FL_thigh_joint
+- FL_calf_joint
+- FR_hip_joint
+- FR_thigh_joint
+- FR_calf_joint
+- RL_hip_joint
+- RL_thigh_joint
+- RL_calf_joint
+- RR_hip_joint
+- RR_thigh_joint
+- RR_calf_joint
+default_joint_position:
+- 0.0
+- 0.9
+- -1.8
+- 0.0
+- 0.9
+- -1.8
+- 0.0
+- 0.9
+- -1.8
+- 0.0
+- 0.9
+- -1.8
+action_scale:
+- 0.25
+- 0.5
+- 0.5
+- 0.25
+- 0.5
+- 0.5
+- 0.25
+- 0.5
+- 0.5
+- 0.25
+- 0.5
+- 0.5
+kp: 32.5065
+kd: 2.0694
+torque_limit_nm: 10.0
+onnx_rknn_parity:
+  max_abs_error: 0.004507780075073242
+  mean_abs_error: 0.000873485638294369
+rknn_toolkit_version: 2.3.2
+board_runtime_verified: false

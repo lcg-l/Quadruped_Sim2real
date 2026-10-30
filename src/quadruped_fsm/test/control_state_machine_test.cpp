@@ -1,4 +1,7 @@
 #include <gtest/gtest.h>
+
+#include <array>
+#include <utility>
 #include "quadruped_fsm/control_state_machine.h"
 
 namespace quadruped_fsm {
@@ -187,16 +190,24 @@ TEST(ControlStateMachineTest, FlipModeArmsWithRunToggleAndBackflipStartsInsideFl
     EXPECT_FALSE(output.state_changed);
     EXPECT_EQ(fsm.handle(ControlEvent::BACK_FLIP_REQUEST).flip_motion, FlipMotion::NONE);
 }
-TEST(ControlStateMachineTest, UnsupportedFlipDirectionsRemainStubs) {
+TEST(ControlStateMachineTest, FourFlipDirectionsStartInFlipMode) {
     ControlStateMachine fsm;
     enableAndStand(fsm);
     fsm.handle(ControlEvent::TOGGLE_RUN_REQUEST);
     ASSERT_EQ(fsm.handle(ControlEvent::TOGGLE_RUN_REQUEST).state, ControlState::FLIP_ACTIVE);
-    for (auto event : {ControlEvent::FRONT_FLIP_REQUEST,
-                       ControlEvent::LEFT_FLIP_REQUEST,
-                       ControlEvent::RIGHT_FLIP_REQUEST}) {
-        EXPECT_EQ(fsm.handle(event).flip_motion, FlipMotion::NONE);
-        EXPECT_EQ(fsm.state(), ControlState::FLIP_ACTIVE);
+    const std::array<std::pair<ControlEvent, FlipMotion>, 4> requests{{
+        {ControlEvent::FRONT_FLIP_REQUEST, FlipMotion::FRONT},
+        {ControlEvent::LEFT_FLIP_REQUEST, FlipMotion::LEFT},
+        {ControlEvent::RIGHT_FLIP_REQUEST, FlipMotion::RIGHT},
+        {ControlEvent::BACK_FLIP_REQUEST, FlipMotion::BACK}}};
+    for (const auto& request : requests) {
+        ControlStateMachine direction_fsm;
+        enableAndStand(direction_fsm);
+        direction_fsm.handle(ControlEvent::TOGGLE_RUN_REQUEST);
+        ASSERT_EQ(direction_fsm.handle(ControlEvent::TOGGLE_RUN_REQUEST).state,
+                  ControlState::FLIP_ACTIVE);
+        EXPECT_EQ(direction_fsm.handle(request.first).flip_motion, request.second);
+        EXPECT_EQ(direction_fsm.state(), ControlState::FLIP_ACTIVE);
     }
 }
 TEST(ControlStateMachineTest, CompletedBackflipReturnsToFlipMode) {

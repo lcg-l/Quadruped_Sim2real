@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <string>
 #include <vector>
+#include <memory>
 
 namespace quadruped_flip_policy
 {
@@ -17,6 +18,9 @@ constexpr std::size_t kActionSize = 12U;
 using JointArray = std::array<float, kJointCount>;
 using Action = std::array<float, kActionSize>;
 using Quaternion = std::array<float, 4U>;  // w, x, y, z.
+
+enum class FlipDirection : std::size_t { BACK = 0U, FRONT = 1U, LEFT = 2U, RIGHT = 3U };
+constexpr std::size_t kFlipDirectionCount = 4U;
 
 struct ReferenceFrame
 {
@@ -105,6 +109,34 @@ private:
     std::array<float, kObservationSize> last_input_{};
     void* context_{nullptr};
     std::vector<std::uint8_t> model_data_;
+};
+
+class FlipRknnPolicyBank
+{
+public:
+    FlipRknnPolicyBank();
+    ~FlipRknnPolicyBank() = default;
+
+    FlipRknnPolicyBank(const FlipRknnPolicyBank&) = delete;
+    FlipRknnPolicyBank& operator=(const FlipRknnPolicyBank&) = delete;
+
+    // Loads each direction independently. Missing or invalid artifacts are
+    // reported in warnings and do not prevent other directions from loading.
+    void loadDirectory(const std::string& directory,
+                       const std::string& config_path,
+                       const JointArray& default_position,
+                       const Action& action_scale,
+                       std::vector<std::string>* warnings = nullptr);
+    bool available(FlipDirection direction) const noexcept;
+    FlipRknnPolicyRunner* runner(FlipDirection direction) noexcept;
+    const FlipRknnPolicyRunner* runner(FlipDirection direction) const noexcept;
+    bool step(FlipDirection direction, const Observation& observation,
+              StepResult& result, std::string* error = nullptr);
+    void reset(FlipDirection direction) noexcept;
+    float policyHz() const noexcept;
+
+private:
+    std::array<std::unique_ptr<FlipRknnPolicyRunner>, kFlipDirectionCount> runners_{};
 };
 
 }  // namespace quadruped_flip_policy

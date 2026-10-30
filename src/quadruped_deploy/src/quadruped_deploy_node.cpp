@@ -216,6 +216,7 @@ struct DeployConfig
     std::string policy_name;
     std::string policy_config_path;
     std::string policy_model_path;
+    std::string flip_policy_dir;
     std::string flip_policy_model_path;
     std::string flip_reference_path;
     std::string flip_policy_config_path;
@@ -332,6 +333,7 @@ struct DeployConfig
         quadruped_common::param(nh, "policy_name", policy_name, std::string());
         quadruped_common::param(nh, "policy_config_path", policy_config_path, std::string());
         quadruped_common::param(nh, "policy_model_path", policy_model_path, std::string());
+        quadruped_common::param(nh, "flip_policy_dir", flip_policy_dir, std::string());
         quadruped_common::param(nh, "flip_policy_model_path", flip_policy_model_path, std::string());
         quadruped_common::param(nh, "flip_reference_path", flip_reference_path, std::string());
         quadruped_common::param(nh, "flip_policy_config_path", flip_policy_config_path, std::string());
@@ -577,35 +579,34 @@ public:
             return false;
         }
 
-        if (config_.flip_policy_model_path.empty() || config_.flip_reference_path.empty() ||
-            config_.flip_policy_config_path.empty()) {
+        if (config_.flip_policy_dir.empty() && !config_.flip_policy_model_path.empty()) {
+            config_.flip_policy_dir = std::filesystem::path(config_.flip_policy_model_path).parent_path().string();
+        }
+        if (config_.flip_policy_dir.empty() || config_.flip_policy_config_path.empty()) {
             RCLCPP_WARN(rclcpp::get_logger("quadruped_deploy"),
-                        "[Flip] model/reference path is not configured; FLIP mode will remain unavailable");
+                        "[Flip] policy directory/config is not configured; FLIP mode will remain unavailable");
         } else {
-            std::string flip_error;
-            if (!flip_policy_.load(config_.flip_policy_model_path,
-                                   config_.flip_reference_path,
-                                   config_.flip_policy_config_path,
-                                   [&]() {
-                                       quadruped_flip_policy::JointArray value{};
-                                       for (std::size_t i = 0U; i < kMotorCount; ++i)
-                                           value[i] = static_cast<float>(config_.default_joint_position[i]);
-                                       return value;
-                                   }(),
-                                   [&]() {
-                                       quadruped_flip_policy::Action value{};
-                                       for (std::size_t i = 0U; i < kMotorCount; ++i)
-                                           value[i] = static_cast<float>(config_.action_scale[i]);
-                                       return value;
-                                   }(),
-                                   &flip_error)) {
-                RCLCPP_WARN(rclcpp::get_logger("quadruped_deploy"),
-                            "[Flip] policy unavailable: %s", flip_error.c_str());
-            } else {
+            std::vector<std::string> flip_warnings;
+            quadruped_flip_policy::JointArray default_position{};
+            quadruped_flip_policy::Action action_scale{};
+            for (std::size_t i = 0U; i < kMotorCount; ++i) {
+                default_position[i] = static_cast<float>(config_.default_joint_position[i]);
+                action_scale[i] = static_cast<float>(config_.action_scale[i]);
+            }
+            flip_policy_.loadDirectory(config_.flip_policy_dir,
+                                       config_.flip_policy_config_path,
+                                       default_position, action_scale, &flip_warnings);
+            for (const auto& warning : flip_warnings) {
+                RCLCPP_WARN(rclcpp::get_logger("quadruped_deploy"), "[Flip] %s", warning.c_str());
+            }
+            if (flip_policy_.available(quadruped_flip_policy::FlipDirection::BACK) ||
+                flip_policy_.available(quadruped_flip_policy::FlipDirection::FRONT) ||
+                flip_policy_.available(quadruped_flip_policy::FlipDirection::LEFT) ||
+                flip_policy_.available(quadruped_flip_policy::FlipDirection::RIGHT)) {
                 flip_policy_ready_.store(true);
                 startFlipLogging();
                 RCLCPP_INFO(rclcpp::get_logger("quadruped_deploy"),
-                            "[Flip] tracking policy loaded from %s", config_.flip_policy_model_path.c_str());
+                            "[Flip] available tracking policies loaded from %s", config_.flip_policy_dir.c_str());
             }
         }
 
@@ -882,8 +883,10 @@ private:
             event == quadruped_fsm::ControlEvent::RIGHT_FLIP_REQUEST ||
             event == quadruped_fsm::ControlEvent::BACK_FLIP_REQUEST;
         if (flip_event) {
-            if (!flip_policy_ready_.load()) {
-                RCLCPP_WARN(rclcpp::get_logger("quadruped_deploy"), "[Flip] tracking policy is unavailable");
+            const auto direction = policyDirection(event);
+            if (!flip_policy_ready_.load() || !flip_policy_.available(direction)) {
+                RCLCPP_WARN(rclcpp::get_logger("quadruped_deploy"),
+                            "[Flip] requested direction policy is unavailable");
                 return;
             }
             if (state() != quadruped_fsm::ControlState::RL_ACTIVE &&
@@ -892,12 +895,6 @@ private:
             const double speed = std::hypot(std::hypot(angular_velocity_[0], angular_velocity_[1]), angular_velocity_[2]);
             if (!config_.rlPermitted() || projected_gravity_[2] > -0.94 || speed > 1.5) {
                 RCLCPP_WARN(rclcpp::get_logger("quadruped_deploy"), "[Flip] rejected: trajectory/runtime unavailable or robot not upright and stable");
-                return;
-            }
-            if (state() == quadruped_fsm::ControlState::FLIP_ACTIVE &&
-                event != quadruped_fsm::ControlEvent::BACK_FLIP_REQUEST) {
-                RCLCPP_INFO(rclcpp::get_logger("quadruped_deploy"),
-                            "[Flip] direction is reserved for a future implementation");
                 return;
             }
         }
@@ -939,6 +936,32 @@ private:
         applyFsmOutput(output);
     }
 
+    static quadruped_flip_policy::FlipDirection policyDirection(
+        const quadruped_fsm::ControlEvent event) noexcept
+    {
+        switch (event) {
+            case quadruped_fsm::ControlEvent::FRONT_FLIP_REQUEST:
+                return quadruped_flip_policy::FlipDirection::FRONT;
+            case quadruped_fsm::ControlEvent::LEFT_FLIP_REQUEST:
+                return quadruped_flip_policy::FlipDirection::LEFT;
+            case quadruped_fsm::ControlEvent::RIGHT_FLIP_REQUEST:
+                return quadruped_flip_policy::FlipDirection::RIGHT;
+            default:
+                return quadruped_flip_policy::FlipDirection::BACK;
+        }
+    }
+
+    static quadruped_flip_policy::FlipDirection policyDirection(
+        const quadruped_fsm::FlipMotion motion) noexcept
+    {
+        switch (motion) {
+            case quadruped_fsm::FlipMotion::FRONT: return quadruped_flip_policy::FlipDirection::FRONT;
+            case quadruped_fsm::FlipMotion::LEFT: return quadruped_flip_policy::FlipDirection::LEFT;
+            case quadruped_fsm::FlipMotion::RIGHT: return quadruped_flip_policy::FlipDirection::RIGHT;
+            default: return quadruped_flip_policy::FlipDirection::BACK;
+        }
+    }
+
     void advanceStateMachine(const bool interpolation_finished)
     {
         std::lock_guard<std::mutex> transition_lock(transition_mutex_);
@@ -966,6 +989,7 @@ private:
             { std::lock_guard<std::mutex> lock(joint_mutex_); from = joint_position_; }
             std::lock_guard<std::mutex> lock(flip_mutex_);
             flip_motion_ = output.flip_motion;
+            flip_policy_direction_.store(policyDirection(flip_motion_));
             flip_from_ = from;
             flip_started_ = flip_previous_tick_ = monotonicSeconds();
             flip_previous_imu_ = 0.0;
@@ -973,7 +997,7 @@ private:
             flip_inverted_ = false;
             flip_generation_ = output.generation;
             RCLCPP_INFO(rclcpp::get_logger("quadruped_deploy"), "[Flip] starting %s", quadruped_fsm::flipMotionName(flip_motion_));
-            flip_policy_.reset();
+            flip_policy_.reset(flip_policy_direction_.load());
         }
 
         if (output.request_stop) {
@@ -1420,7 +1444,7 @@ private:
                 generation = current_generation;
                 last_sync_time = 0.0;
                 last_sync_progress = monotonicSeconds();
-                flip_policy_.reset();
+                flip_policy_.reset(flip_policy_direction_.load());
             }
             ObservationSynchronizer::Frame synced{};
             std::string error;
@@ -1452,7 +1476,7 @@ private:
             const double inference_started = monotonicSeconds();
             {
                 std::lock_guard<std::mutex> lock(flip_policy_mutex_);
-                if (!flip_policy_.step(observation, result, &error)) {
+                if (!flip_policy_.step(flip_policy_direction_.load(), observation, result, &error)) {
                     requestHardwareFault(error.empty() ? "Flip policy inference failed" : error);
                     rate.sleep();
                     continue;
@@ -1539,8 +1563,13 @@ private:
                             ? target_ : config_.default_angles;
                     }
                     if (flip_motion_active_.load()) {
-                        kp.fill(static_cast<double>(flip_policy_.kp()));
-                        kd.fill(static_cast<double>(flip_policy_.kd()));
+                        const auto* runner = flip_policy_.runner(flip_policy_direction_.load());
+                        if (runner == nullptr) {
+                            requestHardwareFault("selected flip policy is unavailable");
+                            break;
+                        }
+                        kp.fill(static_cast<double>(runner->kp()));
+                        kd.fill(static_cast<double>(runner->kd()));
                         should_send = flip_policy_ready_.load();
                     } else {
                         kp = config_.kp;
@@ -1575,7 +1604,7 @@ private:
                             (current_state == quadruped_fsm::ControlState::FLIP_ACTIVE &&
                              flip_motion_active_.load()
                                  ? backend_->sendTrackingTargets(target, kp, kd,
-                                                                  static_cast<double>(flip_policy_.torqueLimit()), &error)
+                                                                  static_cast<double>(flip_policy_.runner(flip_policy_direction_.load())->torqueLimit()), &error)
                                  : (flip_command ? backend_->sendFlipTargets(target, kp, kd, flip_torque_cap, &error)
                                                   : backend_->sendTargets(target, kp, kd, &error)));
                         if (!sent) {
@@ -1819,12 +1848,14 @@ private:
                         const double inference_ms)
     {
         if (!flip_log_.is_open()) return;
-        const auto& reference = flip_policy_.referenceFrame(result.frame);
+        const auto* runner = flip_policy_.runner(flip_policy_direction_.load());
+        if (runner == nullptr) return;
+        const auto& reference = runner->referenceFrame(result.frame);
         std::ostringstream row;
         row << result.frame << ',' << std::setprecision(17)
             << static_cast<double>(reference.time) << ','
             << monotonic_time << ',' << inference_ms;
-        for (float value : flip_policy_.lastInput()) row << ',' << value;
+        for (float value : runner->lastInput()) row << ',' << value;
         for (float value : result.action) row << ',' << value;
         for (float value : result.target) row << ',' << value;
         for (double value : synced.position) row << ',' << value;
@@ -2205,7 +2236,7 @@ private:
     ObsRecorder obs_recorder_;
     quadruped_policy::PolicyProfile policy_profile_;
     quadruped_policy::RknnPolicyRunner policy_;
-    quadruped_flip_policy::FlipRknnPolicyRunner flip_policy_;
+    quadruped_flip_policy::FlipRknnPolicyBank flip_policy_;
     std::ofstream flip_log_;
     std::string flip_log_path_;
     std::thread flip_log_thread_;
@@ -2245,6 +2276,8 @@ private:
     bool flip_ready_{false};
     bool front_flip_enabled_{false};
     quadruped_fsm::FlipMotion flip_motion_{quadruped_fsm::FlipMotion::NONE};
+    std::atomic<quadruped_flip_policy::FlipDirection> flip_policy_direction_{
+        quadruped_flip_policy::FlipDirection::BACK};
     JointArray flip_from_{};
     std::uint64_t flip_generation_{0};
     double flip_started_{0}, flip_previous_tick_{0}, flip_previous_imu_{0};

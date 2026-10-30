@@ -48,19 +48,26 @@ from flip_model_contract import (
 SCRIPT_DIR = Path(__file__).resolve().parent
 REPOSITORY_ROOT = SCRIPT_DIR.parents[2]
 DEFAULT_POLICY_DIR = REPOSITORY_ROOT / "robot" / "ri_4530" / "policy" / "flips"
-DEFAULT_ONNX = DEFAULT_POLICY_DIR / "backflip.onnx"
-DEFAULT_NPZ = DEFAULT_POLICY_DIR / "ri4438_backflip.npz"
-DEFAULT_ACTION_ONLY_ONNX = DEFAULT_POLICY_DIR / "flip_action.onnx"
-DEFAULT_REFERENCE_CSV = DEFAULT_POLICY_DIR / "backflip_reference.csv"
-DEFAULT_RKNN = DEFAULT_POLICY_DIR / "flip.rknn"
-DEFAULT_METADATA = DEFAULT_POLICY_DIR / "metadata.yaml"
+DEFAULT_DIRECTION = "back"
+SOURCE_ONNX_TEMPLATE = "{direction}flip.onnx"
+SOURCE_NPZ_TEMPLATE = "ri4438_{direction}flip.npz"
+ACTION_ONLY_ONNX_TEMPLATE = "{direction}flip_action.onnx"
+REFERENCE_CSV_TEMPLATE = "{direction}flip_reference.csv"
+RKNN_TEMPLATE = "{direction}flip.rknn"
+METADATA_TEMPLATE = "{direction}flip_metadata.yaml"
+DEFAULT_ONNX = DEFAULT_POLICY_DIR / SOURCE_ONNX_TEMPLATE.format(direction=DEFAULT_DIRECTION)
+DEFAULT_NPZ = DEFAULT_POLICY_DIR / SOURCE_NPZ_TEMPLATE.format(direction=DEFAULT_DIRECTION)
+DEFAULT_ACTION_ONLY_ONNX = DEFAULT_POLICY_DIR / ACTION_ONLY_ONNX_TEMPLATE.format(direction=DEFAULT_DIRECTION)
+DEFAULT_REFERENCE_CSV = DEFAULT_POLICY_DIR / REFERENCE_CSV_TEMPLATE.format(direction=DEFAULT_DIRECTION)
+DEFAULT_RKNN = DEFAULT_POLICY_DIR / RKNN_TEMPLATE.format(direction=DEFAULT_DIRECTION)
+DEFAULT_METADATA = DEFAULT_POLICY_DIR / METADATA_TEMPLATE.format(direction=DEFAULT_DIRECTION)
 DEFAULT_MAX_ABS_TOLERANCE = 0.02
 DEFAULT_MEAN_ABS_TOLERANCE = 0.01
 
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Validate the RI-4438 Flip ONNX and convert its action-only graph to RKNN"
+        description="Validate one RI-4438 Flip ONNX and convert its action-only graph to RKNN"
     )
     parser.add_argument("--onnx", default=str(DEFAULT_ONNX), help="source ONNX")
     parser.add_argument("--npz", default=str(DEFAULT_NPZ), help="source reference NPZ")
@@ -68,6 +75,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--action-only-onnx", default=str(DEFAULT_ACTION_ONLY_ONNX), help="obs -> actions ONNX")
     parser.add_argument("--rknn", default=str(DEFAULT_RKNN), help="RKNN output")
     parser.add_argument("--metadata", default=str(DEFAULT_METADATA), help="metadata YAML output")
+    parser.add_argument("--direction", default=DEFAULT_DIRECTION,
+                        choices=("back", "front", "left", "right"),
+                        help="flip direction used in generated metadata")
     parser.add_argument("--target", default="rk3588", choices=("rk3588", "rk3588s"))
     parser.add_argument("--force", action="store_true", help="replace existing generated artifacts")
     parser.add_argument("--validate-only", action="store_true", help="validate and run CPU parity without RKNN conversion")
@@ -211,10 +221,12 @@ def _build_metadata(
     toolkit_version: str,
     parity: Mapping[str, float],
     source_contract: Mapping[str, Any],
+    direction: str,
 ) -> Dict[str, Any]:
     return {
         "contract_version": 1,
-        "policy_name": "ri4438_backflip_tracking",
+        "policy_name": f"ri4438_{direction}flip_tracking",
+        "direction": direction,
         "framework": "tracking_rknn",
         "source_onnx": onnx_path.name,
         "action_only_onnx": action_path.name,
@@ -285,7 +297,7 @@ def main() -> int:
 
         temporary_parent = str(action_path.parent) if action_path.parent.is_dir() else None
         with tempfile.TemporaryDirectory(prefix="flip_action_", dir=temporary_parent) as directory:
-            temporary_action = Path(directory) / "flip_action.onnx"
+            temporary_action = Path(directory) / action_path.name
             extract_action_only_onnx(onnx_path, temporary_action)
             action_outputs = () if args.skip_cpu_parity else run_onnx_actions(temporary_action, observations)
             if not args.skip_cpu_parity:
@@ -335,6 +347,7 @@ def main() -> int:
             toolkit_version=toolkit_version,
             parity=parity,
             source_contract={"onnx": source_onnx, **reference_info},
+            direction=args.direction,
         )
         _write_metadata(metadata_path, metadata)
         print(f"Validated source actions dependencies: {dependencies}")
