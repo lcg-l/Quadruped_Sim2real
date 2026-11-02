@@ -49,19 +49,11 @@ Yesense IMU ─────┐
 
 实际参数以 `robot/<robot>/software/config.yaml` 和共享安全配置为准。
 
-## 5. FSM 操作流
+## 5. FSM
 
-```text
-IDLE
-  └─ LT + RT + Start -> STAND_TRANSITION -> STAND
-       └─ LT + RT + LB -> RUN
-            └─ LT + RT + LB -> FLIP 准备态
-                 └─ LT + RT + A -> Flip Tracking -> FLIP
-            └─ LT + RT + RB -> SIT_TRANSITION -> SIT
-Back 或 Center -> stop_and_flush -> IDLE
-```
-
-只有在设备健康、IMU 健康、策略工件可加载且执行器/RL gate 通过时，模式请求才会进入带策略的状态。停止、故障和反馈超时拥有更高优先级。
+状态定义、流程图、手柄语义、故障路径和部署层协作见 [FSM 状态机逻辑](fsm.md)。
+本架构文档只描述 FSM 所处的系统边界：`quadruped_fsm` 不直接访问 ROS、硬件或策略 runner，
+由 `quadruped_deploy_node` 提供健康/就绪输入并消费状态输出。
 
 ## 6. 策略接口
 

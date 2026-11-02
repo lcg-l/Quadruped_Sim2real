@@ -75,7 +75,7 @@ ControlEvent JoystickInterpreter::update(const JoystickSnapshot& snapshot) noexc
     const bool center_event = snapshot.center_pressed;
     const bool back_event = snapshot.back_pressed && !previous_.back_pressed;
 
-    // 参考控制器将双扳机用作使能开关。Start 和 RB 为电平命令，transitionTo() 保证达到目标状态后持续按住不会重复切换。LB 用于切换 RUN，因此需要锁存。
+    // 模式键均锁存到按键释放，防止一次长按跨越状态边界后触发另一种动作。
     const bool face_edge = !previous_.a_pressed && !previous_.b_pressed &&
                            !previous_.x_pressed && !previous_.y_pressed;
     previous_ = snapshot;
@@ -84,7 +84,7 @@ ControlEvent JoystickInterpreter::update(const JoystickSnapshot& snapshot) noexc
         return ControlEvent::EMERGENCY_STOP;
     }
     if (back_event) {
-        return ControlEvent::DISABLE_REQUEST;
+        return ControlEvent::NORMAL_STOP_REQUEST;
     }
 
     if (!snapshot.lt_pressed || !snapshot.rt_pressed) {
@@ -92,14 +92,16 @@ ControlEvent JoystickInterpreter::update(const JoystickSnapshot& snapshot) noexc
         return ControlEvent::NONE;
     }
     if (snapshot.start_pressed && !suppress_start_) {
-        return ControlEvent::STAND_REQUEST;
+        suppress_start_ = true;
+        return ControlEvent::START_REQUEST;
     }
     if (snapshot.rb_pressed && !suppress_rb_) {
-        return ControlEvent::SIT_REQUEST;
+        suppress_rb_ = true;
+        return ControlEvent::RB_REQUEST;
     }
     if (snapshot.lb_pressed && !lb_latch_ && !suppress_lb_) {
         lb_latch_ = true;
-        return ControlEvent::TOGGLE_RUN_REQUEST;
+        return ControlEvent::LB_REQUEST;
     }
     if (!snapshot.lb_pressed) {
         lb_latch_ = false;

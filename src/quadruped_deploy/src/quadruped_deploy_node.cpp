@@ -906,6 +906,17 @@ private:
         input.interpolation_finished = false;
         input.joystick_fresh = joystick_fresh_.load();
         input.actuation_permitted = config_.actuationPermitted();
+        input.run_permitted = policy_ready_.load() && config_.rlPermitted();
+        input.controlled_stop_permitted = input.actuation_permitted &&
+            input.motor_feedback_healthy && input.imu_healthy;
+        if (input.controlled_stop_permitted) {
+            std::lock_guard<std::mutex> lock(imu_mutex_);
+            const double angular_speed = std::hypot(
+                std::hypot(angular_velocity_[0], angular_velocity_[1]),
+                angular_velocity_[2]);
+            input.controlled_stop_permitted = projected_gravity_[2] < -0.70 &&
+                angular_speed < 1.5;
+        }
         return input;
     }
 
@@ -928,8 +939,7 @@ private:
                             "[Flip] requested direction policy is unavailable");
                 return;
             }
-            if (state() != quadruped_fsm::ControlState::RL_ACTIVE &&
-                state() != quadruped_fsm::ControlState::FLIP_ACTIVE) return;
+            if (state() != quadruped_fsm::ControlState::RL_ACTIVE) return;
             std::lock_guard<std::mutex> lock(imu_mutex_);
             const double speed = std::hypot(std::hypot(angular_velocity_[0], angular_velocity_[1]), angular_velocity_[2]);
             if (!config_.rlPermitted() || projected_gravity_[2] > -0.94 || speed > 1.5) {
@@ -938,18 +948,16 @@ private:
             }
         }
         const bool powered_event =
-            event == quadruped_fsm::ControlEvent::STAND_REQUEST ||
-            event == quadruped_fsm::ControlEvent::SIT_REQUEST ||
-            event == quadruped_fsm::ControlEvent::TOGGLE_RUN_REQUEST;
+            event == quadruped_fsm::ControlEvent::START_REQUEST ||
+            event == quadruped_fsm::ControlEvent::RB_REQUEST ||
+            event == quadruped_fsm::ControlEvent::LB_REQUEST;
         if (powered_event && !config_.actuationPermitted()) {
             RCLCPP_ERROR_THROTTLE(rclcpp::get_logger("quadruped_deploy"), quadruped_common::steady_clock(), 1000, "[FSM] %s rejected: hardware actuation verification "
                      "gate is closed",
                 quadruped_fsm::controlEventName(event));
         }
-        const bool entering_rl =
-            event == quadruped_fsm::ControlEvent::TOGGLE_RUN_REQUEST &&
-            (state() == quadruped_fsm::ControlState::STAND_HOLD ||
-             state() == quadruped_fsm::ControlState::STANDING_UP);
+        const bool entering_rl = event == quadruped_fsm::ControlEvent::START_REQUEST &&
+            state() == quadruped_fsm::ControlState::PRONE_DISABLED;
         if (entering_rl &&
             (!policy_ready_.load() || !config_.rlPermitted())) {
             RCLCPP_WARN_THROTTLE(rclcpp::get_logger("quadruped_deploy"), quadruped_common::steady_clock(), 1000,
@@ -957,14 +965,14 @@ private:
                               "verification gate is not ready");
             return;
         }
-        const bool entering_flip =
-            event == quadruped_fsm::ControlEvent::TOGGLE_RUN_REQUEST &&
-            state() == quadruped_fsm::ControlState::RL_ACTIVE;
-        if (entering_flip && !flip_policy_ready_.load()) {
+        const bool custom_action = state() == quadruped_fsm::ControlState::RL_ACTIVE &&
+            (event == quadruped_fsm::ControlEvent::START_REQUEST ||
+             event == quadruped_fsm::ControlEvent::RB_REQUEST ||
+             event == quadruped_fsm::ControlEvent::LB_REQUEST);
+        if (custom_action) {
             RCLCPP_WARN_THROTTLE(rclcpp::get_logger("quadruped_deploy"),
                                  quadruped_common::steady_clock(), 1000,
-                                 "[FSM] Flip request ignored: tracking policy or reference is not ready");
-            return;
+                                 "[FSM] custom action is not implemented; remaining in RUN");
         }
 
         quadruped_fsm::FsmOutput output{};
@@ -1581,6 +1589,7 @@ private:
                     break;
                 case quadruped_fsm::ControlState::STANDING_UP:
                 case quadruped_fsm::ControlState::LYING_DOWN:
+                case quadruped_fsm::ControlState::FAULT_SITTING:
                     if (!trajectorySample(target, interpolation_finished)) {
                         requestHardwareFault("pose interpolator is not active");
                         break;

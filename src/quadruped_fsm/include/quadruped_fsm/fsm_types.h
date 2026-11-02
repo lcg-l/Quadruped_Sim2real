@@ -21,18 +21,19 @@ enum class ControlState : std::uint8_t
     LYING_DOWN = 5U,
     FAULT_STOP = 6U,
     FLIP_ACTIVE = 7U,
+    FAULT_SITTING = 8U,
 };
 
 enum class ControlEvent : std::uint8_t
 {
     NONE = 0U,
-    DISABLE_REQUEST = 2U,
+    NORMAL_STOP_REQUEST = 2U,
     EMERGENCY_STOP = 5U,
     HARDWARE_FAULT = 6U,
 
-    STAND_REQUEST = 7U,
-    SIT_REQUEST = 8U,
-    TOGGLE_RUN_REQUEST = 9U,
+    START_REQUEST = 7U,
+    RB_REQUEST = 8U,
+    LB_REQUEST = 9U,
     FRONT_FLIP_REQUEST = 10U,
     LEFT_FLIP_REQUEST = 11U,
     RIGHT_FLIP_REQUEST = 12U,
@@ -104,6 +105,10 @@ struct FsmInput
     bool joystick_fresh{true};
     bool actuation_permitted{true};
     bool flip_finished{false};
+    // STAND 完成后会直接进入 RUN，因此开始站立前必须确认运动策略可用。
+    bool run_permitted{true};
+    // HOME 锁存故障后，仅在该条件成立时尝试受控坐下；否则立即停止。
+    bool controlled_stop_permitted{true};
 };
 
 // 输出标志通常表示交给部署协调器的边沿或动作请求；accept_policy_action 和 zero_velocity 则是持续状态门控。

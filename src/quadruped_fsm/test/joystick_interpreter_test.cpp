@@ -17,13 +17,14 @@ TEST(JoystickInterpreterTest, ReferenceModeCommandsRequireBothTriggers)
 
     snapshot.lt_pressed = true;
     snapshot.rt_pressed = true;
-    EXPECT_EQ(interpreter.update(snapshot), ControlEvent::STAND_REQUEST);
-    // 参考项目中的 Start 使用电平命令语义。
-    EXPECT_EQ(interpreter.update(snapshot), ControlEvent::STAND_REQUEST);
+    EXPECT_EQ(interpreter.update(snapshot), ControlEvent::START_REQUEST);
+    // 长按不能跨越状态边界重放。
+    EXPECT_EQ(interpreter.update(snapshot), ControlEvent::NONE);
 
     snapshot.start_pressed = false;
     snapshot.rb_pressed = true;
-    EXPECT_EQ(interpreter.update(snapshot), ControlEvent::SIT_REQUEST);
+    EXPECT_EQ(interpreter.update(snapshot), ControlEvent::RB_REQUEST);
+    EXPECT_EQ(interpreter.update(snapshot), ControlEvent::NONE);
     snapshot.rb_pressed = false;
     snapshot.lt_pressed = false;
     EXPECT_EQ(interpreter.update(snapshot), ControlEvent::NONE);
@@ -37,19 +38,19 @@ TEST(JoystickInterpreterTest, ReferenceLbToggleUsesArmAwareLatch)
     snapshot.rt_pressed = true;
     snapshot.lb_pressed = true;
 
-    EXPECT_EQ(interpreter.update(snapshot), ControlEvent::TOGGLE_RUN_REQUEST);
+    EXPECT_EQ(interpreter.update(snapshot), ControlEvent::LB_REQUEST);
     EXPECT_EQ(interpreter.update(snapshot), ControlEvent::NONE);
 
     snapshot.lb_pressed = false;
     EXPECT_EQ(interpreter.update(snapshot), ControlEvent::NONE);
     snapshot.lb_pressed = true;
-    EXPECT_EQ(interpreter.update(snapshot), ControlEvent::TOGGLE_RUN_REQUEST);
+    EXPECT_EQ(interpreter.update(snapshot), ControlEvent::LB_REQUEST);
 
     // 松开任一扳机会重置锁存，因此按住 LB 重新使能时会产生一次新的切换。
     snapshot.lt_pressed = false;
     EXPECT_EQ(interpreter.update(snapshot), ControlEvent::NONE);
     snapshot.lt_pressed = true;
-    EXPECT_EQ(interpreter.update(snapshot), ControlEvent::TOGGLE_RUN_REQUEST);
+    EXPECT_EQ(interpreter.update(snapshot), ControlEvent::LB_REQUEST);
 }
 
 TEST(JoystickInterpreterTest, AAndBDoNotChangeReferenceMode)
@@ -76,7 +77,7 @@ TEST(JoystickInterpreterTest, SafetyAndModeButtonsHavePriority)
     snapshot = JoystickSnapshot{};
     EXPECT_EQ(interpreter.update(snapshot), ControlEvent::NONE);
     snapshot.back_pressed = true;
-    EXPECT_EQ(interpreter.update(snapshot), ControlEvent::DISABLE_REQUEST);
+    EXPECT_EQ(interpreter.update(snapshot), ControlEvent::NORMAL_STOP_REQUEST);
     // Back 仍处于按住状态，不应再次产生停止事件。
     EXPECT_EQ(interpreter.update(snapshot), ControlEvent::NONE);
 }
@@ -189,7 +190,7 @@ TEST(JoystickInterpreterTest, ReconnectDoesNotReplayHeldModesAndNeedsNoAxisNeutr
     snapshot.start_pressed = false;
     EXPECT_EQ(interpreter.update(snapshot), ControlEvent::NONE);
     snapshot.start_pressed = true;
-    EXPECT_EQ(interpreter.update(snapshot), ControlEvent::STAND_REQUEST);
+    EXPECT_EQ(interpreter.update(snapshot), ControlEvent::START_REQUEST);
 }
 TEST(JoystickInterpreterTest, ReconnectHeldFlipRequiresANewPress) {
     JoystickInterpreter interpreter;
@@ -209,7 +210,7 @@ TEST(JoystickInterpreterTest, HomeAndBackWorkOnFirstReconnectFrameWithoutTrigger
         snapshot.center_pressed = home;
         snapshot.back_pressed = !home;
         interpreter.synchronize(snapshot);
-        EXPECT_EQ(interpreter.update(snapshot), home ? ControlEvent::EMERGENCY_STOP : ControlEvent::DISABLE_REQUEST);
+        EXPECT_EQ(interpreter.update(snapshot), home ? ControlEvent::EMERGENCY_STOP : ControlEvent::NORMAL_STOP_REQUEST);
     }
 }
 }

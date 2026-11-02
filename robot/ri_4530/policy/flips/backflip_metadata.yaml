@@ -9,7 +9,7 @@ reference_npz: ri4438_backflip.npz
 reference_csv: backflip_reference.csv
 source_onnx_sha256: 6e80eef15de7c03db8f00c53b88309e8f04d253bfc4c61129ebdb169d7a45467
 action_only_onnx_sha256: 9b6b2d0675bd2aeec4b016c616accd5a81f624354fb1c3007c6dd04d2b6110a9
-rknn_sha256: dc853fa17bc3eeb1fafda3dbdaf94fdb2b3bacbb6d7da22684b80f0f24b805f2
+rknn_sha256: e9143b875d2d22dbf717e32c7a3f0aae2fd11586de5c726746df1d9afd3a7fe1
 source_npz_sha256: bae48a43ed51615a76e18370f825584aba018df0449b91803369f816a03286dd
 reference_csv_sha256: 59dce0ad0286bc4710d64b0c35d8a86929daee816467a9b58598f463e65c9d60
 source_inputs:
@@ -121,5 +121,5 @@ torque_limit_nm: 10.0
 onnx_rknn_parity:
   max_abs_error: 0.004507780075073242
   mean_abs_error: 0.000873485638294369
-rknn_toolkit_version: 2.3.2
+rknn_toolkit_version: 2.5.0
 board_runtime_verified: false

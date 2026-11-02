@@ -9,7 +9,7 @@ reference_npz: ri4438_frontflip.npz
 reference_csv: frontflip_reference.csv
 source_onnx_sha256: 7454ef6b32713848ccd5b8eeedbf7f498f759e14f3bfc40c5c0634aa06ddf8d2
 action_only_onnx_sha256: e30ddf7bc7213f54fc90d9192d93808267c54946d1bcf58e5e7cf16c106ef926
-rknn_sha256: 69a0cf632037927c9591cba2e1b8aabea2bcfc84bf6ca8f1c3ce226655f20c70
+rknn_sha256: 5984daeb66660dc106f366570e1580a54c414c70274887216511f9a63ec8a8af
 source_npz_sha256: e443af19f9c70a06a129e6177ab52f1c702ab86060bb16447e6eece8a32b8327
 reference_csv_sha256: c0e72168eacfd6fca106dcc3991ea4aea4c9950b68d06f9d13dcc2ef24af770a
 source_inputs:
@@ -121,5 +121,5 @@ torque_limit_nm: 10.0
 onnx_rknn_parity:
   max_abs_error: 0.0010613799095153809
   mean_abs_error: 0.00030944860191084445
-rknn_toolkit_version: 2.3.2
+rknn_toolkit_version: 2.5.0
 board_runtime_verified: false

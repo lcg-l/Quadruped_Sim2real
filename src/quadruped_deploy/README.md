@@ -3,26 +3,10 @@
 `quadruped_deploy_node` 是 RI-4530/RI-5036 真机的唯一高层部署节点，保持 ROS 2
 Humble/ament 接口，运行 1 kHz 电机目标循环、50 Hz HIM 策略循环、50 Hz Flip Tracking 循环和 50 Hz 安全监视循环。
 
-## 操作流程
+## FSM 操作
 
-节点启动后状态为 `IDLE`，不会连续发送零增益控制帧。参考项目的手柄流程为：
-
-```text
-物理上电
-  -> LT + RT + Start：STAND_TRANSITION，3 s 平滑插值到站姿
-  -> 插值完成后：STAND
-  -> LT + RT + LB：RUN（只能从 STAND 进入）
-  -> LT + RT + LB：FLIP（特技准备态）
-  -> LT + RT + A：一次后空翻 Tracking，完成后保持 FLIP
-  -> LT + RT + LB：RUN
-  -> LT + RT + RB：SIT_TRANSITION，3 s 平滑插值到趴姿
-  -> 插值完成后：SIT
-  -> Back 或 Center：stop_and_flush，IDLE
-```
-
-Start 和 RB 是保持型命令，LB 在释放或任一扳机释放后重新锁存；Center 是保持型停止命令。
-两只扳机必须同时按下才接受模式命令。左摇杆分别提供 `vel_x/vel_y`，右摇杆横向提供
-`ang_vel_z`。所有执行器和 RL gate 通过后，LB 才能进入策略运行态。
+状态流程、附图、手柄组合、自定义动作插桩、正常停止和急停规则见
+[FSM 状态机逻辑](../../docs/fsm.md)。本 README 只保留部署包的策略、ROS 接口和运行时说明。
 
 ## 策略契约
 
@@ -31,7 +15,8 @@ Start 和 RB 是保持型命令，LB 在释放或任一扳机释放后重新锁�
 `default_joint + action * [0.25, 0.5, 0.5] x 4`。模型和 metadata 路径由
 `deploy_ri_4530.launch.py` 注入；源码入口可用 `./scripts/deploy.sh cpu` 或
 `./scripts/deploy.sh npu` 选择 `policy.onnx` 或 `policy.rknn`。模型不存在、
-形状错误或 metadata 不匹配时节点仍可启动到非 RL 状态，但 LB 不会进入 RL。
+形状错误或 metadata 不匹配时节点仍可启动到非 RL 状态，`START` 不会开始站立；`LB`、`RB` 和
+`START` 在 `RUN` 中的自定义动作插桩仍保持当前状态。
 
 Flip 是独立策略，不使用上述 282 维合同。其运行模型为
 Flip tracking 策略按方向放在
@@ -41,7 +26,7 @@ Flip tracking 策略按方向放在
 `rightflip_reference.csv`。输入为 `float32 [1,69]`，输出为 `float32 [1,12]`，
 参考数据帧数由各方向文件决定，运行频率为 50 Hz。启动时每个方向独立加载；某个方向缺失或 runner 初始化失败只会使该方向不可用，其他方向仍可使用。
 旧的 `flip.rknn` + `backflip_reference.csv` 工件仍可作为后空翻回退。
-FLIP 模式中的方向请求为：`Y` 前空翻、`X` 左空翻、`B` 右空翻、`A` 后空翻。
+RUN 模式中的方向请求为：`Y` 前空翻、`X` 左空翻、`B` 右空翻、`A` 后空翻。
 Flip 的时序、张量形状、动作缩放、Kp/Kd 和力矩上限由同目录的 `config.yaml`、参考数据和
 模型合同工具共同约束并在启动时校验；部署节点不再维护第二份 Flip 数值参数。启用观测日志时，
 每次 Flip 还会在 `obs_logging/save_path` 写入 `flip-*.csv`，包含实际 69 维输入、12 维原始动作、

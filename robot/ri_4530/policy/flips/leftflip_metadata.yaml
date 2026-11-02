@@ -7,9 +7,9 @@ action_only_onnx: leftflip_action.onnx
 rknn_model: leftflip.rknn
 reference_npz: ri4438_leftflip.npz
 reference_csv: leftflip_reference.csv
-source_onnx_sha256: 7875a15653dbe904d7486a9c5e79531227990f9ce31a9bf8182374353aabf17b
-action_only_onnx_sha256: e80d22888146a74720711b0cd50acf19010c2a156c61935478ee612fff987e53
-rknn_sha256: adb9a1f93698d2b4b02ebc652a5fd9a44a75edd3f0b2d003cb0ab6c5ed218f37
+source_onnx_sha256: 9eafe64938bf1c6812913b8ead43ce330492211e85b75d681f0dc7109c1071e3
+action_only_onnx_sha256: 9f0349d2f4aa6e5d4c480abd49333361887fa9eefe9602648671831287bebc66
+rknn_sha256: d66ca7b097446d534c003bbc7ef24194af5e67e7a684b26909d2d7acbd30ca0f
 source_npz_sha256: 9ce0b6b391da7d671191c78f8eefc4e90297288a8aa4e846bc0d8cd19d32e241
 reference_csv_sha256: ffd9dd8b302606d61c735864cb9ad48c8c8ecffedfb2f7cf5a945faaac398b24
 source_inputs:
@@ -119,7 +119,7 @@ kp: 32.5065
 kd: 2.0694
 torque_limit_nm: 10.0
 onnx_rknn_parity:
-  max_abs_error: 0.002429589629173279
-  mean_abs_error: 0.0005566203035414219
-rknn_toolkit_version: 2.3.2
+  max_abs_error: 0.001819610595703125
+  mean_abs_error: 0.0003983408969361335
+rknn_toolkit_version: 2.5.0
 board_runtime_verified: false

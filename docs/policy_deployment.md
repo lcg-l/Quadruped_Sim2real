@@ -103,7 +103,7 @@ locomotion 和 FLIP 都以配置中的 `50 Hz` 运行。CPU 模式下 locomotion
 
 两种策略均使用 12 关节顺序：`FL、FR、RL、RR`，每条腿为 `hip、thigh、calf`。HIM 与 Flip 的动作都必须经过关节限位、目标有效性和后端发送检查。
 
-Flip 通过 `FLIP` 准备态进入；模型缺失、参考文件缺失、runner 初始化失败或安全 gate 未通过时，不能进入 Flip 或触发动作。
+Flip 的状态入口、完成后的返回路径以及安全 gate 见 [FSM 状态机逻辑](fsm.md)；模型缺失、参考文件缺失或 runner 初始化失败时，部署层不会接受对应方向的动作请求。
 
 ## 5. RKNN Runtime
 

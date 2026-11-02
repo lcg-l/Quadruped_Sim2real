@@ -57,6 +57,7 @@ HIM 和 Flip 的动作输出都必须按照该关节顺序解释；不能单独�
 ## 5. 手柄配置
 
 `config/joy.yaml` 同时描述 Linux joystick 设备、轴/按钮到 `sim2real_msg/Joy` 的映射，以及速度命令的范围和超时。
+按钮组合对应的 FSM 事件、优先级和状态影响见 [FSM 状态机逻辑](fsm.md)；本节只记录底层设备映射。
 
 当前 XInput 映射的关键按钮为：
 

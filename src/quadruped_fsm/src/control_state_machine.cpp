@@ -14,6 +14,7 @@ const char* controlStateName(const ControlState state) noexcept
         case ControlState::LYING_DOWN: return "SIT_TRANSITION";
         case ControlState::FAULT_STOP: return "FAULT_STOP";
         case ControlState::FLIP_ACTIVE: return "FLIP";
+        case ControlState::FAULT_SITTING: return "FAULT_SIT";
     }
     return "UNKNOWN";
 }
@@ -26,12 +27,12 @@ const char* controlEventName(const ControlEvent event) noexcept
         case ControlEvent::RIGHT_FLIP_REQUEST: return "RIGHT_FLIP_REQUEST";
         case ControlEvent::BACK_FLIP_REQUEST: return "BACK_FLIP_REQUEST";
         case ControlEvent::NONE: return "NONE";
-        case ControlEvent::DISABLE_REQUEST: return "DISABLE_REQUEST";
+        case ControlEvent::NORMAL_STOP_REQUEST: return "NORMAL_STOP_REQUEST";
         case ControlEvent::EMERGENCY_STOP: return "EMERGENCY_STOP";
         case ControlEvent::HARDWARE_FAULT: return "HARDWARE_FAULT";
-        case ControlEvent::STAND_REQUEST: return "STAND_REQUEST";
-        case ControlEvent::SIT_REQUEST: return "SIT_REQUEST";
-        case ControlEvent::TOGGLE_RUN_REQUEST: return "TOGGLE_RUN_REQUEST";
+        case ControlEvent::START_REQUEST: return "START_REQUEST";
+        case ControlEvent::RB_REQUEST: return "RB_REQUEST";
+        case ControlEvent::LB_REQUEST: return "LB_REQUEST";
     }
     return "UNKNOWN";
 }
@@ -84,7 +85,8 @@ FsmOutput ControlStateMachine::transitionTo(const ControlState next) noexcept
     if (changed && next == ControlState::STANDING_UP) {
         output.start_pose_interpolation = true;
         output.pose_target = PoseTarget::STAND;
-    } else if (changed && next == ControlState::LYING_DOWN) {
+    } else if (changed && (next == ControlState::LYING_DOWN ||
+                           next == ControlState::FAULT_SITTING)) {
         output.start_pose_interpolation = true;
         output.pose_target = PoseTarget::PRONE;
     }
@@ -106,6 +108,9 @@ FsmOutput ControlStateMachine::stopToDisabled() noexcept
     }
 
     const ControlState previous = state_;
+    flip_motion_running_ = false;
+    sit_after_flip_ = false;
+    stop_after_sit_ = false;
     state_ = ControlState::PRONE_DISABLED;
     ++generation_;
 
@@ -120,6 +125,9 @@ FsmOutput ControlStateMachine::stopToDisabled() noexcept
 FsmOutput ControlStateMachine::stopToFault() noexcept
 {
     const ControlState previous = state_;
+    flip_motion_running_ = false;
+    sit_after_flip_ = false;
+    stop_after_sit_ = false;
     state_ = ControlState::FAULT_STOP;
     ++generation_;
 
@@ -133,7 +141,58 @@ FsmOutput ControlStateMachine::stopToFault() noexcept
 
 FsmOutput ControlStateMachine::sitForJoystickLoss() noexcept
 {
+    stop_after_sit_ = true;
     return transitionTo(ControlState::LYING_DOWN);
+}
+
+FsmOutput ControlStateMachine::startFlip(const ControlEvent event,
+                                         const FsmInput& input) noexcept
+{
+    if (state_ != ControlState::RL_ACTIVE || !poweredTransitionPermitted(input)) {
+        return makeOutput();
+    }
+    auto output = transitionTo(ControlState::FLIP_ACTIVE);
+    switch (event) {
+        case ControlEvent::FRONT_FLIP_REQUEST: output.flip_motion = FlipMotion::FRONT; break;
+        case ControlEvent::LEFT_FLIP_REQUEST: output.flip_motion = FlipMotion::LEFT; break;
+        case ControlEvent::RIGHT_FLIP_REQUEST: output.flip_motion = FlipMotion::RIGHT; break;
+        case ControlEvent::BACK_FLIP_REQUEST: output.flip_motion = FlipMotion::BACK; break;
+        default: return makeOutput();
+    }
+    flip_motion_running_ = true;
+    output.flip_motion_running = true;
+    return output;
+}
+
+FsmOutput ControlStateMachine::beginNormalStop(const FsmInput& input) noexcept
+{
+    if (state_ == ControlState::PRONE_DISABLED) return makeOutput();
+    if (state_ == ControlState::FAULT_STOP || state_ == ControlState::FAULT_SITTING) {
+        return makeOutput();
+    }
+    if (state_ == ControlState::FLIP_ACTIVE && flip_motion_running_) {
+        sit_after_flip_ = true;
+        return makeOutput();
+    }
+    if (!input.actuation_permitted || !input.motor_feedback_healthy || !input.imu_healthy) {
+        return stopToFault();
+    }
+    stop_after_sit_ = true;
+    return transitionTo(ControlState::LYING_DOWN);
+}
+
+FsmOutput ControlStateMachine::beginEmergencyStop(const FsmInput& input) noexcept
+{
+    if (state_ == ControlState::FAULT_STOP || state_ == ControlState::FAULT_SITTING) {
+        return makeOutput();
+    }
+    if (state_ != ControlState::PRONE_DISABLED && input.controlled_stop_permitted &&
+        input.actuation_permitted && input.motor_feedback_healthy && input.imu_healthy &&
+        !(state_ == ControlState::FLIP_ACTIVE && flip_motion_running_)) {
+        stop_after_sit_ = true;
+        return transitionTo(ControlState::FAULT_SITTING);
+    }
+    return stopToFault();
 }
 
 bool ControlStateMachine::shouldFault(const FsmInput& input) const noexcept
@@ -150,13 +209,14 @@ bool ControlStateMachine::shouldSitForJoystickLoss(
 {
     if (!config_.sit_on_joystick_loss ||
         state_ == ControlState::PRONE_DISABLED ||
-        state_ == ControlState::FAULT_STOP) {
+        state_ == ControlState::FAULT_STOP ||
+        state_ == ControlState::FAULT_SITTING) {
         return false;
     }
     if (state_ == ControlState::PRONE_ENABLED ||
         state_ == ControlState::LYING_DOWN ||
         (state_ == ControlState::FLIP_ACTIVE && flip_motion_running_)) {
-        return false;  // 完成正在执行的轨迹，并继续保持 SIT。
+        return false;  // 完成正在执行的轨迹；空翻结束后再进入停止流程。
     }
     return !input.joystick_fresh;
 }
@@ -166,7 +226,8 @@ bool ControlStateMachine::poweredTransitionPermitted(
 {
     return input.actuation_permitted && input.motor_feedback_healthy &&
            (!config_.require_healthy_imu_for_enable || input.imu_healthy) &&
-           (!config_.require_fresh_joystick_for_enable || input.joystick_fresh);
+           (!config_.require_fresh_joystick_for_enable || input.joystick_fresh) &&
+           input.run_permitted;
 }
 
 FsmOutput ControlStateMachine::handle(const ControlEvent event, const FsmInput& input) noexcept
@@ -174,9 +235,8 @@ FsmOutput ControlStateMachine::handle(const ControlEvent event, const FsmInput& 
     if (event == ControlEvent::HARDWARE_FAULT) {
         return stopToFault();
     }
-    if (event == ControlEvent::EMERGENCY_STOP || event == ControlEvent::DISABLE_REQUEST) {
-        return shouldFault(input) ? stopToFault() : stopToDisabled();
-    }
+    if (event == ControlEvent::EMERGENCY_STOP) return beginEmergencyStop(input);
+    if (event == ControlEvent::NORMAL_STOP_REQUEST) return beginNormalStop(input);
     // 机器人带电时，健康故障优先于普通操作请求。PRONE_DISABLED 可等待反馈恢复健康后再接受使能组合键。
     if (shouldFault(input)) {
         return stopToFault();
@@ -189,9 +249,9 @@ FsmOutput ControlStateMachine::handle(const ControlEvent event, const FsmInput& 
         return sitForJoystickLoss();
     }
 
-    // 动作执行期间，仅停止或故障请求可以中断控制器。
+    // 空翻执行期间，仅停止或故障请求可以改变后续流程。
     if (state_ == ControlState::FLIP_ACTIVE && flip_motion_running_ &&
-        event != ControlEvent::DISABLE_REQUEST &&
+        event != ControlEvent::NORMAL_STOP_REQUEST &&
         event != ControlEvent::EMERGENCY_STOP &&
         event != ControlEvent::HARDWARE_FAULT) {
         return makeOutput();
@@ -201,21 +261,7 @@ FsmOutput ControlStateMachine::handle(const ControlEvent event, const FsmInput& 
         case ControlEvent::LEFT_FLIP_REQUEST:
         case ControlEvent::RIGHT_FLIP_REQUEST:
         case ControlEvent::BACK_FLIP_REQUEST:
-            if (state_ == ControlState::FLIP_ACTIVE && !flip_motion_running_ &&
-                poweredTransitionPermitted(input)) {
-                auto output = makeOutput();
-                switch (event) {
-                    case ControlEvent::FRONT_FLIP_REQUEST: output.flip_motion = FlipMotion::FRONT; break;
-                    case ControlEvent::LEFT_FLIP_REQUEST: output.flip_motion = FlipMotion::LEFT; break;
-                    case ControlEvent::RIGHT_FLIP_REQUEST: output.flip_motion = FlipMotion::RIGHT; break;
-                    case ControlEvent::BACK_FLIP_REQUEST: output.flip_motion = FlipMotion::BACK; break;
-                    default: break;
-                }
-                flip_motion_running_ = true;
-                output.flip_motion_running = true;
-                return output;
-            }
-            return makeOutput();
+            return startFlip(event, input);
         case ControlEvent::NONE:
             return makeOutput();
 
@@ -223,42 +269,23 @@ FsmOutput ControlStateMachine::handle(const ControlEvent event, const FsmInput& 
             return stopToFault();
 
         case ControlEvent::EMERGENCY_STOP:
-        case ControlEvent::DISABLE_REQUEST:
-            return stopToDisabled();
+            return beginEmergencyStop(input);
+        case ControlEvent::NORMAL_STOP_REQUEST:
+            return beginNormalStop(input);
 
-        case ControlEvent::STAND_REQUEST:
-            // STAND 使用参考项目的电平命令语义，可从 IDLE、SIT 和 RUN 接受；切换已开始后，持续按住 Start 不会重复执行。
-            if (state_ != ControlState::FAULT_STOP &&
-                state_ != ControlState::STANDING_UP &&
-                state_ != ControlState::STAND_HOLD &&
-                poweredTransitionPermitted(input)) {
+        case ControlEvent::START_REQUEST:
+            if (state_ == ControlState::PRONE_DISABLED && poweredTransitionPermitted(input)) {
                 return transitionTo(ControlState::STANDING_UP);
             }
+            // RUN 中预留为自定义动作 3。动作未实现时保持 RUN，不打断策略。
             return makeOutput();
 
-        case ControlEvent::SIT_REQUEST:
-            if (state_ != ControlState::FAULT_STOP &&
-                state_ != ControlState::LYING_DOWN &&
-                state_ != ControlState::PRONE_ENABLED &&
-                poweredTransitionPermitted(input)) {
-                return transitionTo(ControlState::LYING_DOWN);
-            }
+        case ControlEvent::RB_REQUEST:
+            // RUN 中预留为自定义动作 2。
             return makeOutput();
 
-        case ControlEvent::TOGGLE_RUN_REQUEST:
-            if ((state_ == ControlState::STAND_HOLD ||
-                 state_ == ControlState::STANDING_UP) &&
-                poweredTransitionPermitted(input)) {
-                return transitionTo(ControlState::RL_ACTIVE);
-            }
-            if (state_ == ControlState::RL_ACTIVE &&
-                poweredTransitionPermitted(input)) {
-                return transitionTo(ControlState::FLIP_ACTIVE);
-            }
-            if (state_ == ControlState::FLIP_ACTIVE && !flip_motion_running_ &&
-                poweredTransitionPermitted(input)) {
-                return transitionTo(ControlState::RL_ACTIVE);
-            }
+        case ControlEvent::LB_REQUEST:
+            // RUN 中预留为自定义动作 1。
             return makeOutput();
 
     }
@@ -270,6 +297,21 @@ FsmOutput ControlStateMachine::update(const FsmInput& input) noexcept
 {
     if (shouldFault(input)) {
         return stopToFault();
+    }
+    if (state_ == ControlState::FAULT_SITTING && !input.controlled_stop_permitted) {
+        return stopToFault();
+    }
+    if (state_ == ControlState::STANDING_UP && !input.run_permitted) {
+        stop_after_sit_ = true;
+        return transitionTo(ControlState::LYING_DOWN);
+    }
+    if (state_ == ControlState::RL_ACTIVE && !input.run_permitted) {
+        stop_after_sit_ = true;
+        return transitionTo(ControlState::LYING_DOWN);
+    }
+    if (state_ == ControlState::FLIP_ACTIVE && flip_motion_running_ &&
+        !input.run_permitted) {
+        sit_after_flip_ = true;
     }
     if (config_.sit_on_joystick_loss && state_ == ControlState::FLIP_ACTIVE &&
         flip_motion_running_ && !input.joystick_fresh) {
@@ -283,16 +325,25 @@ FsmOutput ControlStateMachine::update(const FsmInput& input) noexcept
         flip_motion_running_ = false;
         const bool sit = sit_after_flip_;
         sit_after_flip_ = false;
-        auto output = transitionTo(sit ? ControlState::LYING_DOWN : ControlState::FLIP_ACTIVE);
+        if (sit) stop_after_sit_ = true;
+        auto output = transitionTo(sit ? ControlState::LYING_DOWN : ControlState::RL_ACTIVE);
         output.flip_motion_running = false;
         output.flip_motion_finished = true;
         return output;
     }
     if (state_ == ControlState::STANDING_UP && input.interpolation_finished) {
-        return transitionTo(ControlState::STAND_HOLD);
+        return transitionTo(ControlState::RL_ACTIVE);
     }
     if (state_ == ControlState::LYING_DOWN && input.interpolation_finished) {
+        if (stop_after_sit_) {
+            stop_after_sit_ = false;
+            return stopToDisabled();
+        }
         return transitionTo(ControlState::PRONE_ENABLED);
+    }
+    if (state_ == ControlState::FAULT_SITTING && input.interpolation_finished) {
+        stop_after_sit_ = false;
+        return stopToFault();
     }
     return makeOutput();
 }

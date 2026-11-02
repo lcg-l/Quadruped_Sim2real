@@ -15,6 +15,5 @@
 ## 迁移结论
 
 - 当前 Flip 运行频率、输入维度和参考数据格式以 `robot/<robot>/policy/flips/config.yaml` 为准。
-- 当前 Flip 通过 FSM 的 `FLIP` 准备态进入，并由 `LT + RT + A` 触发后空翻 Tracking。
-- B/X/Y 方向事件目前不是当前后空翻模型的可执行动作接口。
+- 当前 Flip 的入口、方向映射和完成路径以 [FSM 状态机逻辑](../fsm.md) 为准；本文不再维护当前 FSM 流程副本。
 - 当前模型缺失、参考数据缺失、runner 初始化失败或安全 gate 未通过时必须保持 fail-closed。

@@ -76,19 +76,8 @@ locomotion 和 FLIP 默认均为 `50 Hz`。CPU 模式下每次 RL 推理需要�
 如果推理耗时超过该周期，可能造成 RL 实际周期变长、动作更新不均匀和行走抖动。该现象
 不等同于 IMU 驱动本身切换或必然掉帧，应结合运行时 `[Timing]` 日志和 `/imu/data` 频率分别确认。
 
-启动后初始状态为 `IDLE`。默认操作流程为：
-
-```text
-LT + RT + Start -> STAND_TRANSITION -> STAND
-LT + RT + LB    -> RUN
-LT + RT + LB    -> FLIP 准备态
-LT + RT + A     -> 后空翻 Tracking
-LT + RT + LB    -> RUN
-LT + RT + RB    -> SIT_TRANSITION -> SIT
-Back 或 Center  -> 停止并回到 IDLE
-```
-
-Start 和 RB 为保持型命令；LB 在释放或扳机释放后重新锁存。手柄断开、IMU/电机反馈超时和硬件错误应触发保护路径。
+启动后初始状态为 `IDLE`。状态流程、手柄组合、正常停止和故障停机规则见
+[FSM 状态机逻辑](fsm.md)。带动力运行前仍必须完成本文档后续的设备、模型和安全门槛检查。
 
 ## 5. 停止
 

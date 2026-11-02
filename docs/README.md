@@ -4,13 +4,14 @@
 
 ## 推荐阅读顺序
 
-1. [系统架构](architecture.md)
-2. [构建与验证](build_and_validation.md)
-3. [配置参考](configuration.md)
-4. [主控板部署](deployment.md)
-5. [策略与模型部署](policy_deployment.md)
-6. [运行时诊断](runtime_diagnostics.md)
-7. [systemd 服务管理](service_manager.md)
+1. [FSM 状态机逻辑](fsm.md)
+2. [系统架构](architecture.md)
+3. [构建与验证](build_and_validation.md)
+4. [配置参考](configuration.md)
+5. [主控板部署](deployment.md)
+6. [策略与模型部署](policy_deployment.md)
+7. [运行时诊断](runtime_diagnostics.md)
+8. [systemd 服务管理](service_manager.md)
 
 旧的 Stage_Wise 预录轨迹资料位于 [归档说明](archive/stage_wise_flips.md)，不适用于当前默认部署链路。
 
