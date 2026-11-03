@@ -9,7 +9,7 @@ from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
-from .config import boolean, load_parameters, read_yaml
+from quadruped_config import boolean, load_parameters, read_yaml, resolve_robot_paths
 
 
 def make_launch(mode):
@@ -49,28 +49,26 @@ def make_launch(mode):
 
     def setup(context):
         values = {key: LaunchConfiguration(key).perform(context) for key in defaults}
-        if values['robot_name'] not in ('ri_4530', 'ri_5036'):
-            raise ValueError('robot_name must be ri_4530 or ri_5036: ' + values['robot_name'])
         if mode in ('deploy', 'feedback', 'set_zero'):
-            values['robot_root'] = str(Path(values['robot_root']).parent / values['robot_name'])
-            values['hardware_config_path'] = str(Path(values['robot_root']) / 'hardware' / 'config.yaml')
+            robot_paths = resolve_robot_paths(values['robot_root'], values['robot_name'])
+            values['robot_root'] = str(robot_paths.root)
+            values['hardware_config_path'] = str(robot_paths.hardware)
         if mode == 'deploy':
-            values['software_config_path'] = str(Path(values['robot_root']) / 'software' / 'config.yaml')
+            values['software_config_path'] = str(robot_paths.software)
+            values['policy_config_path'] = str(robot_paths.locomotion_policy)
+            values['flip_policy_dir'] = str(robot_paths.flip_policy.parent)
+            values['flip_policy_config_path'] = str(robot_paths.flip_policy)
+            values['policy_model_path'] = values['policy_model_path'] or str(
+                robot_paths.root / 'policy' / 'locomotion' /
+                ('policy.onnx' if values['policy_backend'].lower() == 'cpu' else 'policy.rknn'))
+            values['flip_policy_model_path'] = str(robot_paths.root / 'policy' / 'flips' / 'flip.rknn')
+            values['flip_reference_path'] = str(robot_paths.root / 'policy' / 'flips' / 'backflip_reference.csv')
         values['config_root'] = str(Path(values['config_root']))
         values['robot_root'] = str(Path(values['robot_root']))
-        values['policy_config_path'] = str(Path(values['robot_root']) / 'policy' / 'locomotion' / 'config.yaml')
-        values['policy_backend'] = values['policy_backend'].lower()
-        if values['policy_backend'] not in ('cpu', 'npu'):
-            raise ValueError('policy_backend must be cpu or npu: ' + values['policy_backend'])
-        if not values['policy_model_path']:
-            model_name = 'policy.onnx' if values['policy_backend'] == 'cpu' else 'policy.rknn'
-            values['policy_model_path'] = str(
-                Path(values['robot_root']) / 'policy' / 'locomotion' / model_name)
-        values['flip_policy_dir'] = str(Path(values['robot_root']) / 'policy' / 'flips')
-        # Legacy single-backflip paths remain available for older launch overrides.
-        values['flip_policy_model_path'] = str(Path(values['flip_policy_dir']) / 'flip.rknn')
-        values['flip_reference_path'] = str(Path(values['flip_policy_dir']) / 'backflip_reference.csv')
-        values['flip_policy_config_path'] = str(Path(values['robot_root']) / 'policy' / 'flips' / 'config.yaml')
+        if mode == 'deploy':
+            values['policy_backend'] = values['policy_backend'].lower()
+            if values['policy_backend'] not in ('cpu', 'npu'):
+                raise ValueError('policy_backend must be cpu or npu: ' + values['policy_backend'])
         devices = load_parameters(values['devices_config_path'])
         if mode == 'deploy':
             profile = read_yaml(values['policy_config_path'])

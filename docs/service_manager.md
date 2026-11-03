@@ -16,12 +16,14 @@
 ./scripts/service_manager.sh start
 ```
 
+其中-npu参数表示RL策略使用npu推理，-cpu表示使用cpu推理(该选项不影响FLIP策略运行方式，其固定为npu)
 `install` 会创建并启用 systemd unit，但不会自动启动部署程序。默认服务用户为执行安装命令的用户；也可以显式指定：
 
 ```bash
 SIM2REAL_SERVICE_USER=robot ./scripts/service_manager.sh install -npu
 ```
 
+其中-npu参数表示RL策略使用npu推理，-cpu表示使用cpu推理(该选项不影响FLIP策略运行方式，其固定为npu)
 服务的 `ExecStart` 是 `scripts/deploy.sh`，`ExecStop` 是 `scripts/stop.sh`，停止信号为 `SIGINT`。
 
 ## 3. 状态、停止和重启

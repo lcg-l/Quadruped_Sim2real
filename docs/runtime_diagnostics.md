@@ -61,7 +61,7 @@ IMU 应有稳定时间戳、四元数和角速度；电机反馈应覆盖 12 个
 
 1. `install/setup.bash` 是否来自当前工作区。
 2. `ROS_DISTRO` 是否为 `humble`。
-3. `SIM2REAL_ROBOT_NAME` 是否为 `ri_4530` 或 `ri_5036`。
+3. `SIM2REAL_ROBOT_NAME` 是否对应 `robot/` 下包含 `hardware/config.yaml` 的型号目录。
 4. `config/` 与机器人目录是否完整。
 5. 四路串口、IMU 和手柄设备是否存在且可访问。
 6. locomotion/Flip 模型路径、配置文件名和张量形状是否一致。

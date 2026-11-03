@@ -26,7 +26,7 @@ scripts/moter_set_zero.sh        电机调零
 scripts/service_manager.sh       systemd 服务管理
 ```
 
-默认机器人为 `ri_4530`。可通过 `SIM2REAL_ROBOT_NAME`、`SIM2REAL_CONFIG_ROOT`、`SIM2REAL_ROBOT_ROOT` 和 `SIM2REAL_POLICY_NAME` 选择运行时配置；实际支持的机器人名称由 launch 层限制为 `ri_4530` 和 `ri_5036`。
+默认机器人为 `ri_4530`。可通过 `SIM2REAL_ROBOT_NAME`、`SIM2REAL_CONFIG_ROOT`、`SIM2REAL_ROBOT_ROOT` 和 `SIM2REAL_POLICY_NAME` 选择运行时配置。型号由 `quadruped_config` 根据 `robot/` 下包含 `hardware/config.yaml` 的目录自动发现。
 
 ## 安全边界
 
