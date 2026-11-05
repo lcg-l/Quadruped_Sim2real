@@ -106,6 +106,8 @@ private:
     float policy_hz_{50.0F};
     float frame_dt_seconds_{0.02F};
     std::uint32_t frame_{0U};
+    bool yaw_offset_initialized_{false};
+    float yaw_offset_{0.0F};
     std::array<float, kObservationSize> last_input_{};
     void* context_{nullptr};
     std::vector<std::uint8_t> model_data_;

@@ -235,6 +235,8 @@ bool FlipRknnPolicyRunner::load(const std::string& model_path,
     last_input_.fill(0.0F);
     frame_ = 0U;
     last_action_.fill(0.0F);
+    yaw_offset_initialized_ = false;
+    yaw_offset_ = 0.0F;
     if (!loadContract(config_path, model_path, reference_csv, default_position,
                       action_scale, error)) return false;
     if (!loadReference(reference_csv, error)) return false;
@@ -379,17 +381,18 @@ bool FlipRknnPolicyRunner::step(const Observation& observation, StepResult& resu
     }
     const ReferenceFrame& reference = reference_[frame_];
     const auto reference_rotation = quaternionToRotation(reference.body_quaternion);
-    // Match tracking/ri_4438's motion_anchor_ori_b contract. The training
-    // environment removes the arbitrary global yaw difference before forming
-    // the reference pose in the robot body frame. The IMU orientation retains
-    // heading, so omitting this step feeds the policy the robot's installation
-    // yaw and can produce out-of-distribution actions on frame 0.
+    // Match tracking/ri_4438's motion_anchor_ori_b contract. Only the fixed
+    // initial world-heading offset is removed; the dynamic yaw error remains
+    // part of the actor observation throughout the flip.
     const auto actual_transpose = transposeRotation(observation.actual_rotation);
     const auto actual_to_reference = multiplyRotation(
         observation.actual_rotation, transposeRotation(reference_rotation));
-    const float yaw = std::atan2(actual_to_reference[3U], actual_to_reference[0U]);
+    if (!yaw_offset_initialized_) {
+        yaw_offset_ = std::atan2(actual_to_reference[3U], actual_to_reference[0U]);
+        yaw_offset_initialized_ = true;
+    }
     const auto aligned_reference = multiplyRotation(
-        yawRotation(yaw), reference_rotation);
+        yawRotation(yaw_offset_), reference_rotation);
     const auto relative_rotation = multiplyRotation(
         actual_transpose, aligned_reference);
     std::array<float, 6U> orientation{};
@@ -430,6 +433,8 @@ void FlipRknnPolicyRunner::reset() noexcept
 {
     frame_ = 0U;
     last_action_.fill(0.0F);
+    yaw_offset_initialized_ = false;
+    yaw_offset_ = 0.0F;
 }
 
 FlipRknnPolicyBank::FlipRknnPolicyBank() = default;
