@@ -1748,8 +1748,7 @@ private:
                      "max_sync_bracket_ms=%.3f sync_skips=%llu "
                      "polls_sent/busy/failed=%llu/%llu/%llu "
                      "obslog_written/dropped=%llu/%llu obslog_depth=%zu "
-                     "obslog_max_enqueue_us=%.3f obslog_errors=%llu "
-                     "obslog_integrity_rejected=%llu",
+                     "obslog_max_enqueue_us=%.3f obslog_errors=%llu",
                      static_cast<unsigned long long>(timing.frames),
                      timing.max_feedback_age * 1000.0, timing.oldest_joint,
                      timing.max_feedback_span * 1000.0,
@@ -1768,9 +1767,7 @@ private:
                      static_cast<unsigned long long>(obs_stats.dropped),
                      obs_stats.queue_depth,
                      static_cast<double>(obs_stats.enqueue_ns_max) / 1000.0,
-                     static_cast<unsigned long long>(obs_stats.write_failures),
-                     static_cast<unsigned long long>(
-                         obs_stats.integrity_rejected));
+                     static_cast<unsigned long long>(obs_stats.write_failures));
             timing.window_started = now;
             timing.max_feedback_age = timing.max_feedback_span = timing.max_imu_age = 0.0;
             timing.max_policy_period = timing.max_inference_time = 0.0;

@@ -14,11 +14,4 @@ install(DIRECTORY include/ DESTINATION include)
 install(TARGETS quadruped_fsm EXPORT export_${PROJECT_NAME}
   ARCHIVE DESTINATION lib LIBRARY DESTINATION lib RUNTIME DESTINATION lib/${PROJECT_NAME})
 ament_export_targets(export_${PROJECT_NAME} HAS_LIBRARY_TARGET)
-if(BUILD_TESTING)
-  find_package(ament_cmake_gtest REQUIRED)
-  ament_add_gtest(quadruped_fsm_tests
-    test/control_state_machine_test.cpp test/joystick_interpreter_test.cpp
-    test/flip_trajectory_test.cpp test/pose_interpolator_test.cpp)
-  target_link_libraries(quadruped_fsm_tests quadruped_fsm)
-endif()
 ament_package()

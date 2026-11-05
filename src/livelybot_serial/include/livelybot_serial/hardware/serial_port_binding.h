@@ -25,7 +25,7 @@ bool normalizeSerialPortBindings(
     std::vector<SerialPortBinding>& indexed,
     std::string& error);
 
-// 拒绝当前解析到同一设备的两个配置身份。独立实现便于在无硬件条件下测试歧义规则；调用者仍需先执行 realpath/stat。
+// 拒绝当前解析到同一设备的两个配置身份；调用者仍需先执行 realpath/stat。
 bool validateResolvedSerialTargets(
     const std::vector<SerialPortBinding>& indexed,
     const std::vector<std::string>& resolved_targets,

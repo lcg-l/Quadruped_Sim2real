@@ -9,7 +9,7 @@ namespace livelybot_serial
 namespace hardware
 {
 
-// 不分配内存地重试一个短小的非阻塞操作。操作本身也必须有时间界限；此工具限制各次尝试之间的竞争与重试，供紧急停止锁路径及其测试共用。
+// 不分配内存地重试一个短小的非阻塞操作。操作本身也必须有时间界限；此工具限制各次尝试之间的竞争与重试，供紧急停止锁路径使用。
 template <typename Operation>
 bool boundedRetryUntil(
     const unsigned int max_attempts,

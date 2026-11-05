@@ -69,7 +69,7 @@ struct ObservationInput
     JointArray joint_velocity{};
     Action last_action{};
 
-    // 自当前 RL 上下文开始经过的策略时间，单位为秒。由调用者提供；构造器不使用系统时间，因此测试和回放结果确定。
+    // 自当前 RL 上下文开始经过的策略时间，单位为秒，由调用者提供。
     double policy_time{0.0};
 };
 

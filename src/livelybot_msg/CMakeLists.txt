@@ -11,7 +11,6 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/LowCmd.msg"
   "msg/MotorCmd.msg"
   "msg/MotorState.msg"
-  "msg/Test.msg"
 )
 ament_export_dependencies(rosidl_default_runtime)
 ament_package()

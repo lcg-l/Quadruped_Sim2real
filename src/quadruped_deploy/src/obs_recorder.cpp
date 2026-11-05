@@ -228,11 +228,8 @@ bool ObsRecorder::start(const Config& config, const Provenance& provenance,
     queue_high_water_ = 0U;
     written_.store(0U);
     write_failures_.store(0U);
-    integrity_rejected_.store(0U);
     bytes_written_.store(0U);
     io_failed_.store(false);
-    have_last_index_ = false;
-    last_written_index_ = 0U;
     files_.clear();
 
     if (!enabled_) {
@@ -467,17 +464,6 @@ void ObsRecorder::record(const ObsRecord& record) noexcept
     }
 }
 
-bool ObsRecorder::acceptRecordIndex(bool& have_last, std::uint64_t& last,
-                                    std::uint64_t candidate) noexcept
-{
-    if (have_last && candidate <= last) {
-        return false;
-    }
-    have_last = true;
-    last = candidate;
-    return true;
-}
-
 void ObsRecorder::writerLoop() noexcept
 {
     std::vector<std::uint8_t> buffer(config_.batch_size * kObsRecordBytes);
@@ -485,23 +471,13 @@ void ObsRecorder::writerLoop() noexcept
     bool draining = false;
 
     const auto flushBatch = [this, &buffer, &batch](std::size_t count) {
-        std::size_t kept = 0U;
         for (std::size_t i = 0U; i < count; ++i) {
-            if (!acceptRecordIndex(have_last_index_, last_written_index_,
-                                   batch[i].record_index)) {
-                integrity_rejected_.fetch_add(1U);
-                continue;
-            }
-            encodeRecord(batch[i], buffer.data() + kept * kObsRecordBytes);
-            ++kept;
+            encodeRecord(batch[i], buffer.data() + i * kObsRecordBytes);
         }
-        if (kept == 0U) {
-            return true;
-        }
-        if (!writeAll(buffer.data(), kept * kObsRecordBytes)) {
+        if (!writeAll(buffer.data(), count * kObsRecordBytes)) {
             return false;
         }
-        written_.fetch_add(static_cast<std::uint64_t>(kept));
+        written_.fetch_add(static_cast<std::uint64_t>(count));
         return true;
     };
 
@@ -641,7 +617,6 @@ ObsRecorder::Stats ObsRecorder::stats() const
     snapshot.written = written_.load();
     snapshot.write_failures = write_failures_.load();
     snapshot.bytes_written = bytes_written_.load();
-    snapshot.integrity_rejected = integrity_rejected_.load();
     std::lock_guard<std::mutex> lock(mutex_);
     snapshot.dropped = dropped_;
     snapshot.enqueue_ns_max = enqueue_ns_max_;

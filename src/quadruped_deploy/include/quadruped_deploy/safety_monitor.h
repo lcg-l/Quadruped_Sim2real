@@ -14,7 +14,7 @@ struct SafetyMonitorConfig
     double gravity_max_norm{1.20};
 };
 
-// 传感器检查集中在此，使 ROS 回调与控制循环使用完全一致的有限值和新鲜度规则。此类不依赖 ROS 或硬件，可用于主机侧测试。
+// 传感器检查集中在此，使 ROS 回调与控制循环使用一致的有限值和新鲜度规则。
 class SafetyMonitor
 {
 public:
