@@ -227,6 +227,7 @@ bool FlipRknnPolicyRunner::load(const std::string& model_path,
                                 const std::string& config_path,
                                 const JointArray& default_position,
                                 const Action& action_scale,
+                                const float torque_limit,
                                 std::string* error)
 {
     ready_ = false;
@@ -238,7 +239,7 @@ bool FlipRknnPolicyRunner::load(const std::string& model_path,
     yaw_offset_initialized_ = false;
     yaw_offset_ = 0.0F;
     if (!loadContract(config_path, model_path, reference_csv, default_position,
-                      action_scale, error)) return false;
+                      action_scale, torque_limit, error)) return false;
     if (!loadReference(reference_csv, error)) return false;
 
     std::ifstream file(model_path, std::ios::binary | std::ios::ate);
@@ -289,6 +290,7 @@ bool FlipRknnPolicyRunner::loadContract(const std::string& config_path,
                                         const std::string& reference_csv,
                                         const JointArray& default_position,
                                         const Action& action_scale,
+                                        const float torque_limit,
                                         std::string* error)
 {
     try {
@@ -327,9 +329,11 @@ bool FlipRknnPolicyRunner::loadContract(const std::string& config_path,
                 return false;
             }
         }
-        kp_ = config["kp"].as<float>();
-        kd_ = config["kd"].as<float>();
-        torque_limit_ = config["torque_limit_nm"].as<float>();
+        if (!std::isfinite(torque_limit) || torque_limit <= 0.0F || torque_limit > 10.0F) {
+            if (error) *error = "shared flip torque limit must be in (0, 10] Nm";
+            return false;
+        }
+        torque_limit_ = torque_limit;
     } catch (const YAML::Exception& exception) {
         if (error) *error = std::string("failed to load flip config/metadata: ") + exception.what();
         return false;
@@ -443,6 +447,7 @@ void FlipRknnPolicyBank::loadDirectory(const std::string& directory,
                                        const std::string& config_path,
                                        const JointArray& default_position,
                                        const Action& action_scale,
+                                       const float torque_limit,
                                        std::vector<std::string>* warnings)
 {
     for (auto& value : runners_) value.reset();
@@ -457,14 +462,15 @@ void FlipRknnPolicyBank::loadDirectory(const std::string& directory,
         auto candidate = std::make_unique<FlipRknnPolicyRunner>();
         std::string error;
         if (!candidate->load(model.string(), reference.string(), config_path,
-                             default_position, action_scale, &error)) {
+                             default_position, action_scale, torque_limit, &error)) {
             // Backward compatibility for the existing single-backflip bundle.
             if (direction == FlipDirection::BACK) {
                 const std::filesystem::path legacy_model = root / "flip.rknn";
                 const std::filesystem::path legacy_reference = root / "backflip_reference.csv";
                 error.clear();
                 if (candidate->load(legacy_model.string(), legacy_reference.string(),
-                                    config_path, default_position, action_scale, &error)) {
+                                    config_path, default_position, action_scale,
+                                    torque_limit, &error)) {
                     runners_[directionIndex(direction)] = std::move(candidate);
                     continue;
                 }

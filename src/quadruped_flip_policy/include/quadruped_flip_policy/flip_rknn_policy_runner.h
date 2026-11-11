@@ -56,10 +56,22 @@ public:
     FlipRknnPolicyRunner(const FlipRknnPolicyRunner&) = delete;
     FlipRknnPolicyRunner& operator=(const FlipRknnPolicyRunner&) = delete;
 
+    /**
+     * @brief	加载 Flip 模型、参考轨迹和共享控制参数。
+     * @param[in]	model_path RKNN 模型路径。
+     * @param[in]	reference_csv 参考轨迹路径。
+     * @param[in]	config_path Flip 策略时序与张量契约路径。
+     * @param[in]	default_position 通用配置中的默认关节位置。
+     * @param[in]	action_scale 通用配置中的动作缩放。
+     * @param[in]	torque_limit 共享安全配置中的力矩上限，单位 Nm。
+     * @param[out]	error 加载失败时的错误信息。
+     * @return 成功加载时返回 true，否则返回 false。
+     */
     bool load(const std::string& model_path, const std::string& reference_csv,
               const std::string& config_path,
               const JointArray& default_position,
               const Action& action_scale,
+              float torque_limit,
               std::string* error = nullptr);
     bool ready() const noexcept { return ready_; }
     bool step(const Observation& observation, StepResult& result,
@@ -68,8 +80,6 @@ public:
     std::uint32_t frame() const noexcept { return frame_; }
     const JointArray& defaultPosition() const noexcept { return default_position_; }
     const Action& actionScale() const noexcept { return action_scale_; }
-    float kp() const noexcept { return kp_; }
-    float kd() const noexcept { return kd_; }
     float torqueLimit() const noexcept { return torque_limit_; }
     float policyHz() const noexcept { return policy_hz_; }
 
@@ -91,6 +101,7 @@ private:
                       const std::string& reference_csv,
                       const JointArray& default_position,
                       const Action& action_scale,
+                      float torque_limit,
                       std::string* error);
     bool infer(const std::array<float, kObservationSize>& observation,
                Action& action, std::string* error);
@@ -100,9 +111,7 @@ private:
     JointArray default_position_{};
     Action action_scale_{};
     Action last_action_{};
-    float kp_{32.5065F};
-    float kd_{2.0694F};
-    float torque_limit_{10.0F};
+    float torque_limit_{0.0F};
     float policy_hz_{50.0F};
     float frame_dt_seconds_{0.02F};
     std::uint32_t frame_{0U};
@@ -122,12 +131,22 @@ public:
     FlipRknnPolicyBank(const FlipRknnPolicyBank&) = delete;
     FlipRknnPolicyBank& operator=(const FlipRknnPolicyBank&) = delete;
 
-    // Loads each direction independently. Missing or invalid artifacts are
-    // reported in warnings and do not prevent other directions from loading.
+    /**
+     * @brief	按方向加载可用的 Flip 策略工件。
+     * @param[in]	directory Flip 模型与轨迹目录。
+     * @param[in]	config_path Flip 策略时序与张量契约路径。
+     * @param[in]	default_position 通用配置中的默认关节位置。
+     * @param[in]	action_scale 通用配置中的动作缩放。
+     * @param[in]	torque_limit 共享安全配置中的力矩上限，单位 Nm。
+     * @param[out]	warnings 各方向加载失败的诊断信息，可为空指针。
+     * @details	某个方向加载失败时记录诊断并继续加载其他方向。
+     * @return none
+     */
     void loadDirectory(const std::string& directory,
                        const std::string& config_path,
                        const JointArray& default_position,
                        const Action& action_scale,
+                       float torque_limit,
                        std::vector<std::string>* warnings = nullptr);
     bool available(FlipDirection direction) const noexcept;
     FlipRknnPolicyRunner* runner(FlipDirection direction) noexcept;

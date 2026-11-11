@@ -89,35 +89,6 @@ joint_order:
 - RR_hip_joint
 - RR_thigh_joint
 - RR_calf_joint
-default_joint_position:
-- 0.0
-- 0.9
-- -1.8
-- 0.0
-- 0.9
-- -1.8
-- 0.0
-- 0.9
-- -1.8
-- 0.0
-- 0.9
-- -1.8
-action_scale:
-- 0.25
-- 0.5
-- 0.5
-- 0.25
-- 0.5
-- 0.5
-- 0.25
-- 0.5
-- 0.5
-- 0.25
-- 0.5
-- 0.5
-kp: 32.5065
-kd: 2.0694
-torque_limit_nm: 10.0
 onnx_rknn_parity:
   max_abs_error: 0.001819610595703125
   mean_abs_error: 0.0003983408969361335

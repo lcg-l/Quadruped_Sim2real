@@ -23,5 +23,8 @@ motor_protection:
   velocity_threshold: 100.0
   startup_grace_sec: 1.0
 
+safety:
+  flip_torque_limit_nm: 10.0
+
 fsm:
   require_healthy_imu_for_enable: true

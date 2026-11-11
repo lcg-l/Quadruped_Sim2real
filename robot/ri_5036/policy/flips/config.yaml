@@ -14,7 +14,3 @@ frame_count: 131
 frame_dt_seconds: 0.02
 quaternion_order: wxyz
 reference_body_index: 0
-
-kp: 32.5065
-kd: 2.0694
-torque_limit_nm: 10.0

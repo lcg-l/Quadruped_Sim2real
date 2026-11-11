@@ -191,6 +191,7 @@ struct DeployConfig
 
     double max_kp{35.0};
     double max_kd{3.0};
+    double flip_torque_limit_nm{10.0};
     double max_target_position_error{0.50};
     double max_action_magnitude{2.0};
     double max_action_rate_per_second{10.0};
@@ -275,6 +276,8 @@ struct DeployConfig
                  joystick_timeout);
         quadruped_common::param(nh, "safety/max_kp", max_kp, max_kp);
         quadruped_common::param(nh, "safety/max_kd", max_kd, max_kd);
+        quadruped_common::param(nh, "safety/flip_torque_limit_nm",
+                 flip_torque_limit_nm, flip_torque_limit_nm);
         quadruped_common::param(nh, "safety/max_target_position_error_rad",
                  max_target_position_error, max_target_position_error);
         quadruped_common::param(nh, "safety/max_action_magnitude", max_action_magnitude,
@@ -432,6 +435,8 @@ struct DeployConfig
             stop_repetitions_param <= 0 || !std::isfinite(joystick_timeout) ||
             joystick_timeout <= 0.0 || !std::isfinite(max_kp) || max_kp <= 0.0 ||
             !std::isfinite(max_kd) || max_kd <= 0.0 ||
+            !std::isfinite(flip_torque_limit_nm) || flip_torque_limit_nm <= 0.0 ||
+            flip_torque_limit_nm > 10.0 ||
             !std::isfinite(max_target_position_error) ||
             max_target_position_error <= 0.0 ||
             !std::isfinite(max_action_magnitude) ||
@@ -625,7 +630,9 @@ public:
             }
             flip_policy_.loadDirectory(config_.flip_policy_dir,
                                        config_.flip_policy_config_path,
-                                       default_position, action_scale, &flip_warnings);
+                                       default_position, action_scale,
+                                       static_cast<float>(config_.flip_torque_limit_nm),
+                                       &flip_warnings);
             for (const auto& warning : flip_warnings) {
                 RCLCPP_WARN(rclcpp::get_logger("quadruped_deploy"), "[Flip] %s", warning.c_str());
             }
@@ -1616,8 +1623,8 @@ private:
                             requestHardwareFault("selected flip policy is unavailable");
                             break;
                         }
-                        kp.fill(static_cast<double>(runner->kp()));
-                        kd.fill(static_cast<double>(runner->kd()));
+                        kp = config_.kp;
+                        kd = config_.kd;
                         should_send = flip_policy_ready_.load();
                     } else {
                         kp = config_.kp;
