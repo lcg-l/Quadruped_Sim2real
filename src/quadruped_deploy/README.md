@@ -1,7 +1,7 @@
 # quadruped_deploy（ROS 2 Humble）
 
 `quadruped_deploy_node` 是 RI-4530/RI-5036 真机的唯一高层部署节点，保持 ROS 2
-Humble/ament 接口，运行 1 kHz 电机目标循环、50 Hz HIM 策略循环、50 Hz Flip Tracking 循环和 50 Hz 安全监视循环。
+Humble/ament 接口，运行 1 kHz 电机目标循环、50 Hz SuperMimic 策略循环、50 Hz Flip Tracking 循环和 50 Hz 安全监视循环。
 
 ## FSM 操作
 
@@ -10,7 +10,7 @@ Humble/ament 接口，运行 1 kHz 电机目标循环、50 Hz HIM 策略循环�
 
 ## 策略契约
 
-策略包提供单帧 47 维、六帧 `frame_major_current_first` 历史（282 维）和 12 维动作输出。部署节点
+策略包提供单帧 47 维、五帧 `frame_major_oldest_first` 历史（235 维）和 12 维动作输出。部署节点
 不做旧 observation scale 或二次归一化，动作使用
 `default_joint + action * [0.25, 0.5, 0.5] x 4`。模型和 metadata 路径由
 `deploy_ri_4530.launch.py` 注入；源码入口可用 `./scripts/deploy.sh cpu` 或
@@ -18,7 +18,7 @@ Humble/ament 接口，运行 1 kHz 电机目标循环、50 Hz HIM 策略循环�
 形状错误或 metadata 不匹配时节点仍可启动到非 RL 状态，`START` 不会开始站立；`LB`、`RB` 和
 `START` 在 `RUN` 中的自定义动作插桩仍保持当前状态。
 
-Flip 是独立策略，不使用上述 282 维合同。其运行模型为
+Flip 是独立策略，不使用上述 235 维合同。其运行模型为
 Flip tracking 策略按方向放在
 `robot/<robot_name>/policy/flips/`：模型使用
 `backflip.rknn`、`frontflip.rknn`、`leftflip.rknn`、`rightflip.rknn`，参考文件使用
@@ -42,7 +42,7 @@ Flip 的时序、张量形状、动作缩放、Kp/Kd 和力矩上限由同目录
 - 共享关节顺序与安全参数：`config/hardware.yaml`
 - 型号专用电机与 PD 参数：`robot/<robot_name>/hardware/config.yaml`
 - 型号专用姿态、关节限位与循环频率：`robot/<robot_name>/software/config.yaml`
-- HIM profile 与模型：`robot/<robot_name>/policy/locomotion/`
+- SuperMimic profile 与模型：`robot/<robot_name>/policy/locomotion/`
 - Flip 模型与参考：`robot/<robot_name>/policy/flips/`
 
 `/cmd_vel` 是 ROS 命令发布器的兼容回退；默认优先使用 `/joy_msg` 的直接摇杆值。
@@ -52,7 +52,7 @@ Flip 的时序、张量形状、动作缩放、Kp/Kd 和力矩上限由同目录
 
 节点在每次运行中默认把策略每一步实际使用的数据落盘，用于事后与仿真对比和复现限幅、
 推理异常。日志不依赖话题或 `rosbag`，默认写到
-`$HOME/sim2real_logs/obs/<策略名>-<时间戳>.obslog`，每条记录包含 282 维
+`$HOME/sim2real_logs/obs/<策略名>-<时间戳>.obslog`，每条记录包含 235 维
 `policy_input`（与送进网络的张量逐元素一致）、网络原始动作、限幅后动作、下发关节目标，
 以及 `policy_time`、`inference_ms`、`generation` 和 `fsm_state`；文件头写入策略名与
 实际模型路径，使日志可以自证与哪份工件同源。

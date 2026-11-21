@@ -1,6 +1,6 @@
 # Quadruped Sim2real 文档
 
-本文档对应当前 ROS 2 Humble 工作区。当前主链路使用 `quadruped_deploy_node`、机器人型号配置树、HIM/RUN locomotion 策略和独立的 Flip Tracking 策略。
+本文档对应当前 ROS 2 Humble 工作区。当前主链路使用 `quadruped_deploy_node`、机器人型号配置树、trot/run SuperMimic locomotion 策略和独立的 Flip Tracking 策略。
 
 ## 推荐阅读顺序
 

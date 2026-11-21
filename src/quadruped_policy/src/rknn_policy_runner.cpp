@@ -671,11 +671,17 @@ bool RknnPolicyRunner::validateContract(const ModelTensorContract& contract,
                  "policy tensor names must be obs_history and actions");
         return false;
     }
-    const std::vector<std::uint32_t> expected_input = contract.input.dimensions;
+    const std::vector<std::uint32_t> expected_input = {
+        1U, static_cast<std::uint32_t>(kSingleObservationSize * 5U)};
     const std::vector<std::uint32_t> expected_output = {
         1U, static_cast<std::uint32_t>(kActionSize)};
     if (contract.input.dimensions != expected_input) {
-        setError(error, "policy input shape must be [1,282]");
+        setError(error, "policy input shape must be [1,235]");
+        return false;
+    }
+    if (contract.input.element_count != 0 &&
+        contract.input.element_count != kSingleObservationSize * 5U) {
+        setError(error, "policy input element count must be 235");
         return false;
     }
     if (contract.output.dimensions != expected_output) {

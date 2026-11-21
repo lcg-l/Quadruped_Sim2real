@@ -49,11 +49,7 @@ PolicyInput ObservationHistory::flatten(const HistoryOrder order) const
 
     PolicyInput result{};
     result.reserve(frames_.size() * kSingleObservationSize);
-    if (order == HistoryOrder::FrameMajorCurrentFirst) {
-        for (const auto& frame : frames_) {
-            result.insert(result.end(), frame.begin(), frame.end());
-        }
-    } else if (order == HistoryOrder::FrameMajorOldestFirst) {
+    if (order == HistoryOrder::FrameMajorOldestFirst) {
         for (auto frame = frames_.crbegin(); frame != frames_.crend(); ++frame) {
             result.insert(result.end(), frame->begin(), frame->end());
         }
@@ -61,11 +57,6 @@ PolicyInput ObservationHistory::flatten(const HistoryOrder order) const
         throw std::invalid_argument("unknown observation history order");
     }
     return result;
-}
-
-PolicyInput ObservationHistory::currentFirst() const
-{
-    return flatten(HistoryOrder::FrameMajorCurrentFirst);
 }
 
 PolicyInput ObservationHistory::oldestFirst() const

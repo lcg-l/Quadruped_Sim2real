@@ -1,5 +1,5 @@
 #include <quadruped_fsm/flip_trajectory.h>
-// RI-4530/RI-5036 HIM 策略的 ROS 2 部署协调节点。机器人型号由启动参数选择；它是唯一高层部署进程，拥有机器人传输，运行 1 kHz 指令循环和 50 Hz 策略循环。
+// RI-4530 SuperMimic 策略的 ROS 2 部署协调节点。机器人型号由启动参数选择；它是唯一高层部署进程，拥有机器人传输，运行 1 kHz 指令循环和 50 Hz 策略循环。
 
 #include <quadruped_common/parameters.h>
 #include <sensor_msgs/msg/imu.hpp>
@@ -700,12 +700,10 @@ public:
         }
         observation_builder_ = quadruped_policy::ObservationBuilder(
             policy_profile_.phase_period_seconds,
-            policy_profile_.moving_command_threshold, policy_default,
-            quadruped_policy::ObservationBuilder::Layout::Him);
+            policy_profile_.moving_command_threshold, policy_default);
         run_observation_builder_ = quadruped_policy::ObservationBuilder(
             run_policy_profile_.phase_period_seconds,
-            run_policy_profile_.moving_command_threshold, policy_default,
-            quadruped_policy::ObservationBuilder::Layout::SuperMimic);
+            run_policy_profile_.moving_command_threshold, policy_default);
         policy_history_ = quadruped_policy::ObservationHistory(
             policy_profile_.history_length);
         run_policy_history_ = quadruped_policy::ObservationHistory(

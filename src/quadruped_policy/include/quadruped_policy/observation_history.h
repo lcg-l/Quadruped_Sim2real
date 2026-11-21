@@ -14,7 +14,7 @@ namespace quadruped_policy
 class ObservationHistory
 {
 public:
-    explicit ObservationHistory(std::size_t history_length = 6U);
+    explicit ObservationHistory(std::size_t history_length = 5U);
 
     void reset(const ObservationFrame& first_frame) noexcept;
     void clear() noexcept;
@@ -25,7 +25,6 @@ public:
     bool initialized() const noexcept { return initialized_; }
 
     PolicyInput flatten(HistoryOrder order) const;
-    PolicyInput currentFirst() const;
     PolicyInput oldestFirst() const;
 
     std::vector<ObservationFrame> framesCurrentFirst() const;

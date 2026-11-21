@@ -7,7 +7,7 @@ ROBOT_NAME="${SIM2REAL_ROBOT_NAME:-ri_4530}"
 ROBOT_ROOT="${SIM2REAL_ROBOT_ROOT:-$REPO_ROOT/robot/$ROBOT_NAME}"
 # Legacy variable retained for external scripts; it now denotes the selected robot root.
 POLICY_ROOT="${SIM2REAL_POLICY_ROOT:-$ROBOT_ROOT}"
-POLICY_NAME="${SIM2REAL_POLICY_NAME:-himloco}"
+POLICY_NAME="${SIM2REAL_POLICY_NAME:-trot_supermimic}"
 if [[ ! -f "$REPO_ROOT/install/setup.bash" ]]; then
   echo "ERROR: missing install/setup.bash; run ./scripts/build.sh first." >&2; exit 1
 fi

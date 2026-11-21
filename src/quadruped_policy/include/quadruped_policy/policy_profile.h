@@ -15,7 +15,6 @@ namespace quadruped_policy
 enum class HistoryOrder : std::uint8_t
 {
     Unknown = 0,
-    FrameMajorCurrentFirst,
     FrameMajorOldestFirst,
 };
 

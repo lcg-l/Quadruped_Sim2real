@@ -23,19 +23,19 @@ int main(int argc, char** argv)
     config.max_storage_gb = 0.05;
 
     quadruped_deploy::ObsRecorder::Provenance provenance;
-    provenance.policy_name = "himloco";
+    provenance.policy_name = "trot_supermimic";
     provenance.model_path =
-        "/home/hightorque/Sim2real_master/policy/himloco/policy.rknn";
+        "/home/hightorque/Quadruped_Sim2real/robot/ri_4530/policy/locomotion/trot/policy.rknn";
     provenance.model_sha256 =
         "36d52b092348db075030eb3a3610149fb39e11344477f9dfb509ee9d38b2ab74";
     provenance.config_path =
-        "/home/hightorque/Sim2real_master/policy/himloco/config.yaml";
+        "/home/hightorque/Quadruped_Sim2real/robot/ri_4530/policy/locomotion/trot/config.yaml";
     provenance.metadata_path =
-        "/home/hightorque/Sim2real_master/policy/himloco/metadata.yaml";
+        "/home/hightorque/Quadruped_Sim2real/robot/ri_4530/policy/locomotion/trot/metadata.yaml";
     provenance.history_length = 6U;
     provenance.single_observation_size = 47U;
     provenance.action_size = 12U;
-    provenance.history_order = "frame_major_current_first";
+    provenance.history_order = "frame_major_oldest_first";
     provenance.action_scale.assign(12U, 0.25F);
     provenance.default_joint_position.assign(12U, 0.0F);
 

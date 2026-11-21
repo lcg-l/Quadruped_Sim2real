@@ -10,7 +10,7 @@ config/hardware.yaml                        共享关节顺序、方向和安全
 config/joy.yaml                              手柄映射和速度命令限制
 robot/<robot>/hardware/config.yaml           电机拓扑、型号、PD 参数
 robot/<robot>/software/config.yaml           零位、姿态、关节限位和循环频率
-robot/<robot>/policy/locomotion/config.yaml  HIM/RUN 模型契约
+robot/<robot>/policy/locomotion/{trot,run}/config.yaml  SuperMimic 模型契约
 robot/<robot>/policy/flips/config.yaml       Flip 模型契约
 ```
 
@@ -39,7 +39,7 @@ robot/<robot>/policy/flips/config.yaml       Flip 模型契约
 - 电机反馈超时、位置/速度阈值和启动宽限期。
 - 进入 FSM 所需的 IMU 健康条件。
 
-HIM 和 Flip 的动作输出都必须按照该关节顺序解释；不能单独改变某个策略的顺序而不更新模型合同。
+SuperMimic 和 Flip 的动作输出都必须按照该关节顺序解释；不能单独改变某个策略的顺序而不更新模型合同。
 
 ## 4. 机器人硬件和软件配置
 
@@ -79,7 +79,7 @@ SIM2REAL_CONFIG_ROOT  默认仓库 config/
 SIM2REAL_ROBOT_NAME   默认 ri_4530，可选 ri_5036
 SIM2REAL_ROBOT_ROOT   默认 robot/<robot_name>/
 SIM2REAL_POLICY_ROOT  默认选定机器人目录，保留兼容变量名
-SIM2REAL_POLICY_NAME  默认 himloco
+SIM2REAL_POLICY_NAME  默认 trot_supermimic
 ```
 
 例如：

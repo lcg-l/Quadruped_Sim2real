@@ -19,8 +19,8 @@ def make_launch(mode):
     defaults = {
         'config_root': PathJoinSubstitution([FindPackageShare('quadruped_deploy'), 'config']),
         'robot_root': PathJoinSubstitution([FindPackageShare('quadruped_deploy'), 'robot', 'ri_4530']),
-        'policy_name': 'himloco',
-        'run_policy_name': 'ri_4438_bound_running_supermimic',
+        'policy_name': 'trot_supermimic',
+        'run_policy_name': 'run_supermimic',
         # The embedded SDK cannot report the motor model yet, so selection is
         # explicit. Keep the newer robot as the safe default.
         'robot_name': 'ri_4530',
@@ -81,6 +81,12 @@ def make_launch(mode):
                 raise ValueError(
                     f"policy_name {values['policy_name']!r} does not match robot profile "
                     f"{profile.get('policy_name')!r}"
+                )
+            run_profile = read_yaml(values['run_policy_config_path'])
+            if run_profile.get('policy_name') != values['run_policy_name']:
+                raise ValueError(
+                    f"run_policy_name {values['run_policy_name']!r} does not match robot profile "
+                    f"{run_profile.get('policy_name')!r}"
                 )
         actions = []
 

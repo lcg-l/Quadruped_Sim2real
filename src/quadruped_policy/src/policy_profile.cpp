@@ -17,16 +17,6 @@ namespace
 
 constexpr std::uint32_t kSupportedContractVersion = 1U;
 
-const std::array<const char*, 7> kHimObservationTerms = {
-    "base_ang_vel",
-    "projected_gravity",
-    "command",
-    "phase",
-    "joint_pos_rel",
-    "joint_vel",
-    "last_action",
-};
-
 const std::array<const char*, 7> kSuperMimicObservationTerms = {
     "base_ang_vel", "projected_gravity", "joint_pos_rel", "joint_vel",
     "last_action", "command", "phase",
@@ -329,9 +319,6 @@ bool parseFloatArray(const RawField& field,
 
 HistoryOrder parseHistoryOrder(const std::string& value) noexcept
 {
-    if (value == "frame_major_current_first") {
-        return HistoryOrder::FrameMajorCurrentFirst;
-    }
     if (value == "frame_major_oldest_first") {
         return HistoryOrder::FrameMajorOldestFirst;
     }
@@ -343,8 +330,6 @@ HistoryOrder parseHistoryOrder(const std::string& value) noexcept
 const char* historyOrderName(const HistoryOrder order) noexcept
 {
     switch (order) {
-        case HistoryOrder::FrameMajorCurrentFirst:
-            return "frame_major_current_first";
         case HistoryOrder::FrameMajorOldestFirst:
             return "frame_major_oldest_first";
         case HistoryOrder::Unknown:
@@ -364,27 +349,24 @@ bool PolicyProfile::validate(std::string* error) const
         return false;
     }
     if (single_observation_size != kSingleObservationSize ||
-        history_length == 0U || action_size != kActionSize ||
+        history_length != 5U || action_size != kActionSize ||
         input_shape != std::vector<std::uint32_t>{
                            1U, static_cast<std::uint32_t>(single_observation_size * history_length)} ||
         output_shape != std::vector<std::uint32_t>{
                             1U, static_cast<std::uint32_t>(kActionSize)}) {
         setError(error,
-                 "policy dimensions must be 47/[positive]/12 and input shape "
-                 "must equal single_observation_size * history_length");
+                 "SuperMimic policy dimensions must be 47/5/12 with input "
+                 "shape [1,235] and output shape [1,12]");
         return false;
     }
-    const bool is_him = policy_name == "himloco";
-    const auto& expected_terms = is_him ? kHimObservationTerms : kSuperMimicObservationTerms;
-    if (is_him && history_order != HistoryOrder::FrameMajorCurrentFirst) {
-        setError(error, "HIM policy requires history_order frame_major_current_first");
+    if (history_order != HistoryOrder::FrameMajorOldestFirst) {
+        setError(error, "SuperMimic policy requires history_order frame_major_oldest_first");
         return false;
     }
-    if (observation_terms.size() != expected_terms.size() ||
-        !std::equal(observation_terms.begin(), observation_terms.end(), expected_terms.begin())) {
-        setError(error, is_him
-                 ? "HIM observation_terms are invalid"
-                 : "SuperMimic observation_terms are invalid");
+    if (observation_terms.size() != kSuperMimicObservationTerms.size() ||
+        !std::equal(observation_terms.begin(), observation_terms.end(),
+                    kSuperMimicObservationTerms.begin())) {
+        setError(error, "SuperMimic observation_terms are invalid");
         return false;
     }
 

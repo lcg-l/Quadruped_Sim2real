@@ -15,7 +15,7 @@ namespace quadruped_deploy
 {
 
 // 与 quadruped_policy 对应的固定大小策略输入约定，避免依赖策略库或 RKNN。
-inline constexpr std::size_t kObsInputSize = 282U;
+inline constexpr std::size_t kObsInputSize = 235U;
 inline constexpr std::size_t kObsActionSize = 12U;
 inline constexpr std::size_t kObsJointCount = 12U;
 
@@ -37,7 +37,7 @@ struct ObsRecord
 
 inline constexpr std::size_t kObsRecordBytes =
     sizeof(std::uint64_t) * 2U + sizeof(std::uint32_t) * 2U + sizeof(double) * 3U +
-    sizeof(float) * (kObsInputSize + kObsActionSize * 2U + kObsJointCount);
+    sizeof(float) * (kObsInputSize + kObsActionSize * 2U + kObsJointCount) + sizeof(std::uint32_t);
 
 static_assert(sizeof(ObsRecord) == kObsRecordBytes,
               "ObsRecord must serialize without hidden padding");
@@ -56,7 +56,7 @@ public:
         double max_storage_gb{0.5};            // 观测日志目录的容量预算；0 表示完全不清理旧日志。
         double flush_interval_seconds{0.1};    // 空闲时写线程的唤醒间隔。
         std::size_t batch_size{64U};           // 繁忙时每次唤醒处理的记录数。
-        std::size_t queue_capacity{4096U};     // 环形缓冲区槽位数（每条 1320 字节时约 5.4 MB）。
+        std::size_t queue_capacity{4096U};     // 环形缓冲区槽位数（每条 1136 字节时约 4.7 MB）。
         double max_file_gb{0.0};               // 0 表示根据 max_storage_gb 推导。
     };
 

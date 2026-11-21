@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Contracts and file helpers for the RI-4438 Flip Tracking policy.
 
-This module deliberately has no dependency on the HIM conversion contract in
+This module deliberately has no dependency on the locomotion conversion tools in
 ``../locomotion``. It describes the source model, its action-only
 deployment graph, and the reference frames consumed outside the RKNN graph.
 """

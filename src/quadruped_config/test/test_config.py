@@ -45,3 +45,5 @@ def test_collection_requires_name_when_multiple_profiles_exist(tmp_path):
 def test_concrete_root_does_not_append_a_second_profile_name():
     paths = resolve_robot_paths(ROOT / 'robot' / 'ri_4530', 'ri_4530')
     assert paths.root == ROOT / 'robot' / 'ri_4530'
+    assert paths.trot_policy == paths.root / 'policy' / 'locomotion' / 'trot' / 'config.yaml'
+    assert paths.run_policy == paths.root / 'policy' / 'locomotion' / 'run' / 'config.yaml'

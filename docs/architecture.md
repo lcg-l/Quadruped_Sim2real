@@ -13,11 +13,11 @@
 | `config/` | 所有机器人共享的设备、关节、安全和手柄配置 |
 | `robot/<robot>/hardware/` | 电机类型、CAN 拓扑、PD 参数 |
 | `robot/<robot>/software/` | 零位、坐姿、关节限位和循环频率 |
-| `robot/<robot>/policy/locomotion/` | HIM/RUN profile 和模型 |
+| `robot/<robot>/policy/locomotion/` | trot/run SuperMimic profile 和模型 |
 | `robot/<robot>/policy/flips/` | Flip Tracking profile、模型和参考数据 |
 | `src/quadruped_deploy/` | 主部署节点、launch、手柄适配和观测日志 |
 | `src/quadruped_fsm/` | 与 ROS/硬件无关的状态机和姿态插值 |
-| `src/quadruped_policy/` | 47 维观测、历史拼接、HIM CPU ONNX/NPU RKNN runner |
+| `src/quadruped_policy/` | 47 维观测、历史拼接、SuperMimic CPU ONNX/NPU RKNN runner |
 | `src/quadruped_flip_policy/` | Flip 69 维观测和独立 RKNN runner |
 | `src/livelybot_serial/` | UART、CAN board/port/motor 和电机反馈 |
 | `src/livelybot_bringup/` | 电机反馈和调零工具 |
@@ -32,7 +32,7 @@
 Yesense IMU ─────┐
                  ├─> quadruped_deploy_node ──> RobotBackend ──> UART/CAN ──> 12 个电机
 手柄适配器 ──────┤             │                     ▲
-/cmd_vel ────────┘             ├─> HIM/RUN CPU/NPU    │
+/cmd_vel ────────┘             ├─> SuperMimic CPU/NPU    │
                                ├─> Flip RKNN         │
                                └─> 安全监视           └─ 电机反馈
 ```
@@ -42,7 +42,7 @@ Yesense IMU ─────┐
 ## 4. 控制循环
 
 - 电机目标循环：默认 `1000 Hz`。
-- HIM/RUN 策略循环：默认 `50 Hz`。
+- SuperMimic 策略循环：默认 `50 Hz`。
 - Flip Tracking 循环：默认 `50 Hz`。
 - 安全监视循环：默认 `50 Hz`。
 - 站立和趴下姿态插值：默认各 `3 s`。
@@ -57,9 +57,9 @@ Yesense IMU ─────┐
 
 ## 6. 策略接口
 
-HIM/RUN 使用单帧 47 维观测，拼接 6 帧得到 `[1,282]` 输入，网络输出为 `[1,12]` 动作。关节顺序固定为 `FL、FR、RL、RR`，每条腿为 `hip、thigh、calf`。
+SuperMimic 使用单帧 47 维观测，按 oldest-first 拼接 5 帧得到 `[1,235]` 输入，网络输出为 `[1,12]` 动作。关节顺序固定为 `FL、FR、RL、RR`，每条腿为 `hip、thigh、calf`。
 
-Flip Tracking 是独立策略，输入为 `[1,69]`，输出为 `[1,12]`，参考 CSV 包含 131 帧，运行频率为 `50 Hz`。它不复用 HIM/RUN 的 282 维输入合同。
+Flip Tracking 是独立策略，输入为 `[1,69]`，输出为 `[1,12]`，参考 CSV 包含 131 帧，运行频率为 `50 Hz`。它不复用 SuperMimic 的 235 维输入合同。
 
 ## 7. 策略运行时
 
@@ -79,7 +79,7 @@ RKNN 运行库面向 RK3588/aarch64；CPU 后端通过工作区的 `onnx_runtime
 ONNX Runtime C++ API 和运行库。
 
 后端选择的作用范围需要明确区分：`./scripts/deploy.sh cpu|npu` 只选择
-`quadruped_policy` 的 locomotion/HIM/RUN runner。`quadruped_flip_policy` 是独立包，当前
+`quadruped_policy` 的 locomotion/SuperMimic runner。`quadruped_flip_policy` 是独立包，当前
 只支持 RKNN，FLIP 使用的方向模型仍为 `backflip.rknn`、`frontflip.rknn`、`leftflip.rknn`
 和 `rightflip.rknn`。因此 CPU 启动模式实际是“RL 使用 CPU、FLIP 仍使用 NPU”，不是整套
 策略都切换到 CPU。IMU 由 `yesense_imu` 独立节点采集，也不属于 CPU/NPU 推理后端。

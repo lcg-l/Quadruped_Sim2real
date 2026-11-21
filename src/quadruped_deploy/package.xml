@@ -2,7 +2,7 @@
 <package format="3">
   <name>quadruped_deploy</name>
   <version>0.1.0</version>
-  <description>ROS 2 RI-4530/RI-5036 deployment coordinator for the HIM policy and lifecycle FSM.</description>
+  <description>ROS 2 RI-4530 deployment coordinator for SuperMimic policies and the lifecycle FSM.</description>
   <maintainer email="dev@example.com">dev</maintainer>
   <license>MIT</license>
   <buildtool_depend>ament_cmake</buildtool_depend>

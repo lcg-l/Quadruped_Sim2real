@@ -8,21 +8,14 @@
 namespace quadruped_policy
 {
 
-// 严格按照 RI-4530/RI-5036 HIM 环境合同构造策略观测帧。此类不归一化、不裁剪，也不添加训练噪声；导出的 ONNX 图自带观测归一化。
+// 严格按照 RI-4530 SuperMimic 环境合同构造策略观测帧。此类不归一化、不裁剪，也不添加训练噪声；导出的 ONNX 图自带观测归一化。
 class ObservationBuilder
 {
 public:
-    enum class Layout : unsigned char
-    {
-        Him,
-        SuperMimic,
-    };
-
     explicit ObservationBuilder(
         float phase_period_seconds = kPhasePeriodSeconds,
         float moving_command_threshold = kMovingCommandThreshold,
-        JointArray default_joint_position = kDefaultJointPosition,
-        Layout layout = Layout::Him);
+        JointArray default_joint_position = kDefaultJointPosition);
 
     ObservationFrame build(const ObservationInput& input) const;
 
@@ -45,7 +38,6 @@ private:
     float phase_period_seconds_;
     float moving_command_threshold_;
     JointArray default_joint_position_;
-    Layout layout_;
 };
 
 }  // 命名空间结束：quadruped_policy

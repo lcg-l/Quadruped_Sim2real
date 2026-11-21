@@ -1,4 +1,4 @@
-policy_name: ri_4438_bound_running_supermimic
+policy_name: run_supermimic
 contract_version: 1
 
 input_name: obs_history

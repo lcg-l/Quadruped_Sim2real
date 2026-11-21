@@ -61,7 +61,7 @@ source install/setup.bash
 
 CPU 方式要求构建时启用工作区的 `onnx_runtime` ROS 包；后端不会在加载失败时静默切换到另一种方式。
 
-这里的后端选择只作用于 locomotion/HIM/RUN 策略：
+这里的后端选择只作用于 locomotion/SuperMimic 策略：
 
 | 启动参数 | locomotion/RL | FLIP Tracking | IMU |
 | --- | --- | --- | --- |

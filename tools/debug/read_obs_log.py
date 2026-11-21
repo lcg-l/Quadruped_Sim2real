@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """读取 quadruped_deploy_node 写出的 Sim2Real 观测日志。
-文件是自描述二进制容器：偏移 0 为 8 字节魔数 S2ROBS01；偏移 8 为小端 uint32 头长度；偏移 12 为包含来源与记录布局的 JSON 头；之后为每条固定 1320 字节的记录。正常关闭时写入 JSON 尾部，最后 4 字节为小端 uint32 尾部长度。
+文件是自描述二进制容器：偏移 0 为 8 字节魔数 S2ROBS01；偏移 8 为小端 uint32 头长度；偏移 12 为包含来源与记录布局的 JSON 头；之后为每条固定 1140 字节的记录。正常关闭时写入 JSON 尾部，最后 4 字节为小端 uint32 尾部长度。
 SIGKILL 结束的运行没有尾部，但最后一个不完整记录之前的完整记录仍可恢复。
 用法：
-    python3 tools/debug/read_obs_log.py ~/sim2real_logs/obs/himloco-2026-09-24-17-44-45.obslog
+    python3 tools/debug/read_obs_log.py ~/sim2real_logs/obs/trot_supermimic-2026-11-22-12-00-00.obslog
     python3 tools/debug/read_obs_log.py <log> --npz /tmp/run.npz
     python3 tools/debug/read_obs_log.py --list ~/sim2real_logs/obs"""
 from __future__ import annotations
@@ -30,12 +30,12 @@ RECORD_FIELDS = [
     ("policy_time", "<f8"),
     ("monotonic_time", "<f8"),
     ("inference_ms", "<f8"),
-    ("policy_input", "<f4", 282),
+    ("policy_input", "<f4", 235),
     ("raw_action", "<f4", 12),
     ("limited_action", "<f4", 12),
     ("joint_target", "<f4", 12),
 ]
-RECORD_BYTES = 1320
+RECORD_BYTES = 1136
 
 # 对应 src/quadruped_fsm/include/quadruped_fsm/fsm_types.h 中的 ControlState。只有 RL_ACTIVE 产生观测记录。
 FSM_STATES = {
@@ -59,7 +59,7 @@ def build_record_dtype():
         else:
             name, kind = field
             fields.append((name, kind))
-    dtype = np.dtype(fields)
+    dtype = np.dtype(fields, align=True)
     if dtype.itemsize != RECORD_BYTES:
         raise RuntimeError(
             "record dtype is %d bytes but the format defines %d"

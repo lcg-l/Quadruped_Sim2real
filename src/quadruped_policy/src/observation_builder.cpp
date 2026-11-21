@@ -36,12 +36,10 @@ void setError(std::string* error, const char* message)
 
 ObservationBuilder::ObservationBuilder(float phase_period_seconds,
                                        float moving_command_threshold,
-                                       JointArray default_joint_position,
-                                       const Layout layout)
+                                       JointArray default_joint_position)
     : phase_period_seconds_(phase_period_seconds),
       moving_command_threshold_(moving_command_threshold),
-      default_joint_position_(default_joint_position),
-      layout_(layout)
+      default_joint_position_(default_joint_position)
 {
     if (!std::isfinite(static_cast<double>(phase_period_seconds_)) ||
         phase_period_seconds_ <= 0.0F) {
@@ -99,28 +97,17 @@ bool ObservationBuilder::tryBuild(const ObservationInput& input,
         phase_cos = std::cos(angle);
     }
 
-    // HIM 与 SuperMimic 的单帧字段顺序不同；两者都使用同一份原始传感器快照。
+    // SuperMimic 单帧布局：角速度、投影重力、关节位置、关节速度、上一动作、指令、相位。
     copyArray(input.base_angular_velocity, frame, 0);
     copyArray(input.projected_gravity, frame, 3);
-    if (layout_ == Layout::Him) {
-        copyArray(input.command, frame, 6);
-        frame[9] = phase_sin;
-        frame[10] = phase_cos;
-        for (std::size_t i = 0U; i < kNumJoints; ++i) {
-            frame[11U + i] = input.joint_position[i] - default_joint_position_[i];
-            frame[23U + i] = input.joint_velocity[i];
-            frame[35U + i] = input.last_action[i];
-        }
-    } else {
-        for (std::size_t i = 0U; i < kNumJoints; ++i) {
-            frame[6U + i] = input.joint_position[i] - default_joint_position_[i];
-            frame[18U + i] = input.joint_velocity[i];
-            frame[30U + i] = input.last_action[i];
-        }
-        copyArray(input.command, frame, 42);
-        frame[45] = phase_sin;
-        frame[46] = phase_cos;
+    for (std::size_t i = 0U; i < kNumJoints; ++i) {
+        frame[6U + i] = input.joint_position[i] - default_joint_position_[i];
+        frame[18U + i] = input.joint_velocity[i];
+        frame[30U + i] = input.last_action[i];
     }
+    copyArray(input.command, frame, 42);
+    frame[45] = phase_sin;
+    frame[46] = phase_cos;
 
     if (!allFinite(frame)) {
         setError(error, "constructed observation contains a non-finite value");

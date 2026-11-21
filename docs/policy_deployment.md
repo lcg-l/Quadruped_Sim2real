@@ -34,7 +34,7 @@ robot/<robot>/policy/flips/
 
 运行时模型路径由 launch 根据 `robot_root` 注入，不再从旧的仓库根 `policy/` 目录读取。
 
-## 2. Locomotion/HIM 转换
+## 2. Locomotion/SuperMimic 模型
 
 入口脚本：
 
@@ -45,11 +45,11 @@ tools/model_convert/locomotion/convert_model.sh
 该流程检查 ONNX、profile、输入输出名称、数据类型和固定形状，并生成面向 RK3588 的 RKNN。默认输入输出合同为：
 
 ```text
-obs_history: float32 [1,282]
+obs_history: float32 [1,235]
 actions:     float32 [1,12]
 ```
 
-282 维由 6 帧、每帧 47 维组成，历史顺序为 `frame_major_current_first`。动作按共享默认姿态和动作缩放转换为 12 个目标关节角。
+235 维由 5 帧、每帧 47 维组成，历史顺序为 `frame_major_oldest_first`。动作按共享默认姿态和动作缩放转换为 12 个目标关节角。
 
 常用检查：
 
@@ -88,7 +88,7 @@ python3 tools/model_convert/flips/npz_to_csv.py \
 
 ### 4.1 Locomotion 与 FLIP 的后端边界
 
-部署入口的 `cpu|npu` 参数只控制 locomotion/HIM/RUN 模型：
+部署入口的 `cpu|npu` 参数只控制 locomotion/SuperMimic 模型：
 
 - `cpu` 加载 `policy.onnx`，通过 `onnx_runtime` 在 CPU 上推理。
 - `npu` 加载 `policy.rknn`，通过 `rknn_runtime` 在 NPU 上推理。
@@ -101,7 +101,7 @@ locomotion 和 FLIP 都以配置中的 `50 Hz` 运行。CPU 模式下 locomotion
 异常不能直接归因于 CPU locomotion 推理，应单独检查 FLIP RKNN 模型加载、参考轨迹、IMU
 姿态连续性和电机反馈。
 
-两种策略均使用 12 关节顺序：`FL、FR、RL、RR`，每条腿为 `hip、thigh、calf`。HIM 与 Flip 的动作都必须经过关节限位、目标有效性和后端发送检查。
+两种策略均使用 12 关节顺序：`FL、FR、RL、RR`，每条腿为 `hip、thigh、calf`。SuperMimic 与 Flip 的动作都必须经过关节限位、目标有效性和后端发送检查。
 
 Flip 的状态入口、完成后的返回路径以及安全 gate 见 [FSM 状态机逻辑](fsm.md)；模型缺失、参考文件缺失或 runner 初始化失败时，部署层不会接受对应方向的动作请求。
 

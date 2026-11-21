@@ -7,7 +7,7 @@
 
 - `quadruped_deploy`：高层部署节点、控制循环、FSM 协调、策略调用和运行时日志。
 - `quadruped_fsm`：与 ROS、硬件和策略运行时无关的状态机、手柄事件解释和姿态插值库。
-- `quadruped_policy`：locomotion/HIM 策略的观测构造、历史帧和 ONNX/RKNN runner。
+- `quadruped_policy`：locomotion/SuperMimic 策略的观测构造、历史帧和 ONNX/RKNN runner。
 - `quadruped_flip_policy`：Flip 策略 runner。
 - `livelybot_serial`：UART/CAN、电机拓扑、反馈缓存和电机命令传输。
 - `livelybot_bringup`：外部硬件库提供的电机反馈和调零工具入口，不要随意修改其源码或 launch 契约。
