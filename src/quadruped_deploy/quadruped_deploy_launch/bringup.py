@@ -20,6 +20,7 @@ def make_launch(mode):
         'config_root': PathJoinSubstitution([FindPackageShare('quadruped_deploy'), 'config']),
         'robot_root': PathJoinSubstitution([FindPackageShare('quadruped_deploy'), 'robot', 'ri_4530']),
         'policy_name': 'himloco',
+        'run_policy_name': 'ri_4438_bound_running_supermimic',
         # The embedded SDK cannot report the motor model yet, so selection is
         # explicit. Keep the newer robot as the safe default.
         'robot_name': 'ri_4530',
@@ -35,8 +36,10 @@ def make_launch(mode):
     if mode == 'deploy':
         defaults.update({
             'policy_config_path': PathJoinSubstitution([robot_root, 'policy', 'locomotion', 'config.yaml']),
+            'run_policy_config_path': '',
             'policy_backend': 'npu',
             'policy_model_path': '',
+            "run_policy_model_path": "",
             'front_flip_enabled': 'false',
             'obs_logging_enabled': 'true',
             'obs_logging_save_path': os.path.expanduser('~/sim2real_logs'),
@@ -55,12 +58,14 @@ def make_launch(mode):
             values['hardware_config_path'] = str(robot_paths.hardware)
         if mode == 'deploy':
             values['software_config_path'] = str(robot_paths.software)
-            values['policy_config_path'] = str(robot_paths.locomotion_policy)
+            values['policy_config_path'] = str(robot_paths.root / 'policy' / 'locomotion' / 'trot' / 'config.yaml')
+            values['run_policy_config_path'] = str(robot_paths.root / 'policy' / 'locomotion' / 'run' / 'config.yaml')
             values['flip_policy_dir'] = str(robot_paths.flip_policy.parent)
             values['flip_policy_config_path'] = str(robot_paths.flip_policy)
             values['policy_model_path'] = values['policy_model_path'] or str(
-                robot_paths.root / 'policy' / 'locomotion' /
+                robot_paths.root / 'policy' / 'locomotion' / 'trot' /
                 ('policy.onnx' if values['policy_backend'].lower() == 'cpu' else 'policy.rknn'))
+            values['run_policy_model_path'] = str(robot_paths.root / 'policy' / 'locomotion' / 'run' / ('policy.onnx' if values['policy_backend'].lower() == 'cpu' else 'policy.rknn'))
             values['flip_policy_model_path'] = str(robot_paths.root / 'policy' / 'flips' / 'flip.rknn')
             values['flip_reference_path'] = str(robot_paths.root / 'policy' / 'flips' / 'backflip_reference.csv')
         values['config_root'] = str(Path(values['config_root']))
@@ -101,8 +106,9 @@ def make_launch(mode):
                       values['hardware_config_path'],
                       values['software_config_path'],
                       values['joy_config_path'])}
-            for key in ('policy_name', 'policy_backend', 'policy_config_path', 'policy_model_path',
-                        'flip_policy_dir', 'flip_policy_model_path', 'flip_reference_path'):
+            for key in ('policy_name', 'run_policy_name', 'policy_backend', 'policy_config_path',
+                        'run_policy_config_path', 'policy_model_path',
+                        'run_policy_model_path', 'flip_policy_dir', 'flip_policy_model_path', 'flip_reference_path'):
                 params[key] = values[key]
             params['flip_policy_config_path'] = values['flip_policy_config_path']
             params.update({

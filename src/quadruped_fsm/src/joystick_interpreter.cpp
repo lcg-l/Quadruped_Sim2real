@@ -87,15 +87,15 @@ ControlEvent JoystickInterpreter::update(const JoystickSnapshot& snapshot) noexc
         return ControlEvent::NORMAL_STOP_REQUEST;
     }
 
-    if (!snapshot.lt_pressed || !snapshot.rt_pressed) {
-        lb_latch_ = false;
-        return ControlEvent::NONE;
-    }
-    if (snapshot.start_pressed && !suppress_start_) {
+    // 起立、RB 和翻转动作使用 LT+RT 组合键；locomotion 模式切换的 LB
+    // 需要单独可用，否则运行中无法在 trot 与 run 之间切换。
+    if (snapshot.start_pressed && snapshot.lt_pressed && snapshot.rt_pressed &&
+        !suppress_start_) {
         suppress_start_ = true;
         return ControlEvent::START_REQUEST;
     }
-    if (snapshot.rb_pressed && !suppress_rb_) {
+    if (snapshot.rb_pressed && snapshot.lt_pressed && snapshot.rt_pressed &&
+        !suppress_rb_) {
         suppress_rb_ = true;
         return ControlEvent::RB_REQUEST;
     }
@@ -105,6 +105,9 @@ ControlEvent JoystickInterpreter::update(const JoystickSnapshot& snapshot) noexc
     }
     if (!snapshot.lb_pressed) {
         lb_latch_ = false;
+    }
+    if (!snapshot.lt_pressed || !snapshot.rt_pressed) {
+        return ControlEvent::NONE;
     }
     const int faces = int(snapshot.a_pressed) + int(snapshot.b_pressed) +
                       int(snapshot.x_pressed) + int(snapshot.y_pressed);

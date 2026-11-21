@@ -36,10 +36,12 @@ void setError(std::string* error, const char* message)
 
 ObservationBuilder::ObservationBuilder(float phase_period_seconds,
                                        float moving_command_threshold,
-                                       JointArray default_joint_position)
+                                       JointArray default_joint_position,
+                                       const Layout layout)
     : phase_period_seconds_(phase_period_seconds),
       moving_command_threshold_(moving_command_threshold),
-      default_joint_position_(default_joint_position)
+      default_joint_position_(default_joint_position),
+      layout_(layout)
 {
     if (!std::isfinite(static_cast<double>(phase_period_seconds_)) ||
         phase_period_seconds_ <= 0.0F) {
@@ -78,14 +80,11 @@ bool ObservationBuilder::tryBuild(const ObservationInput& input,
         return false;
     }
 
-    // 策略观测项顺序是接口约定。显式保留这些偏移，不从可配置项列表推导。
-    copyArray(input.base_angular_velocity, frame, 0);
-    copyArray(input.projected_gravity, frame, 3);
-    copyArray(input.command, frame, 6);
-
     const float command_magnitude =
         std::hypot(input.command[0], input.command[1]) +
         std::fabs(input.command[2]);
+    float phase_sin = 0.0F;
+    float phase_cos = 0.0F;
     if (command_magnitude > moving_command_threshold_) {
         // 使用 fmod 而不是整数步计数，使回放调用者可传入测得的已运行时间；同时将负回放时间归一化到 [0, period)。
         double phase_time =
@@ -96,17 +95,31 @@ bool ObservationBuilder::tryBuild(const ObservationInput& input,
         }
         const float angle = static_cast<float>(
             kTwoPi * phase_time / static_cast<double>(phase_period_seconds_));
-        frame[9] = std::sin(angle);
-        frame[10] = std::cos(angle);
-    } else {
-        frame[9] = 0.0F;
-        frame[10] = 0.0F;
+        phase_sin = std::sin(angle);
+        phase_cos = std::cos(angle);
     }
 
-    for (std::size_t i = 0; i < kNumJoints; ++i) {
-        frame[11 + i] = input.joint_position[i] - default_joint_position_[i];
-        frame[23 + i] = input.joint_velocity[i];
-        frame[35 + i] = input.last_action[i];
+    // HIM 与 SuperMimic 的单帧字段顺序不同；两者都使用同一份原始传感器快照。
+    copyArray(input.base_angular_velocity, frame, 0);
+    copyArray(input.projected_gravity, frame, 3);
+    if (layout_ == Layout::Him) {
+        copyArray(input.command, frame, 6);
+        frame[9] = phase_sin;
+        frame[10] = phase_cos;
+        for (std::size_t i = 0U; i < kNumJoints; ++i) {
+            frame[11U + i] = input.joint_position[i] - default_joint_position_[i];
+            frame[23U + i] = input.joint_velocity[i];
+            frame[35U + i] = input.last_action[i];
+        }
+    } else {
+        for (std::size_t i = 0U; i < kNumJoints; ++i) {
+            frame[6U + i] = input.joint_position[i] - default_joint_position_[i];
+            frame[18U + i] = input.joint_velocity[i];
+            frame[30U + i] = input.last_action[i];
+        }
+        copyArray(input.command, frame, 42);
+        frame[45] = phase_sin;
+        frame[46] = phase_cos;
     }
 
     if (!allFinite(frame)) {

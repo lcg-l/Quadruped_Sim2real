@@ -12,10 +12,17 @@ namespace quadruped_policy
 class ObservationBuilder
 {
 public:
+    enum class Layout : unsigned char
+    {
+        Him,
+        SuperMimic,
+    };
+
     explicit ObservationBuilder(
         float phase_period_seconds = kPhasePeriodSeconds,
         float moving_command_threshold = kMovingCommandThreshold,
-        JointArray default_joint_position = kDefaultJointPosition);
+        JointArray default_joint_position = kDefaultJointPosition,
+        Layout layout = Layout::Him);
 
     ObservationFrame build(const ObservationInput& input) const;
 
@@ -38,6 +45,7 @@ private:
     float phase_period_seconds_;
     float moving_command_threshold_;
     JointArray default_joint_position_;
+    Layout layout_;
 };
 
 }  // 命名空间结束：quadruped_policy

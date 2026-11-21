@@ -541,7 +541,7 @@ public:
         }
         try {
             const std::array<std::int64_t, 2U> shape = {
-                1, static_cast<std::int64_t>(kPolicyInputSize)};
+                1, static_cast<std::int64_t>(input.size())};
             Ort::MemoryInfo memory_info = Ort::MemoryInfo::CreateCpu(
                 OrtArenaAllocator, OrtMemTypeDefault);
             Ort::Value input_tensor = Ort::Value::CreateTensor<float>(
@@ -671,8 +671,7 @@ bool RknnPolicyRunner::validateContract(const ModelTensorContract& contract,
                  "policy tensor names must be obs_history and actions");
         return false;
     }
-    const std::vector<std::uint32_t> expected_input = {
-        1U, static_cast<std::uint32_t>(kPolicyInputSize)};
+    const std::vector<std::uint32_t> expected_input = contract.input.dimensions;
     const std::vector<std::uint32_t> expected_output = {
         1U, static_cast<std::uint32_t>(kActionSize)};
     if (contract.input.dimensions != expected_input) {
@@ -681,11 +680,6 @@ bool RknnPolicyRunner::validateContract(const ModelTensorContract& contract,
     }
     if (contract.output.dimensions != expected_output) {
         setError(error, "policy output shape must be [1,12]");
-        return false;
-    }
-    if (contract.input.element_count != 0 &&
-        contract.input.element_count != kPolicyInputSize) {
-        setError(error, "policy input element count must be 282");
         return false;
     }
     if (contract.output.element_count != 0 &&
@@ -784,6 +778,10 @@ bool RknnPolicyRunner::tryInfer(const PolicyInput& input,
     }
     if (!allFinite(input)) {
         setError(error, "policy input contains a non-finite value");
+        return false;
+    }
+    if (contract_.input.element_count != input.size()) {
+        setError(error, "policy input length does not match loaded model contract");
         return false;
     }
     if (!backend_) {

@@ -54,8 +54,6 @@ namespace
 using JointArray = std::array<double, kMotorCount>;
 static_assert(ObservationSynchronizer::kJointCount == kMotorCount,
               "observation synchronization must cover every motor");
-static_assert(kObsInputSize == quadruped_policy::kPolicyInputSize,
-              "observation log input width must match the actor input contract");
 static_assert(kObsActionSize == quadruped_policy::kActionSize,
               "observation log action width must match the action contract");
 static_assert(kObsJointCount == kCommandJointCount,
@@ -220,6 +218,9 @@ struct DeployConfig
     std::string policy_name;
     std::string policy_config_path;
     std::string policy_model_path;
+    std::string run_policy_name;
+    std::string run_policy_config_path;
+    std::string run_policy_model_path;
     std::string flip_policy_dir;
     std::string flip_policy_model_path;
     std::string flip_reference_path;
@@ -352,14 +353,18 @@ struct DeployConfig
         quadruped_common::param(nh, "policy_name", policy_name, std::string());
         quadruped_common::param(nh, "policy_config_path", policy_config_path, std::string());
         quadruped_common::param(nh, "policy_model_path", policy_model_path, std::string());
+        quadruped_common::param(nh, "run_policy_name", run_policy_name, std::string());
+        quadruped_common::param(nh, "run_policy_config_path", run_policy_config_path, std::string());
+        quadruped_common::param(nh, "run_policy_model_path", run_policy_model_path, std::string());
         quadruped_common::param(nh, "flip_policy_dir", flip_policy_dir, std::string());
         quadruped_common::param(nh, "flip_policy_model_path", flip_policy_model_path, std::string());
         quadruped_common::param(nh, "flip_reference_path", flip_reference_path, std::string());
         quadruped_common::param(nh, "flip_policy_config_path", flip_policy_config_path, std::string());
         if (policy_name.empty() || policy_config_path.empty() ||
-            policy_model_path.empty()) {
-            RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"), "[Config] policy_name, policy_config_path, "
-                      "and policy_model_path are required");
+            policy_model_path.empty() || run_policy_name.empty() ||
+            run_policy_config_path.empty() || run_policy_model_path.empty()) {
+            RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"),
+                         "[Config] trot/run policy names, configs, and models are required");
             return false;
         }
         const std::string model_extension =
@@ -613,6 +618,22 @@ public:
                       policy_error.c_str());
             return false;
         }
+        if (!quadruped_policy::PolicyProfile::load(
+                config_.run_policy_config_path, config_.run_policy_name,
+                run_policy_profile_, &policy_error)) {
+            RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"),
+                         "[Config] run policy profile rejected: %s",
+                         policy_error.c_str());
+            return false;
+        }
+        run_policy_profile_.default_joint_position = policy_profile_.default_joint_position;
+        run_policy_profile_.action_scale = policy_profile_.action_scale;
+        if (!run_policy_profile_.validate(&policy_error)) {
+            RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"),
+                         "[Config] run policy profile rejected after hardware defaults: %s",
+                         policy_error.c_str());
+            return false;
+        }
 
         if (config_.flip_policy_dir.empty() && !config_.flip_policy_model_path.empty()) {
             config_.flip_policy_dir = std::filesystem::path(config_.flip_policy_model_path).parent_path().string();
@@ -679,7 +700,16 @@ public:
         }
         observation_builder_ = quadruped_policy::ObservationBuilder(
             policy_profile_.phase_period_seconds,
-            policy_profile_.moving_command_threshold, policy_default);
+            policy_profile_.moving_command_threshold, policy_default,
+            quadruped_policy::ObservationBuilder::Layout::Him);
+        run_observation_builder_ = quadruped_policy::ObservationBuilder(
+            run_policy_profile_.phase_period_seconds,
+            run_policy_profile_.moving_command_threshold, policy_default,
+            quadruped_policy::ObservationBuilder::Layout::SuperMimic);
+        policy_history_ = quadruped_policy::ObservationHistory(
+            policy_profile_.history_length);
+        run_policy_history_ = quadruped_policy::ObservationHistory(
+            run_policy_profile_.history_length);
 
         SafetyMonitorConfig safety_config{};
         safety_config.imu_timeout_seconds = config_.imu_timeout;
@@ -730,6 +760,22 @@ public:
             policy_ready_.store(false);
             RCLCPP_WARN(rclcpp::get_logger("quadruped_deploy"), "[Deploy] policy unavailable (%s); node will remain "
                      "usable outside RL", policy_error.c_str());
+        }
+
+        run_policy_ = quadruped_policy::RknnPolicyRunner(
+            quadruped_policy::makePolicyBackend(config_.policy_backend));
+        if (run_policy_.load(config_.run_policy_model_path, run_policy_profile_, &policy_error)) {
+            run_policy_ready_.store(true);
+            RCLCPP_INFO(rclcpp::get_logger("quadruped_deploy"),
+                        "[Deploy] run policy '%s' loaded (%zu dims, %zu frames): %s",
+                        config_.run_policy_name.c_str(),
+                        run_policy_profile_.single_observation_size * run_policy_profile_.history_length,
+                        run_policy_profile_.history_length,
+                        config_.run_policy_model_path.c_str());
+        } else {
+            run_policy_ready_.store(false);
+            RCLCPP_WARN(rclcpp::get_logger("quadruped_deploy"),
+                        "[Deploy] run policy unavailable: %s", policy_error.c_str());
         }
 
         // 未加载策略时没有观测可记录，创建空文件只会干扰日志目录。
@@ -913,7 +959,8 @@ private:
         input.interpolation_finished = false;
         input.joystick_fresh = joystick_fresh_.load();
         input.actuation_permitted = config_.actuationPermitted();
-        input.run_permitted = policy_ready_.load() && config_.rlPermitted();
+        input.trot_permitted = policy_ready_.load() && config_.rlPermitted();
+        input.run_permitted = run_policy_ready_.load() && config_.rlPermitted();
         input.controlled_stop_permitted = input.actuation_permitted &&
             input.motor_feedback_healthy && input.imu_healthy;
         if (input.controlled_stop_permitted) {
@@ -946,7 +993,7 @@ private:
                             "[Flip] requested direction policy is unavailable");
                 return;
             }
-            if (state() != quadruped_fsm::ControlState::RL_ACTIVE) return;
+            if (state() != quadruped_fsm::ControlState::RL_ACTIVE && state() != quadruped_fsm::ControlState::RUN_ACTIVE) return;
             std::lock_guard<std::mutex> lock(imu_mutex_);
             const double speed = std::hypot(std::hypot(angular_velocity_[0], angular_velocity_[1]), angular_velocity_[2]);
             if (!config_.rlPermitted() || projected_gravity_[2] > -0.94 || speed > 1.5) {
@@ -972,10 +1019,9 @@ private:
                               "verification gate is not ready");
             return;
         }
-        const bool custom_action = state() == quadruped_fsm::ControlState::RL_ACTIVE &&
+        const bool custom_action = (state() == quadruped_fsm::ControlState::RL_ACTIVE || state() == quadruped_fsm::ControlState::RUN_ACTIVE) &&
             (event == quadruped_fsm::ControlEvent::START_REQUEST ||
-             event == quadruped_fsm::ControlEvent::RB_REQUEST ||
-             event == quadruped_fsm::ControlEvent::LB_REQUEST);
+             event == quadruped_fsm::ControlEvent::RB_REQUEST);
         if (custom_action) {
             RCLCPP_WARN_THROTTLE(rclcpp::get_logger("quadruped_deploy"),
                                  quadruped_common::steady_clock(), 1000,
@@ -986,6 +1032,15 @@ private:
         {
             std::lock_guard<std::mutex> lock(fsm_mutex_);
             output = fsm_.handle(event, fsmInput());
+        }
+        if (event == quadruped_fsm::ControlEvent::LB_REQUEST &&
+            !output.state_changed) {
+            const auto input = fsmInput();
+            RCLCPP_WARN(rclcpp::get_logger("quadruped_deploy"),
+                        "[FSM] LB ignored in %s (trot_permitted=%s, run_permitted=%s)",
+                        quadruped_fsm::controlStateName(state()),
+                        input.trot_permitted ? "true" : "false",
+                        input.run_permitted ? "true" : "false");
         }
         applyFsmOutput(output);
     }
@@ -1069,6 +1124,7 @@ private:
             {
                 std::lock_guard<std::mutex> lock(policy_mutex_);
                 policy_history_.clear();
+                run_policy_history_.clear();
                 last_action_.fill(0.0F);
                 policy_elapsed_seconds_ = 0.0;
                 policy_context_generation_ = output.generation;
@@ -1149,6 +1205,7 @@ private:
     {
         std::lock_guard<std::mutex> lock(policy_mutex_);
         policy_history_.clear();
+        run_policy_history_.clear();
         last_action_.fill(0.0F);
         policy_elapsed_seconds_ = 0.0;
         policy_context_generation_ = generation;
@@ -1633,6 +1690,7 @@ private:
                     }
                     break;
                 case quadruped_fsm::ControlState::RL_ACTIVE:
+                case quadruped_fsm::ControlState::RUN_ACTIVE:
                     {
                         std::lock_guard<std::mutex> lock(target_mutex_);
                         target = target_;
@@ -1792,15 +1850,16 @@ private:
         config.max_storage_gb = config_.obs_logging_max_storage_gb;
 
         ObsRecorder::Provenance provenance;
-        provenance.policy_name = config_.policy_name;
-        provenance.model_path = config_.policy_model_path;
-        provenance.config_path = config_.policy_config_path;
+        provenance.policy_name = config_.policy_name + "+" + config_.run_policy_name;
+        provenance.model_path = config_.policy_model_path + ";" + config_.run_policy_model_path;
+        provenance.config_path = config_.policy_config_path + ";" + config_.run_policy_config_path;
         provenance.history_length = policy_profile_.history_length;
         provenance.single_observation_size =
             policy_profile_.single_observation_size;
         provenance.action_size = policy_profile_.action_size;
-        provenance.history_order =
-            quadruped_policy::historyOrderName(policy_profile_.history_order);
+        provenance.history_order = std::string(
+            quadruped_policy::historyOrderName(policy_profile_.history_order)) + ";" +
+            quadruped_policy::historyOrderName(run_policy_profile_.history_order);
         provenance.action_scale.assign(policy_profile_.action_scale.begin(),
                                        policy_profile_.action_scale.end());
         provenance.default_joint_position.assign(
@@ -1947,7 +2006,10 @@ private:
         record.policy_time = policy_time;
         record.monotonic_time = observation_used_at;
         record.inference_ms = inference_seconds * 1000.0;
-        for (std::size_t i = 0U; i < record.policy_input.size(); ++i) {
+        record.policy_input.fill(0.0F);
+        const std::size_t input_count = std::min(
+            record.policy_input.size(), policy_input.size());
+        for (std::size_t i = 0U; i < input_count; ++i) {
             record.policy_input[i] = policy_input[i];
         }
         for (std::size_t i = 0U; i < record.raw_action.size(); ++i) {
@@ -1969,7 +2031,8 @@ private:
         const double sync_timeout = std::min(config_.motor_feedback_timeout,
                                              config_.imu_timeout);
         while (rclcpp::ok() && running_.load()) {
-            if (state() != quadruped_fsm::ControlState::RL_ACTIVE ||
+            if ((state() != quadruped_fsm::ControlState::RL_ACTIVE &&
+                state() != quadruped_fsm::ControlState::RUN_ACTIVE) ||
                 !policy_ready_.load() || !config_.rlPermitted()) {
                 rate.sleep();
                 continue;
@@ -1978,7 +2041,8 @@ private:
             const std::uint64_t generation = policy_generation_.load();
             const double policy_started = monotonicSeconds();
             std::unique_lock<std::mutex> policy_lock(policy_mutex_);
-            if (state() != quadruped_fsm::ControlState::RL_ACTIVE ||
+            if ((state() != quadruped_fsm::ControlState::RL_ACTIVE &&
+                state() != quadruped_fsm::ControlState::RUN_ACTIVE) ||
                 generation != policy_generation_.load()) {
                 policy_lock.unlock();
                 rate.sleep();
@@ -1986,6 +2050,7 @@ private:
             }
             if (policy_context_generation_ != generation) {
                 policy_history_.clear();
+                run_policy_history_.clear();
                 last_action_.fill(0.0F);
                 policy_elapsed_seconds_ = 0.0;
                 policy_context_generation_ = generation;
@@ -2004,7 +2069,8 @@ private:
                 ++sync_skips;
                 policy_lock.unlock();
                 // 仅在现有反馈超时范围内保持上一目标。不将重复或来源时间不一致的观测压入历史。
-                if (state() != quadruped_fsm::ControlState::RL_ACTIVE ||
+                if ((state() != quadruped_fsm::ControlState::RL_ACTIVE &&
+                state() != quadruped_fsm::ControlState::RUN_ACTIVE) ||
                     generation != policy_generation_.load()) {
                     rate.sleep();
                     continue;
@@ -2043,24 +2109,37 @@ private:
             }
             input.policy_time = policy_elapsed_seconds_;
 
+            const bool run_active = state() == quadruped_fsm::ControlState::RUN_ACTIVE;
+            auto& active_builder = run_active ? run_observation_builder_ : observation_builder_;
+            auto& active_history = run_active ? run_policy_history_ : policy_history_;
+            const auto& active_profile = run_active ? run_policy_profile_ : policy_profile_;
             quadruped_policy::ObservationFrame frame{};
-            if (!observation_builder_.tryBuild(input, frame, &error)) {
+            if (!active_builder.tryBuild(input, frame, &error)) {
                 policy_lock.unlock();
                 requestHardwareFault(error.empty() ? "invalid policy observation"
                                                     : error);
                 rate.sleep();
                 continue;
             }
-            if (!policy_history_.initialized()) {
-                policy_history_.reset(frame);
+            if (!active_history.initialized()) {
+                active_history.reset(frame);
             } else {
-                policy_history_.push(frame);
+                active_history.push(frame);
             }
             const quadruped_policy::PolicyInput policy_input =
-                policy_history_.flatten(policy_profile_.history_order);
+                active_history.flatten(active_profile.history_order);
             quadruped_policy::Action action{};
             const double inference_started = monotonicSeconds();
-            if (!policy_.tryInfer(policy_input, action, &error)) {
+            auto& active_policy = state() == quadruped_fsm::ControlState::RUN_ACTIVE
+                ? run_policy_ : policy_;
+            if ((state() == quadruped_fsm::ControlState::RUN_ACTIVE && !run_policy_ready_.load()) ||
+                (state() == quadruped_fsm::ControlState::RL_ACTIVE && !policy_ready_.load())) {
+                policy_lock.unlock();
+                requestHardwareFault("selected locomotion policy is unavailable");
+                rate.sleep();
+                continue;
+            }
+            if (!active_policy.tryInfer(policy_input, action, &error)) {
                 policy_lock.unlock();
                 requestHardwareFault(error.empty() ? "policy inference failed"
                                                     : error);
@@ -2074,7 +2153,8 @@ private:
                 rate.sleep();
                 continue;
             }
-            if (state() != quadruped_fsm::ControlState::RL_ACTIVE ||
+            if ((state() != quadruped_fsm::ControlState::RL_ACTIVE &&
+                state() != quadruped_fsm::ControlState::RUN_ACTIVE) ||
                 generation != policy_generation_.load()) {
                 policy_lock.unlock();
                 rate.sleep();
@@ -2090,9 +2170,9 @@ private:
             CommandJointArray action_scale{};
             for (std::size_t i = 0U; i < kMotorCount; ++i) {
                 default_position[i] = static_cast<double>(
-                    policy_profile_.default_joint_position[i]);
+                    active_profile.default_joint_position[i]);
                 action_scale[i] = static_cast<double>(
-                    policy_profile_.action_scale[i]);
+                    active_profile.action_scale[i]);
             }
             CommandAction limited_action{};
             CommandJointArray target{};
@@ -2283,11 +2363,15 @@ private:
     quadruped_fsm::JoystickInterpreter joystick_;
     quadruped_fsm::PoseInterpolator pose_interpolator_;
     quadruped_policy::ObservationBuilder observation_builder_;
+    quadruped_policy::ObservationBuilder run_observation_builder_;
     quadruped_policy::ObservationHistory policy_history_;
+    quadruped_policy::ObservationHistory run_policy_history_;
     ObservationSynchronizer observation_sync_;
     ObsRecorder obs_recorder_;
     quadruped_policy::PolicyProfile policy_profile_;
+    quadruped_policy::PolicyProfile run_policy_profile_;
     quadruped_policy::RknnPolicyRunner policy_;
+    quadruped_policy::RknnPolicyRunner run_policy_;
     quadruped_flip_policy::FlipRknnPolicyBank flip_policy_;
     std::ofstream flip_log_;
     std::string flip_log_path_;
@@ -2301,6 +2385,7 @@ private:
 
     std::atomic<bool> running_{false};
     std::atomic<bool> policy_ready_{false};
+    std::atomic<bool> run_policy_ready_{false};
     std::atomic<bool> flip_policy_ready_{false};
     std::atomic<bool> flip_motion_active_{false};
     std::atomic<int> state_snapshot_{

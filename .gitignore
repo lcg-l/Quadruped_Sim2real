@@ -3,12 +3,20 @@
 /devel/
 /install/
 /logs/
+/log/
 /.catkin_tools/
+/.runtime/
+
+# 本次工程的临时快照、补丁包和一次性验证产物
+/.artifacts/
 
 # Python 字节码和测试缓存
 __pycache__/
 *.py[cod]
+*.egg-info/
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
 
 # 本地备份、编辑器临时文件和一次性工作文件
 .backup/
@@ -18,10 +26,18 @@ __pycache__/
 *.orig
 *.rej
 *~
+*.swp
+*.swo
+.vscode/
+.idea/
+.DS_Store
 .tmp_*
-
-/log/
-/.runtime/
-
-# 忽略临时文件
+tmp/
 temp/
+*.log
+
+# 本地环境和缓存
+.env
+.env.*
+!.env.example
+.cache/

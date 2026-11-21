@@ -11,16 +11,13 @@
 namespace quadruped_policy
 {
 
-// 这些维度属于已部署 RI-4530/RI-5036 HIM 模型的接口约定。
+// 这些维度属于已部署 RI-4530/RI-5036 策略的公共接口约定。
 constexpr std::size_t kNumJoints = 12;
 constexpr std::size_t kNumActions = kNumJoints;
 constexpr std::size_t kSingleObservationSize = 47;
-constexpr std::size_t kHistoryLength = 6;
-constexpr std::size_t kPolicyInputSize = kSingleObservationSize * kHistoryLength;
 constexpr std::size_t kActionSize = kNumActions;
 
 static_assert(kSingleObservationSize == 47, "RI-4530 frame contract changed");
-static_assert(kPolicyInputSize == 282, "RI-4530 history contract changed");
 static_assert(kActionSize == 12, "RI-4530 action contract changed");
 
 constexpr float kPhasePeriodSeconds = 0.6F;
@@ -30,7 +27,7 @@ using Vec3 = std::array<float, 3>;
 using JointArray = std::array<float, kNumJoints>;
 using Action = std::array<float, kActionSize>;
 using ObservationFrame = std::array<float, kSingleObservationSize>;
-using PolicyInput = std::array<float, kPolicyInputSize>;
+using PolicyInput = std::vector<float>;
 
 // 顺序与训练资源和电机配置一致。
 constexpr JointArray kDefaultJointPosition = {
@@ -53,6 +50,16 @@ template <typename T, std::size_t N>
 inline bool allFinite(const std::array<T, N>& values) noexcept
 {
     for (const T value : values) {
+        if (!std::isfinite(static_cast<double>(value))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+inline bool allFinite(const PolicyInput& values) noexcept
+{
+    for (const float value : values) {
         if (!std::isfinite(static_cast<double>(value))) {
             return false;
         }

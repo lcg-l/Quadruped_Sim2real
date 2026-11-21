@@ -10,7 +10,8 @@ const char* controlStateName(const ControlState state) noexcept
         case ControlState::PRONE_ENABLED: return "SIT";
         case ControlState::STANDING_UP: return "STAND_TRANSITION";
         case ControlState::STAND_HOLD: return "STAND";
-        case ControlState::RL_ACTIVE: return "RUN";
+        case ControlState::RL_ACTIVE: return "TROT";
+        case ControlState::RUN_ACTIVE: return "RUN";
         case ControlState::LYING_DOWN: return "SIT_TRANSITION";
         case ControlState::FAULT_STOP: return "FAULT_STOP";
         case ControlState::FLIP_ACTIVE: return "FLIP";
@@ -57,7 +58,7 @@ FsmOutput ControlStateMachine::makeOutput() const noexcept
     FsmOutput output{};
     output.state = state_;
     output.generation = generation_;
-    output.accept_policy_action = (state_ == ControlState::RL_ACTIVE);
+    output.accept_policy_action = state_ == ControlState::RL_ACTIVE || state_ == ControlState::RUN_ACTIVE;
     output.zero_velocity = !output.accept_policy_action;
     output.flip_motion_running = flip_motion_running_;
     return output;
@@ -80,7 +81,7 @@ FsmOutput ControlStateMachine::transitionTo(const ControlState next) noexcept
     output.state_changed = changed;
     // 进入或退出 RL 会使策略历史及其他线程中尚未完成的动作失效。
     output.reset_policy_context = changed &&
-        ((previous == ControlState::RL_ACTIVE) || (next == ControlState::RL_ACTIVE));
+        ((previous == ControlState::RL_ACTIVE || previous == ControlState::RUN_ACTIVE) || (next == ControlState::RL_ACTIVE || next == ControlState::RUN_ACTIVE));
 
     if (changed && next == ControlState::STANDING_UP) {
         output.start_pose_interpolation = true;
@@ -118,7 +119,7 @@ FsmOutput ControlStateMachine::stopToDisabled() noexcept
     output.state_changed = previous != state_;
     output.request_stop = true;
     output.zero_velocity = true;
-    output.reset_policy_context = previous == ControlState::RL_ACTIVE;
+    output.reset_policy_context = previous == ControlState::RL_ACTIVE || previous == ControlState::RUN_ACTIVE;
     return output;
 }
 
@@ -135,7 +136,7 @@ FsmOutput ControlStateMachine::stopToFault() noexcept
     output.state_changed = previous != state_;
     output.request_stop = true;
     output.zero_velocity = true;
-    output.reset_policy_context = (previous == ControlState::RL_ACTIVE);
+    output.reset_policy_context = previous == ControlState::RL_ACTIVE || previous == ControlState::RUN_ACTIVE;
     return output;
 }
 
@@ -148,7 +149,7 @@ FsmOutput ControlStateMachine::sitForJoystickLoss() noexcept
 FsmOutput ControlStateMachine::startFlip(const ControlEvent event,
                                          const FsmInput& input) noexcept
 {
-    if (state_ != ControlState::RL_ACTIVE || !poweredTransitionPermitted(input)) {
+    if ((state_ != ControlState::RL_ACTIVE && state_ != ControlState::RUN_ACTIVE) || !poweredTransitionPermitted(input)) {
         return makeOutput();
     }
     auto output = transitionTo(ControlState::FLIP_ACTIVE);
@@ -227,8 +228,18 @@ bool ControlStateMachine::poweredTransitionPermitted(
     return input.actuation_permitted && input.motor_feedback_healthy &&
            (!config_.require_healthy_imu_for_enable || input.imu_healthy) &&
            (!config_.require_fresh_joystick_for_enable || input.joystick_fresh) &&
-           input.run_permitted;
+           input.trot_permitted;
 }
+
+namespace
+{
+
+bool selectedPolicyPermitted(const ControlState state, const FsmInput& input) noexcept
+{
+    return state == ControlState::RUN_ACTIVE ? input.run_permitted : input.trot_permitted;
+}
+
+}  // namespace
 
 FsmOutput ControlStateMachine::handle(const ControlEvent event, const FsmInput& input) noexcept
 {
@@ -285,7 +296,12 @@ FsmOutput ControlStateMachine::handle(const ControlEvent event, const FsmInput& 
             return makeOutput();
 
         case ControlEvent::LB_REQUEST:
-            // RUN 中预留为自定义动作 1。
+            if (state_ == ControlState::RL_ACTIVE) {
+                return input.run_permitted ? transitionTo(ControlState::RUN_ACTIVE) : makeOutput();
+            }
+            if (state_ == ControlState::RUN_ACTIVE) {
+                return input.trot_permitted ? transitionTo(ControlState::RL_ACTIVE) : makeOutput();
+            }
             return makeOutput();
 
     }
@@ -301,16 +317,17 @@ FsmOutput ControlStateMachine::update(const FsmInput& input) noexcept
     if (state_ == ControlState::FAULT_SITTING && !input.controlled_stop_permitted) {
         return stopToFault();
     }
-    if (state_ == ControlState::STANDING_UP && !input.run_permitted) {
+    if (state_ == ControlState::STANDING_UP && !input.trot_permitted) {
         stop_after_sit_ = true;
         return transitionTo(ControlState::LYING_DOWN);
     }
-    if (state_ == ControlState::RL_ACTIVE && !input.run_permitted) {
+    if ((state_ == ControlState::RL_ACTIVE || state_ == ControlState::RUN_ACTIVE) &&
+        !selectedPolicyPermitted(state_, input)) {
         stop_after_sit_ = true;
         return transitionTo(ControlState::LYING_DOWN);
     }
     if (state_ == ControlState::FLIP_ACTIVE && flip_motion_running_ &&
-        !input.run_permitted) {
+        !selectedPolicyPermitted(ControlState::RL_ACTIVE, input)) {
         sit_after_flip_ = true;
     }
     if (config_.sit_on_joystick_loss && state_ == ControlState::FLIP_ACTIVE &&

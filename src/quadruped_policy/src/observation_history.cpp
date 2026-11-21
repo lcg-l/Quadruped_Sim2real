@@ -6,9 +6,17 @@
 namespace quadruped_policy
 {
 
+ObservationHistory::ObservationHistory(const std::size_t history_length)
+    : frames_(history_length)
+{
+    if (history_length == 0U) {
+        throw std::invalid_argument("observation history length must be positive");
+    }
+}
+
 void ObservationHistory::reset(const ObservationFrame& first_frame) noexcept
 {
-    frames_.fill(first_frame);
+    std::fill(frames_.begin(), frames_.end(), first_frame);
     initialized_ = true;
 }
 
@@ -27,7 +35,7 @@ void ObservationHistory::push(const ObservationFrame& frame) noexcept
         return;
     }
 
-    for (std::size_t i = kHistoryLength - 1; i > 0; --i) {
+    for (std::size_t i = frames_.size() - 1U; i > 0U; --i) {
         frames_[i] = frames_[i - 1];
     }
     frames_[0] = frame;
@@ -40,14 +48,14 @@ PolicyInput ObservationHistory::flatten(const HistoryOrder order) const
     }
 
     PolicyInput result{};
-    auto destination = result.begin();
+    result.reserve(frames_.size() * kSingleObservationSize);
     if (order == HistoryOrder::FrameMajorCurrentFirst) {
         for (const auto& frame : frames_) {
-            destination = std::copy(frame.begin(), frame.end(), destination);
+            result.insert(result.end(), frame.begin(), frame.end());
         }
     } else if (order == HistoryOrder::FrameMajorOldestFirst) {
         for (auto frame = frames_.crbegin(); frame != frames_.crend(); ++frame) {
-            destination = std::copy(frame->begin(), frame->end(), destination);
+            result.insert(result.end(), frame->begin(), frame->end());
         }
     } else {
         throw std::invalid_argument("unknown observation history order");
@@ -65,7 +73,7 @@ PolicyInput ObservationHistory::oldestFirst() const
     return flatten(HistoryOrder::FrameMajorOldestFirst);
 }
 
-std::array<ObservationFrame, kHistoryLength>
+std::vector<ObservationFrame>
 ObservationHistory::framesCurrentFirst() const
 {
     if (!initialized_) {

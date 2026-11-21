@@ -17,7 +17,7 @@ namespace
 
 constexpr std::uint32_t kSupportedContractVersion = 1U;
 
-const std::array<const char*, 7> kExpectedObservationTerms = {
+const std::array<const char*, 7> kHimObservationTerms = {
     "base_ang_vel",
     "projected_gravity",
     "command",
@@ -25,6 +25,11 @@ const std::array<const char*, 7> kExpectedObservationTerms = {
     "joint_pos_rel",
     "joint_vel",
     "last_action",
+};
+
+const std::array<const char*, 7> kSuperMimicObservationTerms = {
+    "base_ang_vel", "projected_gravity", "joint_pos_rel", "joint_vel",
+    "last_action", "command", "phase",
 };
 
 struct RawField
@@ -359,28 +364,27 @@ bool PolicyProfile::validate(std::string* error) const
         return false;
     }
     if (single_observation_size != kSingleObservationSize ||
-        history_length != kHistoryLength || action_size != kActionSize ||
+        history_length == 0U || action_size != kActionSize ||
         input_shape != std::vector<std::uint32_t>{
-                           1U, static_cast<std::uint32_t>(kPolicyInputSize)} ||
+                           1U, static_cast<std::uint32_t>(single_observation_size * history_length)} ||
         output_shape != std::vector<std::uint32_t>{
                             1U, static_cast<std::uint32_t>(kActionSize)}) {
         setError(error,
-                 "this adapter requires single/history/action dimensions "
-                 "47/6/12 and tensor shapes [1,282]/[1,12]");
+                 "policy dimensions must be 47/[positive]/12 and input shape "
+                 "must equal single_observation_size * history_length");
         return false;
     }
-    if (history_order != HistoryOrder::FrameMajorCurrentFirst) {
-        setError(error,
-                 "exported HIM policy requires history_order "
-                 "frame_major_current_first");
+    const bool is_him = policy_name == "himloco";
+    const auto& expected_terms = is_him ? kHimObservationTerms : kSuperMimicObservationTerms;
+    if (is_him && history_order != HistoryOrder::FrameMajorCurrentFirst) {
+        setError(error, "HIM policy requires history_order frame_major_current_first");
         return false;
     }
-    if (observation_terms.size() != kExpectedObservationTerms.size() ||
-        !std::equal(observation_terms.begin(), observation_terms.end(),
-                    kExpectedObservationTerms.begin())) {
-        setError(error,
-                 "observation_terms must be base_ang_vel, projected_gravity, "
-                 "command, phase, joint_pos_rel, joint_vel, last_action");
+    if (observation_terms.size() != expected_terms.size() ||
+        !std::equal(observation_terms.begin(), observation_terms.end(), expected_terms.begin())) {
+        setError(error, is_him
+                 ? "HIM observation_terms are invalid"
+                 : "SuperMimic observation_terms are invalid");
         return false;
     }
 

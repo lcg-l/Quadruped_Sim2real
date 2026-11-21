@@ -46,7 +46,7 @@ public:
     RknnPolicyRunner(RknnPolicyRunner&&) noexcept;
     RknnPolicyRunner& operator=(RknnPolicyRunner&&) noexcept;
 
-    // 运行时检查所选后端的实际张量是否能连接到固定策略接口。
+// 运行时检查所选后端的实际张量是否能连接到策略 profile 接口。
     bool load(const std::string& model_path,
               const PolicyProfile& profile,
               std::string* error = nullptr);

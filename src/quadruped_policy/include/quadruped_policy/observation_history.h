@@ -2,6 +2,7 @@
 #define QUADRUPED_POLICY_OBSERVATION_HISTORY_H_
 
 #include <array>
+#include <cstddef>
 
 #include "quadruped_policy/policy_profile.h"
 #include "quadruped_policy/policy_types.h"
@@ -9,11 +10,11 @@
 namespace quadruped_policy
 {
 
-// 固定大小且不分配内存的策略输入历史。内部索引零始终为最新帧；导出模型边界顺序由 PolicyProfile 显式选择。
+// 策略输入历史。内部索引零始终为最新帧；长度和导出顺序由 PolicyProfile 决定。
 class ObservationHistory
 {
 public:
-    ObservationHistory() = default;
+    explicit ObservationHistory(std::size_t history_length = 6U);
 
     void reset(const ObservationFrame& first_frame) noexcept;
     void clear() noexcept;
@@ -27,10 +28,10 @@ public:
     PolicyInput currentFirst() const;
     PolicyInput oldestFirst() const;
 
-    std::array<ObservationFrame, kHistoryLength> framesCurrentFirst() const;
+    std::vector<ObservationFrame> framesCurrentFirst() const;
 
 private:
-    std::array<ObservationFrame, kHistoryLength> frames_{};
+    std::vector<ObservationFrame> frames_;
     bool initialized_{false};
 };
 

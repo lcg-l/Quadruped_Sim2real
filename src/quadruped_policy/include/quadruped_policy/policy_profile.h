@@ -11,7 +11,7 @@
 namespace quadruped_policy
 {
 
-// 描述导出模型边界的帧布局。训练观测管理器内部布局可能不同；导出的 HIM ONNX 包装层使用逐帧排列、当前帧优先的历史。
+// 描述导出模型边界的帧布局。训练观测管理器内部布局可能不同。
 enum class HistoryOrder : std::uint8_t
 {
     Unknown = 0,
