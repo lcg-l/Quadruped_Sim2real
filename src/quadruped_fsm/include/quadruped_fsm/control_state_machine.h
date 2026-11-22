@@ -49,6 +49,7 @@ private:
     bool sit_after_flip_{false};
     bool flip_motion_running_{false};
     bool stop_after_sit_{false};
+    ControlState get_up_return_state_{ControlState::RL_ACTIVE};
 };
 
 }  // 命名空间结束：quadruped_fsm

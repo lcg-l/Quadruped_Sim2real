@@ -23,6 +23,7 @@ enum class ControlState : std::uint8_t
     FLIP_ACTIVE = 7U,
     FAULT_SITTING = 8U,
     RUN_ACTIVE = 9U,
+    GET_UP_ACTIVE = 10U,
 };
 
 enum class ControlEvent : std::uint8_t
@@ -109,6 +110,9 @@ struct FsmInput
     // 默认 trot 策略负责站起及 RL_ACTIVE；run 策略只在切换到 RUN_ACTIVE 后要求可用。
     bool trot_permitted{true};
     bool run_permitted{true};
+    bool get_up_permitted{false};
+    bool robot_fallen{false};
+    bool robot_upright{false};
     // HOME 锁存故障后，仅在该条件成立时尝试受控坐下；否则立即停止。
     bool controlled_stop_permitted{true};
 };

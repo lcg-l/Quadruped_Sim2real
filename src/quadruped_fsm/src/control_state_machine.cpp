@@ -12,6 +12,7 @@ const char* controlStateName(const ControlState state) noexcept
         case ControlState::STAND_HOLD: return "STAND";
         case ControlState::RL_ACTIVE: return "TROT";
         case ControlState::RUN_ACTIVE: return "RUN";
+        case ControlState::GET_UP_ACTIVE: return "GET_UP";
         case ControlState::LYING_DOWN: return "SIT_TRANSITION";
         case ControlState::FAULT_STOP: return "FAULT_STOP";
         case ControlState::FLIP_ACTIVE: return "FLIP";
@@ -58,7 +59,8 @@ FsmOutput ControlStateMachine::makeOutput() const noexcept
     FsmOutput output{};
     output.state = state_;
     output.generation = generation_;
-    output.accept_policy_action = state_ == ControlState::RL_ACTIVE || state_ == ControlState::RUN_ACTIVE;
+    output.accept_policy_action = state_ == ControlState::RL_ACTIVE ||
+        state_ == ControlState::RUN_ACTIVE || state_ == ControlState::GET_UP_ACTIVE;
     output.zero_velocity = !output.accept_policy_action;
     output.flip_motion_running = flip_motion_running_;
     return output;
@@ -73,6 +75,10 @@ FsmOutput ControlStateMachine::transitionTo(const ControlState next) noexcept
             sit_after_flip_ = false;
             flip_motion_running_ = false;
         }
+        if (next == ControlState::GET_UP_ACTIVE &&
+            (previous == ControlState::RL_ACTIVE || previous == ControlState::RUN_ACTIVE)) {
+            get_up_return_state_ = previous;
+        }
         state_ = next;
         ++generation_;
     }
@@ -81,7 +87,10 @@ FsmOutput ControlStateMachine::transitionTo(const ControlState next) noexcept
     output.state_changed = changed;
     // 进入或退出 RL 会使策略历史及其他线程中尚未完成的动作失效。
     output.reset_policy_context = changed &&
-        ((previous == ControlState::RL_ACTIVE || previous == ControlState::RUN_ACTIVE) || (next == ControlState::RL_ACTIVE || next == ControlState::RUN_ACTIVE));
+        ((previous == ControlState::RL_ACTIVE || previous == ControlState::RUN_ACTIVE ||
+          previous == ControlState::GET_UP_ACTIVE) ||
+         (next == ControlState::RL_ACTIVE || next == ControlState::RUN_ACTIVE ||
+          next == ControlState::GET_UP_ACTIVE));
 
     if (changed && next == ControlState::STANDING_UP) {
         output.start_pose_interpolation = true;
@@ -112,6 +121,7 @@ FsmOutput ControlStateMachine::stopToDisabled() noexcept
     flip_motion_running_ = false;
     sit_after_flip_ = false;
     stop_after_sit_ = false;
+    get_up_return_state_ = ControlState::RL_ACTIVE;
     state_ = ControlState::PRONE_DISABLED;
     ++generation_;
 
@@ -129,6 +139,7 @@ FsmOutput ControlStateMachine::stopToFault() noexcept
     flip_motion_running_ = false;
     sit_after_flip_ = false;
     stop_after_sit_ = false;
+    get_up_return_state_ = ControlState::RL_ACTIVE;
     state_ = ControlState::FAULT_STOP;
     ++generation_;
 
@@ -211,7 +222,8 @@ bool ControlStateMachine::shouldSitForJoystickLoss(
     if (!config_.sit_on_joystick_loss ||
         state_ == ControlState::PRONE_DISABLED ||
         state_ == ControlState::FAULT_STOP ||
-        state_ == ControlState::FAULT_SITTING) {
+        state_ == ControlState::FAULT_SITTING ||
+        state_ == ControlState::GET_UP_ACTIVE) {
         return false;
     }
     if (state_ == ControlState::PRONE_ENABLED ||
@@ -261,6 +273,12 @@ FsmOutput ControlStateMachine::handle(const ControlEvent event, const FsmInput& 
     }
 
     // 空翻执行期间，仅停止或故障请求可以改变后续流程。
+    if (state_ == ControlState::GET_UP_ACTIVE &&
+        event != ControlEvent::NORMAL_STOP_REQUEST &&
+        event != ControlEvent::EMERGENCY_STOP &&
+        event != ControlEvent::HARDWARE_FAULT) {
+        return makeOutput();
+    }
     if (state_ == ControlState::FLIP_ACTIVE && flip_motion_running_ &&
         event != ControlEvent::NORMAL_STOP_REQUEST &&
         event != ControlEvent::EMERGENCY_STOP &&
@@ -316,6 +334,20 @@ FsmOutput ControlStateMachine::update(const FsmInput& input) noexcept
     }
     if (state_ == ControlState::FAULT_SITTING && !input.controlled_stop_permitted) {
         return stopToFault();
+    }
+    if ((state_ == ControlState::RL_ACTIVE || state_ == ControlState::RUN_ACTIVE) &&
+        input.robot_fallen && input.get_up_permitted) {
+        return transitionTo(ControlState::GET_UP_ACTIVE);
+    }
+    if (state_ == ControlState::GET_UP_ACTIVE) {
+        if (input.robot_upright) {
+            const ControlState return_state = get_up_return_state_;
+            if ((return_state == ControlState::RL_ACTIVE && input.trot_permitted) ||
+                (return_state == ControlState::RUN_ACTIVE && input.run_permitted)) {
+                return transitionTo(return_state);
+            }
+        }
+        return makeOutput();
     }
     if (state_ == ControlState::STANDING_UP && !input.trot_permitted) {
         stop_after_sit_ = true;

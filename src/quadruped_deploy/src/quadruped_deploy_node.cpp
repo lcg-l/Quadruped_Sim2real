@@ -168,6 +168,11 @@ struct DeployConfig
     double motor_velocity_threshold{100.0};
     double motor_startup_grace{1.0};
     double safety_monitor_hz{50.0};
+    double get_up_fallen_gravity_z_threshold{0.20};
+    double get_up_upright_gravity_z_threshold{-0.80};
+    double get_up_fallen_confirm_seconds{0.20};
+    double get_up_upright_confirm_seconds{0.50};
+    double get_up_angular_speed_threshold{1.5};
     unsigned int stop_repetitions{3U};
     bool motor_protection_enabled{true};
     bool feedback_mode_verified{false};
@@ -221,6 +226,9 @@ struct DeployConfig
     std::string run_policy_name;
     std::string run_policy_config_path;
     std::string run_policy_model_path;
+    std::string get_up_policy_name;
+    std::string get_up_policy_config_path;
+    std::string get_up_policy_model_path;
     std::string flip_policy_dir;
     std::string flip_policy_model_path;
     std::string flip_reference_path;
@@ -271,6 +279,11 @@ struct DeployConfig
                     allowed_feedback_mode_values);
         quadruped_common::param(nh, "safety/imu_timeout_sec", imu_timeout, imu_timeout);
         quadruped_common::param(nh, "safety/monitor_hz", safety_monitor_hz, safety_monitor_hz);
+        quadruped_common::param(nh, "get_up/fallen_gravity_z_threshold", get_up_fallen_gravity_z_threshold, get_up_fallen_gravity_z_threshold);
+        quadruped_common::param(nh, "get_up/upright_gravity_z_threshold", get_up_upright_gravity_z_threshold, get_up_upright_gravity_z_threshold);
+        quadruped_common::param(nh, "get_up/fallen_confirm_seconds", get_up_fallen_confirm_seconds, get_up_fallen_confirm_seconds);
+        quadruped_common::param(nh, "get_up/upright_confirm_seconds", get_up_upright_confirm_seconds, get_up_upright_confirm_seconds);
+        quadruped_common::param(nh, "get_up/angular_speed_threshold", get_up_angular_speed_threshold, get_up_angular_speed_threshold);
         quadruped_common::param(nh, "safety/stop_repetitions", stop_repetitions_param,
                  stop_repetitions_param);
         quadruped_common::param(nh, "safety/joystick_timeout_sec", joystick_timeout,
@@ -356,15 +369,20 @@ struct DeployConfig
         quadruped_common::param(nh, "run_policy_name", run_policy_name, std::string());
         quadruped_common::param(nh, "run_policy_config_path", run_policy_config_path, std::string());
         quadruped_common::param(nh, "run_policy_model_path", run_policy_model_path, std::string());
+        quadruped_common::param(nh, "get_up_policy_name", get_up_policy_name, std::string());
+        quadruped_common::param(nh, "get_up_policy_config_path", get_up_policy_config_path, std::string());
+        quadruped_common::param(nh, "get_up_policy_model_path", get_up_policy_model_path, std::string());
         quadruped_common::param(nh, "flip_policy_dir", flip_policy_dir, std::string());
         quadruped_common::param(nh, "flip_policy_model_path", flip_policy_model_path, std::string());
         quadruped_common::param(nh, "flip_reference_path", flip_reference_path, std::string());
         quadruped_common::param(nh, "flip_policy_config_path", flip_policy_config_path, std::string());
         if (policy_name.empty() || policy_config_path.empty() ||
             policy_model_path.empty() || run_policy_name.empty() ||
-            run_policy_config_path.empty() || run_policy_model_path.empty()) {
+            run_policy_config_path.empty() || run_policy_model_path.empty() ||
+            get_up_policy_name.empty() || get_up_policy_config_path.empty() ||
+            get_up_policy_model_path.empty()) {
             RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"),
-                         "[Config] trot/run policy names, configs, and models are required");
+                         "[Config] trot/run/get-up policy names, configs, and models are required");
             return false;
         }
         const std::string model_extension =
@@ -437,6 +455,12 @@ struct DeployConfig
             cmd_vy_min > cmd_vy_max || cmd_wz_min > 0.0 || cmd_wz_max < 0.0 ||
             cmd_wz_min > cmd_wz_max || motor_position_threshold <= 0.0 ||
             motor_velocity_threshold <= 0.0 || motor_startup_grace < 0.0 ||
+            !std::isfinite(get_up_fallen_gravity_z_threshold) ||
+            !std::isfinite(get_up_upright_gravity_z_threshold) ||
+            get_up_fallen_gravity_z_threshold <= get_up_upright_gravity_z_threshold ||
+            !std::isfinite(get_up_fallen_confirm_seconds) || get_up_fallen_confirm_seconds <= 0.0 ||
+            !std::isfinite(get_up_upright_confirm_seconds) || get_up_upright_confirm_seconds <= 0.0 ||
+            !std::isfinite(get_up_angular_speed_threshold) || get_up_angular_speed_threshold <= 0.0 ||
             stop_repetitions_param <= 0 || !std::isfinite(joystick_timeout) ||
             joystick_timeout <= 0.0 || !std::isfinite(max_kp) || max_kp <= 0.0 ||
             !std::isfinite(max_kd) || max_kd <= 0.0 ||
@@ -634,6 +658,16 @@ public:
                          policy_error.c_str());
             return false;
         }
+        if (!quadruped_policy::PolicyProfile::load(config_.get_up_policy_config_path, config_.get_up_policy_name, get_up_policy_profile_, &policy_error)) {
+            RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"), "[Config] get-up policy profile rejected: %s", policy_error.c_str());
+            return false;
+        }
+        get_up_policy_profile_.default_joint_position = policy_profile_.default_joint_position;
+        get_up_policy_profile_.action_scale = policy_profile_.action_scale;
+        if (!get_up_policy_profile_.validate(&policy_error)) {
+            RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"), "[Config] get-up policy profile rejected after hardware defaults: %s", policy_error.c_str());
+            return false;
+        }
 
         if (config_.flip_policy_dir.empty() && !config_.flip_policy_model_path.empty()) {
             config_.flip_policy_dir = std::filesystem::path(config_.flip_policy_model_path).parent_path().string();
@@ -704,10 +738,15 @@ public:
         run_observation_builder_ = quadruped_policy::ObservationBuilder(
             run_policy_profile_.phase_period_seconds,
             run_policy_profile_.moving_command_threshold, policy_default);
+        get_up_observation_builder_ = quadruped_policy::ObservationBuilder(
+            get_up_policy_profile_.phase_period_seconds,
+            get_up_policy_profile_.moving_command_threshold, policy_default);
         policy_history_ = quadruped_policy::ObservationHistory(
             policy_profile_.history_length);
         run_policy_history_ = quadruped_policy::ObservationHistory(
             run_policy_profile_.history_length);
+        get_up_policy_history_ = quadruped_policy::ObservationHistory(
+            get_up_policy_profile_.history_length);
 
         SafetyMonitorConfig safety_config{};
         safety_config.imu_timeout_seconds = config_.imu_timeout;
@@ -774,6 +813,15 @@ public:
             run_policy_ready_.store(false);
             RCLCPP_WARN(rclcpp::get_logger("quadruped_deploy"),
                         "[Deploy] run policy unavailable: %s", policy_error.c_str());
+        }
+
+        get_up_policy_ = quadruped_policy::RknnPolicyRunner(quadruped_policy::makePolicyBackend(config_.policy_backend));
+        if (get_up_policy_.load(config_.get_up_policy_model_path, get_up_policy_profile_, &policy_error)) {
+            get_up_policy_ready_.store(true);
+            RCLCPP_INFO(rclcpp::get_logger("quadruped_deploy"), "[Deploy] get-up policy '%s' loaded: %s", config_.get_up_policy_name.c_str(), config_.get_up_policy_model_path.c_str());
+        } else {
+            get_up_policy_ready_.store(false);
+            RCLCPP_WARN(rclcpp::get_logger("quadruped_deploy"), "[Deploy] get-up policy unavailable: %s", policy_error.c_str());
         }
 
         // 未加载策略时没有观测可记录，创建空文件只会干扰日志目录。
@@ -959,14 +1007,37 @@ private:
         input.actuation_permitted = config_.actuationPermitted();
         input.trot_permitted = policy_ready_.load() && config_.rlPermitted();
         input.run_permitted = run_policy_ready_.load() && config_.rlPermitted();
+        input.get_up_permitted = get_up_policy_ready_.load() && config_.rlPermitted();
+        const double now = monotonicSeconds();
+        std::array<double, 3> gravity{};
+        std::array<double, 3> angular_velocity{};
+        {
+            std::lock_guard<std::mutex> lock(imu_mutex_);
+            gravity = projected_gravity_;
+            angular_velocity = angular_velocity_;
+        }
+        const double angular_speed = std::hypot(std::hypot(angular_velocity[0], angular_velocity[1]), angular_velocity[2]);
+        const bool fallen_candidate = gravity[2] >= config_.get_up_fallen_gravity_z_threshold;
+        const bool upright_candidate = gravity[2] <= config_.get_up_upright_gravity_z_threshold &&
+            angular_speed <= config_.get_up_angular_speed_threshold;
+        if (fallen_candidate) {
+            if (fallen_since_ == 0.0) fallen_since_ = now;
+        } else {
+            fallen_since_ = 0.0;
+        }
+        if (upright_candidate) {
+            if (upright_since_ == 0.0) upright_since_ = now;
+        } else {
+            upright_since_ = 0.0;
+        }
+        input.robot_fallen = input.imu_healthy && fallen_since_ > 0.0 &&
+            now - fallen_since_ >= config_.get_up_fallen_confirm_seconds;
+        input.robot_upright = input.imu_healthy && upright_since_ > 0.0 &&
+            now - upright_since_ >= config_.get_up_upright_confirm_seconds;
         input.controlled_stop_permitted = input.actuation_permitted &&
             input.motor_feedback_healthy && input.imu_healthy;
         if (input.controlled_stop_permitted) {
-            std::lock_guard<std::mutex> lock(imu_mutex_);
-            const double angular_speed = std::hypot(
-                std::hypot(angular_velocity_[0], angular_velocity_[1]),
-                angular_velocity_[2]);
-            input.controlled_stop_permitted = projected_gravity_[2] < -0.70 &&
+            input.controlled_stop_permitted = gravity[2] < -0.70 &&
                 angular_speed < 1.5;
         }
         return input;
@@ -1123,6 +1194,7 @@ private:
                 std::lock_guard<std::mutex> lock(policy_mutex_);
                 policy_history_.clear();
                 run_policy_history_.clear();
+                get_up_policy_history_.clear();
                 last_action_.fill(0.0F);
                 policy_elapsed_seconds_ = 0.0;
                 policy_context_generation_ = output.generation;
@@ -1204,6 +1276,7 @@ private:
         std::lock_guard<std::mutex> lock(policy_mutex_);
         policy_history_.clear();
         run_policy_history_.clear();
+        get_up_policy_history_.clear();
         last_action_.fill(0.0F);
         policy_elapsed_seconds_ = 0.0;
         policy_context_generation_ = generation;
@@ -1689,6 +1762,7 @@ private:
                     break;
                 case quadruped_fsm::ControlState::RL_ACTIVE:
                 case quadruped_fsm::ControlState::RUN_ACTIVE:
+                case quadruped_fsm::ControlState::GET_UP_ACTIVE:
                     {
                         std::lock_guard<std::mutex> lock(target_mutex_);
                         target = target_;
@@ -2030,8 +2104,9 @@ private:
                                              config_.imu_timeout);
         while (rclcpp::ok() && running_.load()) {
             if ((state() != quadruped_fsm::ControlState::RL_ACTIVE &&
-                state() != quadruped_fsm::ControlState::RUN_ACTIVE) ||
-                !policy_ready_.load() || !config_.rlPermitted()) {
+                state() != quadruped_fsm::ControlState::RUN_ACTIVE &&
+                state() != quadruped_fsm::ControlState::GET_UP_ACTIVE) ||
+                !config_.rlPermitted()) {
                 rate.sleep();
                 continue;
             }
@@ -2040,7 +2115,8 @@ private:
             const double policy_started = monotonicSeconds();
             std::unique_lock<std::mutex> policy_lock(policy_mutex_);
             if ((state() != quadruped_fsm::ControlState::RL_ACTIVE &&
-                state() != quadruped_fsm::ControlState::RUN_ACTIVE) ||
+                state() != quadruped_fsm::ControlState::RUN_ACTIVE &&
+                state() != quadruped_fsm::ControlState::GET_UP_ACTIVE) ||
                 generation != policy_generation_.load()) {
                 policy_lock.unlock();
                 rate.sleep();
@@ -2049,6 +2125,7 @@ private:
             if (policy_context_generation_ != generation) {
                 policy_history_.clear();
                 run_policy_history_.clear();
+                get_up_policy_history_.clear();
                 last_action_.fill(0.0F);
                 policy_elapsed_seconds_ = 0.0;
                 policy_context_generation_ = generation;
@@ -2068,7 +2145,8 @@ private:
                 policy_lock.unlock();
                 // 仅在现有反馈超时范围内保持上一目标。不将重复或来源时间不一致的观测压入历史。
                 if ((state() != quadruped_fsm::ControlState::RL_ACTIVE &&
-                state() != quadruped_fsm::ControlState::RUN_ACTIVE) ||
+                state() != quadruped_fsm::ControlState::RUN_ACTIVE &&
+                state() != quadruped_fsm::ControlState::GET_UP_ACTIVE) ||
                     generation != policy_generation_.load()) {
                     rate.sleep();
                     continue;
@@ -2097,9 +2175,12 @@ private:
                 input.projected_gravity[i] =
                     static_cast<float>(synced.projected_gravity[i]);
             }
-            input.command = {static_cast<float>(command.vel_x),
-                             static_cast<float>(command.vel_y),
-                             static_cast<float>(command.ang)};
+            const bool get_up_active = state() == quadruped_fsm::ControlState::GET_UP_ACTIVE;
+            input.command = get_up_active
+                ? std::array<float, 3>{{0.0F, 0.0F, 0.0F}}
+                : std::array<float, 3>{{static_cast<float>(command.vel_x),
+                                      static_cast<float>(command.vel_y),
+                                      static_cast<float>(command.ang)}};
             for (std::size_t i = 0U; i < kMotorCount; ++i) {
                 input.joint_position[i] = static_cast<float>(synced.position[i]);
                 input.joint_velocity[i] = static_cast<float>(synced.velocity[i]);
@@ -2108,9 +2189,12 @@ private:
             input.policy_time = policy_elapsed_seconds_;
 
             const bool run_active = state() == quadruped_fsm::ControlState::RUN_ACTIVE;
-            auto& active_builder = run_active ? run_observation_builder_ : observation_builder_;
-            auto& active_history = run_active ? run_policy_history_ : policy_history_;
-            const auto& active_profile = run_active ? run_policy_profile_ : policy_profile_;
+            auto& active_builder = get_up_active ? get_up_observation_builder_ :
+                (run_active ? run_observation_builder_ : observation_builder_);
+            auto& active_history = get_up_active ? get_up_policy_history_ :
+                (run_active ? run_policy_history_ : policy_history_);
+            const auto& active_profile = get_up_active ? get_up_policy_profile_ :
+                (run_active ? run_policy_profile_ : policy_profile_);
             quadruped_policy::ObservationFrame frame{};
             if (!active_builder.tryBuild(input, frame, &error)) {
                 policy_lock.unlock();
@@ -2128,10 +2212,11 @@ private:
                 active_history.flatten(active_profile.history_order);
             quadruped_policy::Action action{};
             const double inference_started = monotonicSeconds();
-            auto& active_policy = state() == quadruped_fsm::ControlState::RUN_ACTIVE
-                ? run_policy_ : policy_;
-            if ((state() == quadruped_fsm::ControlState::RUN_ACTIVE && !run_policy_ready_.load()) ||
-                (state() == quadruped_fsm::ControlState::RL_ACTIVE && !policy_ready_.load())) {
+            auto& active_policy = get_up_active ? get_up_policy_ :
+                (run_active ? run_policy_ : policy_);
+            if ((get_up_active && !get_up_policy_ready_.load()) ||
+                (run_active && !run_policy_ready_.load()) ||
+                (!get_up_active && !run_active && !policy_ready_.load())) {
                 policy_lock.unlock();
                 requestHardwareFault("selected locomotion policy is unavailable");
                 rate.sleep();
@@ -2152,7 +2237,8 @@ private:
                 continue;
             }
             if ((state() != quadruped_fsm::ControlState::RL_ACTIVE &&
-                state() != quadruped_fsm::ControlState::RUN_ACTIVE) ||
+                state() != quadruped_fsm::ControlState::RUN_ACTIVE &&
+                state() != quadruped_fsm::ControlState::GET_UP_ACTIVE) ||
                 generation != policy_generation_.load()) {
                 policy_lock.unlock();
                 rate.sleep();
@@ -2362,14 +2448,18 @@ private:
     quadruped_fsm::PoseInterpolator pose_interpolator_;
     quadruped_policy::ObservationBuilder observation_builder_;
     quadruped_policy::ObservationBuilder run_observation_builder_;
+    quadruped_policy::ObservationBuilder get_up_observation_builder_;
     quadruped_policy::ObservationHistory policy_history_;
     quadruped_policy::ObservationHistory run_policy_history_;
+    quadruped_policy::ObservationHistory get_up_policy_history_;
     ObservationSynchronizer observation_sync_;
     ObsRecorder obs_recorder_;
     quadruped_policy::PolicyProfile policy_profile_;
     quadruped_policy::PolicyProfile run_policy_profile_;
+    quadruped_policy::PolicyProfile get_up_policy_profile_;
     quadruped_policy::RknnPolicyRunner policy_;
     quadruped_policy::RknnPolicyRunner run_policy_;
+    quadruped_policy::RknnPolicyRunner get_up_policy_;
     quadruped_flip_policy::FlipRknnPolicyBank flip_policy_;
     std::ofstream flip_log_;
     std::string flip_log_path_;
@@ -2384,6 +2474,7 @@ private:
     std::atomic<bool> running_{false};
     std::atomic<bool> policy_ready_{false};
     std::atomic<bool> run_policy_ready_{false};
+    std::atomic<bool> get_up_policy_ready_{false};
     std::atomic<bool> flip_policy_ready_{false};
     std::atomic<bool> flip_motion_active_{false};
     std::atomic<int> state_snapshot_{
@@ -2425,6 +2516,8 @@ private:
     std::array<double, 3> angular_velocity_{{0.0, 0.0, 0.0}};
     std::array<double, 3> projected_gravity_{{0.0, 0.0, -1.0}};
     double imu_received_monotonic_seconds_{0.0};  // 由 imu_mutex_ 保护。
+    mutable std::atomic<double> fallen_since_{0.0};
+    mutable std::atomic<double> upright_since_{0.0};
     JointArray joint_position_{};
     JointArray joint_velocity_{};
     JointFeedbackInfo joint_feedback_info_{};  // 与 q/dq 属于同一快照，由 joint_mutex_ 保护。
