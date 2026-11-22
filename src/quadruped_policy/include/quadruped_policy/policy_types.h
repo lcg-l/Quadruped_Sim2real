@@ -16,6 +16,11 @@ constexpr std::size_t kNumJoints = 12;
 constexpr std::size_t kNumActions = kNumJoints;
 constexpr std::size_t kSingleObservationSize = 47;
 constexpr std::size_t kActionSize = kNumActions;
+constexpr std::size_t kHandstandFrameSize = 53;
+constexpr std::size_t kHandstandHistoryLength = 6;
+constexpr std::size_t kHandstandInputSize = kHandstandFrameSize * kHandstandHistoryLength;
+constexpr unsigned kHandstandPolicyHz = 50;
+constexpr float kHandstandPhasePeriodSeconds = 0.5F;
 
 static_assert(kSingleObservationSize == 47, "RI-4530 frame contract changed");
 static_assert(kActionSize == 12, "RI-4530 action contract changed");

@@ -28,3 +28,5 @@ safety:
 
 fsm:
   require_healthy_imu_for_enable: true
+
+handstand_enabled: false

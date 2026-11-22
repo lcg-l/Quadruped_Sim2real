@@ -1,5 +1,6 @@
 policy_name: ri4438_backflip_tracking
 framework: tracking_rknn
+onnx_directions: [front, right]
 
 runtime_model: flip.rknn
 reference_csv: backflip_reference.csv

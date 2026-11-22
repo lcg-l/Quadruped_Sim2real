@@ -62,6 +62,10 @@ tools/model_convert/locomotion/convert_model.sh --dry-run
 
 ## 3. Flip Tracking 转换
 
+每个机器人 `policy/flips/config.yaml` 的 `onnx_directions` 显式指定使用原始 ONNX 的方向。RI-4530 的前翻与右侧翻加载 `tracking_onnx/frontflip.onnx`、`tracking_onnx/rightflip.onnx`，不使用外部 CSV 或旧 RKNN。加载时从同一 ONNX 的 `joint_pos`、`joint_vel`、`body_quat_w` 提取完整参考，包括训练中的过渡和站立尾段。运行输入是 69 维观测和 0 起始的参考帧号，推理只取 12 维动作；末帧不循环。正常部署默认允许请求这两个方向，并保留原有起翻条件；可用 `onnx_flips_enabled:=false` 关闭。未通过实机验收。
+
+列表之外的方向继续使用现有 RKNN 与对应 CSV。以下转换仅用于这些 RKNN 方向。
+
 入口脚本：
 
 ```bash
@@ -92,13 +96,12 @@ python3 tools/model_convert/flips/npz_to_csv.py \
 
 - `cpu` 加载 `policy.onnx`，通过 `onnx_runtime` 在 CPU 上推理。
 - `npu` 加载 `policy.rknn`，通过 `rknn_runtime` 在 NPU 上推理。
-- FLIP Tracking 由独立的 `quadruped_flip_policy` runner 执行，当前固定使用各方向的
-  `*.rknn` 模型和 RKNN 后端，不会因为选择 `cpu` 自动切换到 ONNX/CPU。
+- FLIP Tracking 由独立的 `quadruped_flip_policy` runner 执行，按机器人配置逐方向选择后端，与步态的 `cpu|npu` 参数无关。
 - IMU 由独立的 `yesense_imu` 节点提供，不属于策略推理后端。
 
 locomotion 和 FLIP 都以配置中的 `50 Hz` 运行。CPU 模式下 locomotion 的单次推理应稳定
 低于 `20 ms` 周期，否则可能出现策略周期拉长、目标更新不均匀和行走抖动。FLIP 动作
-异常不能直接归因于 CPU locomotion 推理，应单独检查 FLIP RKNN 模型加载、参考轨迹、IMU
+异常不能直接归因于 CPU locomotion 推理，应单独检查对应 FLIP 模型加载、参考轨迹、IMU
 姿态连续性和电机反馈。
 
 两种策略均使用 12 关节顺序：`FL、FR、RL、RR`，每条腿为 `hip、thigh、calf`。SuperMimic 与 Flip 的动作都必须经过关节限位、目标有效性和后端发送检查。

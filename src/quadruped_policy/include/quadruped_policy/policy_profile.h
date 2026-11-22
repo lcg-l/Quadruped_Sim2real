@@ -16,6 +16,7 @@ enum class HistoryOrder : std::uint8_t
 {
     Unknown = 0,
     FrameMajorOldestFirst,
+    FrameMajorCurrentFirst,
 };
 
 const char* historyOrderName(HistoryOrder order) noexcept;

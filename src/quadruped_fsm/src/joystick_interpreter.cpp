@@ -101,6 +101,9 @@ ControlEvent JoystickInterpreter::update(const JoystickSnapshot& snapshot) noexc
     }
     if (snapshot.lb_pressed && !lb_latch_ && !suppress_lb_) {
         lb_latch_ = true;
+        if (config_.handstand_enabled && snapshot.lt_pressed) {
+            return snapshot.rt_pressed ? ControlEvent::NONE : ControlEvent::HANDSTAND_TOGGLE;
+        }
         return ControlEvent::LB_REQUEST;
     }
     if (!snapshot.lb_pressed) {

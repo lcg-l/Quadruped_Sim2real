@@ -58,14 +58,14 @@ public:
 
     /**
      * @brief	加载 Flip 模型、参考轨迹和共享控制参数。
-     * @param[in]	model_path RKNN 模型路径。
-     * @param[in]	reference_csv 参考轨迹路径。
+     * @param[in]	model_path RKNN 模型或原始 Tracking ONNX 路径。
+     * @param[in]	reference_csv RKNN 参考轨迹路径；ONNX 从模型提取轨迹。
      * @param[in]	config_path Flip 策略时序与张量契约路径。
      * @param[in]	default_position 通用配置中的默认关节位置。
      * @param[in]	action_scale 通用配置中的动作缩放。
      * @param[in]	torque_limit 共享安全配置中的力矩上限，单位 Nm。
      * @param[out]	error 加载失败时的错误信息。
-     * @return 成功加载时返回 true，否则返回 false。
+     * @return	成功加载时返回 true，否则返回 false。
      */
     bool load(const std::string& model_path, const std::string& reference_csv,
               const std::string& config_path,
@@ -83,8 +83,19 @@ public:
     float torqueLimit() const noexcept { return torque_limit_; }
     float policyHz() const noexcept { return policy_hz_; }
 
-    // The assembled network input is exposed for deployment diagnostics. It is
-    // exactly the tensor passed to RKNN, not a reconstructed approximation.
+    /**
+     * @brief	获取参考轨迹的完整执行时长。
+     * @return	帧数乘以策略步长，单位秒；未就绪时为 0。
+     */
+    double referenceDurationSeconds() const noexcept;
+
+    /**
+     * @brief	查询当前是否使用 ONNX CPU 后端。
+     * @return	仅 ONNX 策略已加载时返回 true。
+     */
+    bool usesOnnx() const noexcept;
+
+    // 部署诊断直接读取传给模型的实际观测。
     const std::array<float, kObservationSize>& lastInput() const noexcept
     {
         return last_input_;
@@ -95,6 +106,8 @@ public:
     }
 
 private:
+    struct OnnxBackend;
+    bool loadOnnx(const std::string& path, std::string* error);
     bool loadReference(const std::string& path, std::string* error);
     bool loadContract(const std::string& config_path,
                       const std::string& model_path,
@@ -113,13 +126,14 @@ private:
     Action last_action_{};
     float torque_limit_{0.0F};
     float policy_hz_{50.0F};
-    float frame_dt_seconds_{0.02F};
+    double frame_dt_seconds_{0.02};
     std::uint32_t frame_{0U};
     bool yaw_offset_initialized_{false};
     float yaw_offset_{0.0F};
     std::array<float, kObservationSize> last_input_{};
     void* context_{nullptr};
     std::vector<std::uint8_t> model_data_;
+    std::unique_ptr<OnnxBackend> onnx_;
 };
 
 class FlipRknnPolicyBank
@@ -139,8 +153,8 @@ public:
      * @param[in]	action_scale 通用配置中的动作缩放。
      * @param[in]	torque_limit 共享安全配置中的力矩上限，单位 Nm。
      * @param[out]	warnings 各方向加载失败的诊断信息，可为空指针。
-     * @details	某个方向加载失败时记录诊断并继续加载其他方向。
-     * @return none
+     * @details	配置必须包含 onnx_directions 列表；ONNX 加载失败时不回退到 RKNN。
+     * @return	无返回值。
      */
     void loadDirectory(const std::string& directory,
                        const std::string& config_path,

@@ -23,3 +23,4 @@ pd_hz: 1000.0
 rl_hz: 50.0
 stand_duration: 3.0
 sit_duration: 3.0
+handstand_enabled: true

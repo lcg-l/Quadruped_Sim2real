@@ -1,4 +1,3 @@
-#include <quadruped_fsm/flip_trajectory.h>
 // RI-4530 SuperMimic 策略的 ROS 2 部署协调节点。机器人型号由启动参数选择；它是唯一高层部署进程，拥有机器人传输，运行 1 kHz 指令循环和 50 Hz 策略循环。
 
 #include <quadruped_common/parameters.h>
@@ -8,8 +7,10 @@
 #include <sim2real_msg/msg/joy.hpp>
 
 #include <quadruped_fsm/control_state_machine.h>
+#include <quadruped_fsm/flip_trajectory.h>
 #include <quadruped_fsm/joystick_interpreter.h>
 #include <quadruped_fsm/pose_interpolator.h>
+#include <quadruped_policy/handstand_history.h>
 #include <quadruped_policy/observation_builder.h>
 #include <quadruped_policy/observation_history.h>
 #include <quadruped_policy/policy_profile.h>
@@ -52,12 +53,29 @@ namespace
 {
 
 using JointArray = std::array<double, kMotorCount>;
+using quadruped_fsm::ControlState;
+using quadruped_fsm::usesPolicy;
 static_assert(ObservationSynchronizer::kJointCount == kMotorCount,
               "observation synchronization must cover every motor");
 static_assert(kObsActionSize == quadruped_policy::kActionSize,
               "observation log action width must match the action contract");
 static_assert(kObsJointCount == kCommandJointCount,
               "observation log joint width must match the command contract");
+
+constexpr std::uint64_t packState(const ControlState state, const std::uint64_t generation) noexcept
+{
+    return (generation << 8U) | static_cast<std::uint8_t>(state);
+}
+
+constexpr ControlState unpackState(const std::uint64_t snapshot) noexcept
+{
+    return static_cast<ControlState>(snapshot & 0xffU);
+}
+
+constexpr std::uint64_t unpackGeneration(const std::uint64_t snapshot) noexcept
+{
+    return snapshot >> 8U;
+}
 
 template <typename T, std::size_t N>
 bool readArrayParam(const rclcpp::Node::SharedPtr& nh,
@@ -229,6 +247,9 @@ struct DeployConfig
     std::string get_up_policy_name;
     std::string get_up_policy_config_path;
     std::string get_up_policy_model_path;
+    bool handstand_enabled{false};
+    std::string handstand_policy_config_path;
+    std::string handstand_policy_model_path;
     std::string flip_policy_dir;
     std::string flip_policy_model_path;
     std::string flip_reference_path;
@@ -372,6 +393,16 @@ struct DeployConfig
         quadruped_common::param(nh, "get_up_policy_name", get_up_policy_name, std::string());
         quadruped_common::param(nh, "get_up_policy_config_path", get_up_policy_config_path, std::string());
         quadruped_common::param(nh, "get_up_policy_model_path", get_up_policy_model_path, std::string());
+        quadruped_common::param(nh, "handstand_enabled", handstand_enabled, false);
+        if (handstand_enabled &&
+            (policy_backend != "cpu" || rl_hz != quadruped_policy::kHandstandPolicyHz ||
+             !use_joystick_command ||
+             !quadruped_common::get_param(nh, "handstand_policy_config_path", handstand_policy_config_path) ||
+             !quadruped_common::get_param(nh, "handstand_policy_model_path", handstand_policy_model_path))) {
+            RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"),
+                         "[Config] handstand requires CPU backend, 50 Hz policy loop, joystick and profile/model paths");
+            return false;
+        }
         quadruped_common::param(nh, "flip_policy_dir", flip_policy_dir, std::string());
         quadruped_common::param(nh, "flip_policy_model_path", flip_policy_model_path, std::string());
         quadruped_common::param(nh, "flip_reference_path", flip_reference_path, std::string());
@@ -605,19 +636,7 @@ public:
         }
 
         quadruped_common::param(private_nh_, "front_flip_enabled", front_flip_enabled_, false);
-        std::string flip_dir;
-        quadruped_common::param(private_nh_, "flip_trajectory_dir", flip_dir, std::string());
-        flip_ready_ = !flip_dir.empty();
-        for (int i = 1; i <= 4 && flip_ready_; ++i) {
-            const auto motion = static_cast<quadruped_fsm::FlipMotion>(i);
-            std::string error;
-            flip_ready_ = flip_trajectories_[i].load(
-                flip_dir + "/" + quadruped_fsm::flipMotionName(motion) + ".csv",
-                config_.joint_lower, config_.joint_upper, i == 4 ? 9.5 : 9.0, &error);
-            if (!flip_ready_) RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"), "[Flip] trajectories unavailable: %s", error.c_str());
-        }
-        if (flip_ready_) RCLCPP_INFO(rclcpp::get_logger("quadruped_deploy"), "[Flip] four Stage_Wise trajectories loaded from %s", flip_dir.c_str());
-
+        quadruped_common::param(private_nh_, "onnx_flips_enabled", onnx_flips_enabled_, false);
         std::string policy_error;
         if (!quadruped_policy::PolicyProfile::load(
                 config_.policy_config_path, config_.policy_name,
@@ -668,6 +687,28 @@ public:
             RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"), "[Config] get-up policy profile rejected after hardware defaults: %s", policy_error.c_str());
             return false;
         }
+        if (config_.handstand_enabled) {
+            if (!quadruped_policy::PolicyProfile::load(config_.handstand_policy_config_path,
+                    "handstand_him", handstand_policy_profile_, &policy_error)) {
+                RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"),
+                             "[Config] handstand policy profile rejected: %s", policy_error.c_str());
+                return false;
+            }
+            if (config_.joint_names != handstand_policy_profile_.joint_order) {
+                RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"),
+                             "[Config] handstand joint order does not match hardware");
+                return false;
+            }
+            handstand_policy_ = quadruped_policy::RknnPolicyRunner(quadruped_policy::makePolicyBackend("cpu"));
+            if (!handstand_policy_.load(config_.handstand_policy_model_path, handstand_policy_profile_, &policy_error)) {
+                RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"),
+                             "[Deploy] handstand policy rejected: %s", policy_error.c_str());
+                return false;
+            }
+            RCLCPP_INFO(rclcpp::get_logger("quadruped_deploy"),
+                        "[Deploy] handstand policy loaded (6 x 53 at 50 Hz): %s",
+                        config_.handstand_policy_model_path.c_str());
+        }
 
         if (config_.flip_policy_dir.empty() && !config_.flip_policy_model_path.empty()) {
             config_.flip_policy_dir = std::filesystem::path(config_.flip_policy_model_path).parent_path().string();
@@ -712,6 +753,7 @@ public:
         command_limits_ = config_.commandLimits();
 
         quadruped_fsm::JoystickConfig joystick_config{};
+        joystick_config.handstand_enabled = config_.handstand_enabled;
         joystick_config.deadzone = config_.joy_deadzone;
         joystick_config.vel_x_limit = config_.joy_vel_x_limit;
         joystick_config.vel_y_limit = config_.joy_vel_y_limit;
@@ -851,8 +893,7 @@ public:
         imu_healthy_.store(false);
         joystick_fresh_.store(!config_.use_joystick_command);
         joystick_updated_at_.store(0.0);
-        state_snapshot_.store(static_cast<int>(fsm_.state()));
-        policy_generation_.store(fsm_.generation());
+        state_generation_.store(packState(fsm_.state(), fsm_.generation()));
         initialized_at_ = quadruped_common::system_now();
 
         sub_imu_ = nh_->create_subscription<sensor_msgs::msg::Imu>("/imu/data", rclcpp::SensorDataQoS().keep_last(1), std::bind(&DeployNode::onImu, this, std::placeholders::_1));
@@ -882,6 +923,9 @@ public:
     void stop()
     {
         const bool was_running = running_.exchange(false);
+        if (backend_ != nullptr && !stopHardwareNow()) {
+            RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"), "[Deploy] final stop_and_flush failed");
+        }
         if (was_running) {
             if (pd_thread_.joinable()) {
                 pd_thread_.join();
@@ -899,7 +943,7 @@ public:
                 log_thread_.join();
             }
         }
-        // 策略线程已经停止，不会再产生新记录。硬件关闭前完成观测日志收尾。
+        // 策略线程已经停止，不会再产生新记录。
         if (obs_recorder_.started()) {
             obs_recorder_.stop();
             const ObsRecorder::Stats stats = obs_recorder_.stats();
@@ -911,9 +955,6 @@ public:
                      obs_recorder_.path().c_str());
         }
         stopFlipLogging();
-        if (backend_ != nullptr && !stopHardwareNow()) {
-            RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"), "[Deploy] final stop_and_flush failed");
-        }
     }
 
 private:
@@ -997,7 +1038,7 @@ private:
         }
     }
 
-    quadruped_fsm::FsmInput fsmInput() const noexcept
+    quadruped_fsm::FsmInput fsmInput() noexcept
     {
         quadruped_fsm::FsmInput input{};
         input.motor_feedback_healthy = motor_comm_healthy_.load();
@@ -1008,13 +1049,16 @@ private:
         input.trot_permitted = policy_ready_.load() && config_.rlPermitted();
         input.run_permitted = run_policy_ready_.load() && config_.rlPermitted();
         input.get_up_permitted = get_up_policy_ready_.load() && config_.rlPermitted();
+        input.handstand_permitted = config_.handstand_enabled && config_.rlPermitted();
         const double now = monotonicSeconds();
         std::array<double, 3> gravity{};
         std::array<double, 3> angular_velocity{};
+        double imu_received_at;
         {
             std::lock_guard<std::mutex> lock(imu_mutex_);
             gravity = projected_gravity_;
             angular_velocity = angular_velocity_;
+            imu_received_at = imu_received_monotonic_seconds_;
         }
         const double angular_speed = std::hypot(std::hypot(angular_velocity[0], angular_velocity[1]), angular_velocity[2]);
         const bool fallen_candidate = gravity[2] >= config_.get_up_fallen_gravity_z_threshold;
@@ -1034,18 +1078,78 @@ private:
             now - fallen_since_ >= config_.get_up_fallen_confirm_seconds;
         input.robot_upright = input.imu_healthy && upright_since_ > 0.0 &&
             now - upright_since_ >= config_.get_up_upright_confirm_seconds;
+        bool entry_candidate = input.handstand_permitted && input.motor_feedback_healthy &&
+            input.imu_healthy && input.joystick_fresh && gravity[2] <= -0.94 &&
+            angular_speed <= 0.5 && now - imu_received_at <= config_.imu_timeout;
+        if (entry_candidate) {
+            {
+                std::lock_guard<std::mutex> lock(command_mutex_);
+                entry_candidate = joystick_neutral_ &&
+                    std::max({std::abs(joystick_command_.vel_x), std::abs(joystick_command_.vel_y),
+                              std::abs(joystick_command_.ang)}) <= 0.05;
+            }
+            std::lock_guard<std::mutex> lock(joint_mutex_);
+            for (std::size_t joint = 0; joint < kMotorCount && entry_candidate; ++joint) {
+                entry_candidate = now - joint_feedback_info_.received_monotonic_seconds[joint] <=
+                    config_.motor_feedback_timeout && std::abs(joint_velocity_[joint]) <= 1.0 &&
+                    std::abs(joint_position_[joint] - config_.default_angles[joint]) <= 0.30;
+            }
+        }
+        if (entry_candidate) {
+            if (handstand_entry_since_ == 0.0) handstand_entry_since_ = now;
+        } else {
+            handstand_entry_since_ = 0.0;
+        }
+        input.handstand_entry_ready = entry_candidate && now - handstand_entry_since_ >= 0.5;
         input.controlled_stop_permitted = input.actuation_permitted &&
             input.motor_feedback_healthy && input.imu_healthy;
         if (input.controlled_stop_permitted) {
             input.controlled_stop_permitted = gravity[2] < -0.70 &&
                 angular_speed < 1.5;
         }
+        input.monotonic_seconds = now;
+        const auto active_state = state();
+        input.flip_permitted = flip_policy_ready_.load() && config_.rlPermitted();
+        if (active_state == ControlState::FLIP_ACTIVE) {
+            std::lock_guard<std::mutex> io_lock(hardware_io_mutex_);
+            input.flip_final_sent_at = tracking_final_sent_at_;
+            input.flip_execution_expired = tracking_final_sent_at_ == 0.0 && now >= tracking_send_deadline_;
+        }
+        if (input.motor_feedback_healthy && input.imu_healthy &&
+            (active_state == ControlState::STAND_HOLD || active_state == ControlState::STANDING_UP ||
+             active_state == ControlState::FLIP_ACTIVE || active_state == ControlState::RL_ACTIVE ||
+             active_state == ControlState::RUN_ACTIVE)) {
+            ObservationSynchronizer::Frame feedback{};
+            const double max_age = std::min({config_.motor_feedback_timeout, config_.imu_timeout, 0.10});
+            if (observation_sync_.sample(now, 0.0, max_age, feedback) &&
+                feedback.projected_gravity[2] <= -0.94 &&
+                std::hypot(std::hypot(feedback.angular_velocity[0], feedback.angular_velocity[1]),
+                           feedback.angular_velocity[2]) <= 1.0) {
+                input.flip_pose_safe = true;
+                double max_pose_error = 0.0;
+                double max_joint_speed = 0.0;
+                for (std::size_t joint = 0; joint < kMotorCount; ++joint) {
+                    max_pose_error = std::max(max_pose_error,
+                        std::abs(feedback.position[joint] - config_.default_angles[joint]));
+                    max_joint_speed = std::max(max_joint_speed, std::abs(feedback.velocity[joint]));
+                }
+                if (max_joint_speed <= 1.0 && max_pose_error <= 0.40) {
+                    input.flip_stable_feedback_at = feedback.time;
+                }
+                std::lock_guard<std::mutex> lock(command_mutex_);
+                const bool neutral = joystick_neutral_ &&
+                    std::max({std::abs(joystick_command_.vel_x), std::abs(joystick_command_.vel_y),
+                              std::abs(joystick_command_.ang)}) <= 0.05;
+                input.flip_prepare_permitted = neutral && max_joint_speed <= 1.0;
+                input.flip_start_permitted = input.flip_prepare_permitted && max_pose_error <= 0.20;
+            }
+        }
         return input;
     }
 
     quadruped_fsm::ControlState state() const noexcept
     {
-        return static_cast<quadruped_fsm::ControlState>(state_snapshot_.load());
+        return unpackState(state_generation_.load());
     }
 
     void dispatchEvent(const quadruped_fsm::ControlEvent event)
@@ -1057,16 +1161,23 @@ private:
             event == quadruped_fsm::ControlEvent::BACK_FLIP_REQUEST;
         if (flip_event) {
             const auto direction = policyDirection(event);
-            if (!flip_policy_ready_.load() || !flip_policy_.available(direction)) {
+            if (direction == quadruped_flip_policy::FlipDirection::FRONT && !front_flip_enabled_) {
+                RCLCPP_WARN(rclcpp::get_logger("quadruped_deploy"), "[Flip] front flip is disabled");
+                return;
+            }
+            const auto* runner = flip_policy_.runner(direction);
+            if (runner == nullptr) {
                 RCLCPP_WARN(rclcpp::get_logger("quadruped_deploy"),
                             "[Flip] requested direction policy is unavailable");
                 return;
             }
-            if (state() != quadruped_fsm::ControlState::RL_ACTIVE && state() != quadruped_fsm::ControlState::RUN_ACTIVE) return;
-            std::lock_guard<std::mutex> lock(imu_mutex_);
-            const double speed = std::hypot(std::hypot(angular_velocity_[0], angular_velocity_[1]), angular_velocity_[2]);
-            if (!config_.rlPermitted() || projected_gravity_[2] > -0.94 || speed > 1.5) {
-                RCLCPP_WARN(rclcpp::get_logger("quadruped_deploy"), "[Flip] rejected: trajectory/runtime unavailable or robot not upright and stable");
+            if (runner->usesOnnx() && !onnx_flips_enabled_) {
+                RCLCPP_WARN(rclcpp::get_logger("quadruped_deploy"), "[Flip] ONNX flip is disabled");
+                return;
+            }
+            const bool runtime_verified = runner->usesOnnx() ? config_.cpu_runtime_verified : config_.board_runtime_verified;
+            if (!config_.rlPermitted() || (!config_.reference_project_compatibility && !runtime_verified)) {
+                RCLCPP_WARN(rclcpp::get_logger("quadruped_deploy"), "[Flip] tracking runtime is not permitted");
                 return;
             }
         }
@@ -1111,6 +1222,10 @@ private:
                         input.trot_permitted ? "true" : "false",
                         input.run_permitted ? "true" : "false");
         }
+        if (event == quadruped_fsm::ControlEvent::HANDSTAND_TOGGLE && !output.state_changed) {
+            RCLCPP_WARN(rclcpp::get_logger("quadruped_deploy"),
+                        "[FSM] handstand entry requires stable upright TROT/RUN, neutral controls and ready policies");
+        }
         applyFsmOutput(output);
     }
 
@@ -1140,45 +1255,46 @@ private:
         }
     }
 
-    void advanceStateMachine(const bool interpolation_finished)
+    void advanceStateMachine(const std::uint64_t completed_trajectory = 0U)
     {
         std::lock_guard<std::mutex> transition_lock(transition_mutex_);
+        if (completed_trajectory != 0U && completed_trajectory != state_generation_.load()) {
+            return;
+        }
         quadruped_fsm::FsmInput input = fsmInput();
-        input.interpolation_finished = interpolation_finished;
+        input.interpolation_finished = completed_trajectory != 0U;
         quadruped_fsm::FsmOutput output{};
         {
             std::lock_guard<std::mutex> lock(fsm_mutex_);
             output = fsm_.update(input);
         }
-        if (output.state_changed || output.request_stop ||
-            output.start_pose_interpolation) {
+        if (output.state_changed || output.request_stop || output.start_pose_interpolation ||
+            output.flip_motion_finished || output.flip_request_expired) {
             applyFsmOutput(output);
         }
     }
 
     void applyFsmOutput(const quadruped_fsm::FsmOutput& output)
     {
-        state_snapshot_.store(static_cast<int>(output.state));
-        policy_generation_.store(output.generation);
-        flip_motion_active_.store(output.flip_motion_running);
+        const auto previous_state = state();
+        const bool handstand_switch = output.state_changed && usesPolicy(previous_state) &&
+            usesPolicy(output.state) && (previous_state == ControlState::HANDSTAND_ACTIVE ||
+                                         output.state == ControlState::HANDSTAND_ACTIVE);
+        const std::uint64_t snapshot = packState(output.state, output.generation);
 
-        if (output.flip_motion != quadruped_fsm::FlipMotion::NONE) {
-            JointArray from;
-            { std::lock_guard<std::mutex> lock(joint_mutex_); from = joint_position_; }
-            std::lock_guard<std::mutex> lock(flip_mutex_);
-            flip_motion_ = output.flip_motion;
-            flip_policy_direction_.store(policyDirection(flip_motion_));
-            flip_from_ = from;
-            flip_started_ = flip_previous_tick_ = monotonicSeconds();
-            flip_previous_imu_ = 0.0;
-            flip_rotation_ = flip_stable_since_ = 0.0;
-            flip_inverted_ = false;
-            flip_generation_ = output.generation;
-            RCLCPP_INFO(rclcpp::get_logger("quadruped_deploy"), "[Flip] starting %s", quadruped_fsm::flipMotionName(flip_motion_));
-            flip_policy_.reset(flip_policy_direction_.load());
+        if (output.flip_motion_finished) {
+            RCLCPP_INFO(rclcpp::get_logger("quadruped_deploy"), "[Flip] final reference target sent; waiting for stable recovery");
+        }
+        if (output.flip_request_expired) {
+            RCLCPP_WARN(rclcpp::get_logger("quadruped_deploy"), "[Flip] queued request expired");
+        }
+        if (output.flip_fault_reason != nullptr) {
+            RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"), "[Flip] %s", output.flip_fault_reason);
         }
 
         if (output.request_stop) {
+            publishState(snapshot);
+            const bool stopped = stopHardwareNow();
             {
                 std::lock_guard<std::mutex> lock(joystick_mutex_);
                 joystick_.reset();
@@ -1186,24 +1302,16 @@ private:
             {
                 std::lock_guard<std::mutex> lock(command_mutex_);
                 joystick_command_ = quadruped_fsm::VelocityCommand{};
+                joystick_neutral_ = false;
                 external_command_ = quadruped_fsm::VelocityCommand{};
                 joystick_command_updated_at_ = rclcpp::Time(0, 0, RCL_SYSTEM_TIME);
                 external_command_updated_at_ = rclcpp::Time(0, 0, RCL_SYSTEM_TIME);
             }
             {
-                std::lock_guard<std::mutex> lock(policy_mutex_);
-                policy_history_.clear();
-                run_policy_history_.clear();
-                get_up_policy_history_.clear();
-                last_action_.fill(0.0F);
-                policy_elapsed_seconds_ = 0.0;
-                policy_context_generation_ = output.generation;
-            }
-            {
                 std::lock_guard<std::mutex> lock(trajectory_mutex_);
                 pose_interpolator_.cancel();
             }
-            if (!stopHardwareNow()) {
+            if (!stopped) {
                 if (output.state != quadruped_fsm::ControlState::FAULT_STOP) {
                     RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"), "[FSM] stop_and_flush was not confirmed; "
                               "latching FAULT_STOP");
@@ -1238,6 +1346,7 @@ private:
                 if (started) {
                     trajectory_started_at_ = quadruped_common::system_now();
                     trajectory_target_ = output.pose_target;
+                    publishState(snapshot);
                 }
             }
             if (!started) {
@@ -1245,23 +1354,44 @@ private:
                 forceHardwareFault();
                 return;
             }
-        }
-
-        if (output.reset_policy_context ||
-            (output.state_changed &&
-             (output.state == quadruped_fsm::ControlState::PRONE_ENABLED ||
-              output.state == quadruped_fsm::ControlState::STAND_HOLD))) {
-            resetPolicyContext(output.generation);
-        }
-
-        if (output.state == quadruped_fsm::ControlState::STAND_HOLD) {
-            std::lock_guard<std::mutex> lock(target_mutex_);
-            target_ = config_.default_angles;
-        } else if (output.state == quadruped_fsm::ControlState::PRONE_ENABLED &&
-                   !output.start_pose_interpolation) {
-            std::lock_guard<std::mutex> lock(target_mutex_);
-            hold_target_ = config_.sit_angles;
-            target_ = hold_target_;
+        } else if (!output.request_stop && output.state_changed) {
+            std::unique_lock<std::mutex> target_lock(target_mutex_);
+            std::unique_lock<std::mutex> io_lock(hardware_io_mutex_);
+            if (handstand_switch &&
+                (target_generation_ != unpackGeneration(state_generation_.load()) ||
+                 monotonicSeconds() > policyTargetDeadline())) {
+                io_lock.unlock();
+                target_lock.unlock();
+                RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"),
+                             "[Safety] handstand switch rejected: no fresh policy joint target");
+                forceHardwareFault();
+                return;
+            }
+            if (output.flip_motion != quadruped_fsm::FlipMotion::NONE) {
+                const auto direction = policyDirection(output.flip_motion);
+                const auto* runner = flip_policy_.runner(direction);
+                flip_policy_direction_.store(direction);
+                tracking_last_frame_sent_at_ = monotonicSeconds();
+                tracking_send_deadline_ = tracking_last_frame_sent_at_ + runner->referenceDurationSeconds() + 1.0;
+                tracking_final_sent_at_ = 0.0;
+                tracking_target_final_ = false;
+                tracking_target_frame_ = tracking_sent_frame_ = -1;
+                target_ = config_.default_angles;
+                RCLCPP_INFO(rclcpp::get_logger("quadruped_deploy"), "[Flip] starting %s (%s)",
+                            quadruped_fsm::flipMotionName(output.flip_motion), runner->usesOnnx() ? "ONNX CPU" : "RKNN");
+            } else if (output.state == ControlState::PRONE_ENABLED) {
+                hold_target_ = config_.sit_angles;
+                target_ = hold_target_;
+            } else if (!handstand_switch &&
+                       (usesPolicy(output.state) || output.state == ControlState::STAND_HOLD ||
+                        output.reset_policy_context)) {
+                target_ = config_.default_angles;
+            }
+            target_generation_ = output.generation;
+            if (!usesPolicy(previous_state)) {
+                target_updated_at_ = monotonicSeconds();
+            }
+            state_generation_.store(snapshot);
         }
 
         if (output.state_changed) {
@@ -1271,17 +1401,27 @@ private:
         }
     }
 
-    void resetPolicyContext(const std::uint64_t generation)
+    void publishState(const std::uint64_t snapshot)
     {
-        std::lock_guard<std::mutex> lock(policy_mutex_);
+        std::lock_guard<std::mutex> io_lock(hardware_io_mutex_);
+        state_generation_.store(snapshot);
+    }
+
+    double policyTargetDeadline() const noexcept
+    {
+        return target_updated_at_ + std::min(config_.motor_feedback_timeout, config_.imu_timeout);
+    }
+
+    void resetPolicyHistory(const std::uint64_t generation) noexcept
+    {
         policy_history_.clear();
         run_policy_history_.clear();
         get_up_policy_history_.clear();
+        handstand_history_.clear();
         last_action_.fill(0.0F);
+        last_handstand_action_.fill(0.0F);
         policy_elapsed_seconds_ = 0.0;
         policy_context_generation_ = generation;
-        std::lock_guard<std::mutex> target_lock(target_mutex_);
-        target_ = config_.default_angles;
     }
 
     // dispatchEvent 和 advanceStateMachine 应用输出时持有 transition_mutex_。此辅助函数只处理应用过程中发现的不变量失效，因此不得递归获取同一切换锁。
@@ -1457,6 +1597,8 @@ private:
             joystick_command_.vel_x += alpha * (command.vel_x - joystick_command_.vel_x);
             joystick_command_.vel_y += alpha * (command.vel_y - joystick_command_.vel_y);
             joystick_command_.ang += alpha * (command.ang - joystick_command_.ang);
+            joystick_neutral_ = std::max({std::abs(snapshot.left_x), std::abs(snapshot.left_y),
+                                          std::abs(snapshot.right_x)}) <= joystick_.config().deadzone;
             joystick_command_updated_at_ = now;
         }
         joystick_updated_at_.store(quadruped_common::system_now().seconds());
@@ -1513,84 +1655,17 @@ private:
         return true;
     }
 
-    bool trajectorySample(JointArray& target, bool& finished)
+    bool trajectorySample(const std::uint64_t snapshot, JointArray& target, bool& finished)
     {
         finished = false;
-        const quadruped_fsm::ControlState current_state = state();
-        if (current_state != quadruped_fsm::ControlState::STANDING_UP &&
-            current_state != quadruped_fsm::ControlState::LYING_DOWN) {
-            return false;
-        }
         std::lock_guard<std::mutex> lock(trajectory_mutex_);
-        if (!pose_interpolator_.active()) {
+        if (snapshot != state_generation_.load() || !pose_interpolator_.active()) {
             return false;
         }
         const double elapsed = (quadruped_common::system_now() - trajectory_started_at_).seconds();
         target = pose_interpolator_.sample(elapsed);
         finished = pose_interpolator_.finished(elapsed);
         return true;
-    }
-
-    int sampleFlip(std::uint64_t generation, JointArray& target, JointArray& kp,
-                   JointArray& kd, double& torque_cap)
-    {
-        std::lock_guard<std::mutex> lock(flip_mutex_);
-        if (generation != flip_generation_) return 0;
-        const double now = monotonicSeconds();
-        if (now - flip_previous_tick_ > 0.04 || now < flip_previous_tick_) return -1;
-        flip_previous_tick_ = now;
-        std::array<double, 3> gravity, omega;
-        double imu_time;
-        {
-            std::lock_guard<std::mutex> imu_lock(imu_mutex_);
-            gravity = projected_gravity_; omega = angular_velocity_;
-            imu_time = imu_received_monotonic_seconds_;
-        }
-        if (now - imu_time > config_.imu_timeout || now < imu_time) return -1;
-        const bool side = flip_motion_ == quadruped_fsm::FlipMotion::LEFT ||
-                          flip_motion_ == quadruped_fsm::FlipMotion::RIGHT;
-        const double sign = flip_motion_ == quadruped_fsm::FlipMotion::LEFT ||
-                            flip_motion_ == quadruped_fsm::FlipMotion::BACK ? -1.0 : 1.0;
-        if (flip_previous_imu_ > 0.0 && imu_time > flip_previous_imu_)
-            flip_rotation_ += sign * omega[side ? 0 : 1] * (imu_time - flip_previous_imu_);
-        flip_previous_imu_ = imu_time;
-        flip_inverted_ |= gravity[2] > 0.0;
-        const auto& trajectory = flip_trajectories_[static_cast<int>(flip_motion_)];
-        constexpr double prepare = 0.6, recover = 0.5;
-        const double elapsed = now - flip_started_;
-        const auto& frame = trajectory.sample(std::max(0.0, elapsed - prepare));
-        target = frame.target; kp.fill(frame.kp); kd.fill(frame.kd);
-        torque_cap = frame.torque_limit;
-        if (elapsed < prepare) {
-            const double u = std::clamp(elapsed / prepare, 0.0, 1.0);
-            const double w = u*u*(3.0-2.0*u);
-            for (std::size_t j = 0; j < kMotorCount; ++j) target[j] = flip_from_[j] + w*(target[j]-flip_from_[j]);
-            kp = config_.kp; kd = config_.kd; torque_cap = 4.5;
-        }
-        const double ending = elapsed - prepare - trajectory.duration();
-        if (ending > 0.0) {
-            const double w = std::clamp(ending / recover, 0.0, 1.0);
-            for (std::size_t j = 0; j < kMotorCount; ++j) target[j] += w*(config_.default_angles[j]-target[j]);
-            kp = config_.kp; kd = config_.kd; torque_cap = 4.5;
-            const double speed = std::hypot(std::hypot(omega[0], omega[1]), omega[2]);
-            if (ending >= recover && flip_inverted_ && flip_rotation_ >= 5.759586532 &&
-                gravity[2] < -0.94 && speed < 1.0) {
-                if (flip_stable_since_ == 0.0) flip_stable_since_ = now;
-                if (now - flip_stable_since_ >= 0.5) return 2;
-            } else flip_stable_since_ = 0.0;
-            if (ending > 2.0) return -1;
-        }
-        return 1;
-    }
-
-    void finishFlip(std::uint64_t generation)
-    {
-        std::lock_guard<std::mutex> transition_lock(transition_mutex_);
-        if (state() != quadruped_fsm::ControlState::FLIP_ACTIVE || generation != policy_generation_.load()) return;
-        auto input = fsmInput(); input.flip_finished = true;
-        quadruped_fsm::FsmOutput output;
-        { std::lock_guard<std::mutex> lock(fsm_mutex_); output = fsm_.update(input); }
-        applyFsmOutput(output);
     }
 
     static std::array<double, 9U> rotationFromQuaternion(
@@ -1614,19 +1689,25 @@ private:
         double last_sync_progress = 0.0;
         std::uint64_t generation = 0U;
         while (rclcpp::ok() && running_.load()) {
-            if (state() != quadruped_fsm::ControlState::FLIP_ACTIVE ||
-                !flip_motion_active_.load() || !flip_policy_ready_.load()) {
+            std::uint64_t snapshot;
+            quadruped_flip_policy::FlipDirection direction;
+            {
+                std::lock_guard<std::mutex> transition_lock(transition_mutex_);
+                snapshot = state_generation_.load();
+                direction = flip_policy_direction_.load();
+            }
+            if (unpackState(snapshot) != ControlState::FLIP_ACTIVE) {
                 last_sync_time = 0.0;
                 last_sync_progress = 0.0;
                 rate.sleep();
                 continue;
             }
-            const std::uint64_t current_generation = policy_generation_.load();
+            const std::uint64_t current_generation = unpackGeneration(snapshot);
             if (current_generation != generation) {
                 generation = current_generation;
                 last_sync_time = 0.0;
                 last_sync_progress = monotonicSeconds();
-                flip_policy_.reset(flip_policy_direction_.load());
+                flip_policy_.reset(direction);
             }
             ObservationSynchronizer::Frame synced{};
             std::string error;
@@ -1637,7 +1718,7 @@ private:
                                           synced, &error)) {
                 if (now - last_sync_progress >
                     std::min(config_.motor_feedback_timeout, config_.imu_timeout)) {
-                    requestHardwareFault("Flip synchronized observation timed out: " + error);
+                    requestHardwareFault("Flip synchronized observation timed out: " + error, snapshot);
                 }
                 rate.sleep();
                 continue;
@@ -1656,30 +1737,34 @@ private:
             }
             quadruped_flip_policy::StepResult result{};
             const double inference_started = monotonicSeconds();
-            {
-                std::lock_guard<std::mutex> lock(flip_policy_mutex_);
-                if (!flip_policy_.step(flip_policy_direction_.load(), observation, result, &error)) {
-                    requestHardwareFault(error.empty() ? "Flip policy inference failed" : error);
-                    rate.sleep();
-                    continue;
-                }
-            }
-            recordFlipStep(observation, result, synced, now,
-                           (monotonicSeconds() - inference_started) * 1000.0);
-            if (state() != quadruped_fsm::ControlState::FLIP_ACTIVE ||
-                generation != policy_generation_.load()) {
+            if (!flip_policy_.step(direction, observation, result, &error)) {
+                requestHardwareFault(error.empty() ? "Flip policy inference failed" : error, snapshot);
                 rate.sleep();
                 continue;
             }
+            bool missed_frame = false;
             {
                 std::lock_guard<std::mutex> lock(target_mutex_);
-                for (std::size_t i = 0U; i < kMotorCount; ++i) {
-                    target_[i] = static_cast<double>(result.target[i]);
+                std::lock_guard<std::mutex> io_lock(hardware_io_mutex_);
+                if (snapshot == state_generation_.load()) {
+                    missed_frame = static_cast<std::int64_t>(result.frame) > tracking_sent_frame_ + 1;
+                    if (!missed_frame) {
+                        std::copy(result.target.begin(), result.target.end(), target_.begin());
+                        target_updated_at_ = synced.oldest_source_time;
+                        tracking_target_final_ = result.finished;
+                        tracking_target_frame_ = result.frame;
+                    }
                 }
             }
+            if (missed_frame) {
+                requestHardwareFault("flip reference frame was not sent before the next frame", snapshot);
+                rate.sleep();
+                continue;
+            }
+            recordFlipStep(direction, observation, result, synced, now,
+                           (monotonicSeconds() - inference_started) * 1000.0);
             last_sync_time = synced.time;
             last_sync_progress = now;
-            if (result.finished) finishFlip(generation);
             rate.sleep();
         }
     }
@@ -1687,6 +1772,7 @@ private:
     void pdLoop()
     {
         rclcpp::WallRate rate(config_.pd_hz);
+        const double flip_frame_timeout = 2.0 / flip_policy_.policyHz();
         while (rclcpp::ok() && running_.load()) {
             const bool feedback_read = readJointState();
             const quadruped_fsm::ControlState feedback_state = state();
@@ -1698,14 +1784,16 @@ private:
                 continue;
             }
 
-            const quadruped_fsm::ControlState current_state = state();
-            const std::uint64_t generation = policy_generation_.load();
+            const std::uint64_t snapshot = state_generation_.load();
+            const ControlState current_state = unpackState(snapshot);
+            const std::uint64_t generation = unpackGeneration(snapshot);
             JointArray target{};
             JointArray kp{};
             JointArray kd{};
             bool should_send = false;
-            bool flip_command = false;
-            double flip_torque_cap = 0.0;
+            double target_deadline = std::numeric_limits<double>::infinity();
+            bool tracking_final_target = false;
+            std::int64_t tracking_frame = -1;
             bool interpolation_finished = false;
 
             switch (current_state) {
@@ -1725,8 +1813,8 @@ private:
                 case quadruped_fsm::ControlState::STANDING_UP:
                 case quadruped_fsm::ControlState::LYING_DOWN:
                 case quadruped_fsm::ControlState::FAULT_SITTING:
-                    if (!trajectorySample(target, interpolation_finished)) {
-                        requestHardwareFault("pose interpolator is not active");
+                    if (!trajectorySample(snapshot, target, interpolation_finished)) {
+                        requestHardwareFault("pose interpolator is not active", snapshot);
                         break;
                     }
                     kp = config_.kp;
@@ -1742,69 +1830,90 @@ private:
                 case quadruped_fsm::ControlState::FLIP_ACTIVE:
                     {
                         std::lock_guard<std::mutex> lock(target_mutex_);
-                        target = flip_motion_active_.load()
-                            ? target_ : config_.default_angles;
-                    }
-                    if (flip_motion_active_.load()) {
-                        const auto* runner = flip_policy_.runner(flip_policy_direction_.load());
-                        if (runner == nullptr) {
-                            requestHardwareFault("selected flip policy is unavailable");
-                            break;
+                        if (target_generation_ == generation) {
+                            target = target_;
+                            tracking_final_target = tracking_target_final_;
+                            tracking_frame = tracking_target_frame_;
+                            target_deadline = policyTargetDeadline();
+                            should_send = true;
                         }
-                        kp = config_.kp;
-                        kd = config_.kd;
-                        should_send = flip_policy_ready_.load();
-                    } else {
-                        kp = config_.kp;
-                        kd = config_.kd;
-                        should_send = true;
                     }
+                    if (!should_send) {
+                        requestHardwareFault("flip joint target missing", snapshot);
+                        break;
+                    }
+                    kp = config_.kp;
+                    kd = config_.kd;
                     break;
                 case quadruped_fsm::ControlState::RL_ACTIVE:
                 case quadruped_fsm::ControlState::RUN_ACTIVE:
                 case quadruped_fsm::ControlState::GET_UP_ACTIVE:
+                case quadruped_fsm::ControlState::HANDSTAND_ACTIVE:
                     {
                         std::lock_guard<std::mutex> lock(target_mutex_);
-                        target = target_;
+                        if (target_generation_ == generation) {
+                            target = target_;
+                            if (config_.handstand_enabled) {
+                                target_deadline = policyTargetDeadline();
+                            }
+                            should_send = true;
+                        }
+                    }
+                    if (!should_send) {
+                        requestHardwareFault("policy joint target missing or timed out", snapshot);
+                        break;
                     }
                     kp = config_.kp;
                     kd = config_.kd;
-                    should_send = true;
                     break;
             }
 
-            if (should_send && generation == policy_generation_.load()) {
+            if (should_send && snapshot == state_generation_.load()) {
                 std::string error;
                 bool send_failed = false;
+                bool target_expired = false;
+                bool flip_expired = false;
                 {
                     std::lock_guard<std::mutex> io_lock(hardware_io_mutex_);
-                    const quadruped_fsm::ControlState send_state = state();
-                    const bool send_allowed =
-                        send_state != quadruped_fsm::ControlState::PRONE_DISABLED &&
-                        send_state != quadruped_fsm::ControlState::FAULT_STOP &&
-                        config_.actuationPermitted() &&
-                        generation == policy_generation_.load();
-                    if (send_allowed) {
+                    const bool send_allowed = running_.load() && config_.actuationPermitted() &&
+                        snapshot == state_generation_.load();
+                    const double send_started = monotonicSeconds();
+                    const bool tracking = current_state == ControlState::FLIP_ACTIVE;
+                    target_expired = send_allowed && send_started > target_deadline;
+                    flip_expired = send_allowed && tracking && tracking_final_sent_at_ == 0.0 &&
+                        (send_started >= tracking_send_deadline_ ||
+                         send_started - tracking_last_frame_sent_at_ > flip_frame_timeout);
+                    if (send_allowed && !target_expired && !flip_expired) {
                         const bool sent = backend_ != nullptr &&
-                            (current_state == quadruped_fsm::ControlState::FLIP_ACTIVE &&
-                             flip_motion_active_.load()
+                            (tracking
                                  ? backend_->sendTrackingTargets(target, kp, kd,
                                                                   static_cast<double>(flip_policy_.runner(flip_policy_direction_.load())->torqueLimit()), &error)
-                                 : (flip_command ? backend_->sendFlipTargets(target, kp, kd, flip_torque_cap, &error)
-                                                  : backend_->sendTargets(target, kp, kd, &error)));
+                                 : backend_->sendTargets(target, kp, kd, &error));
                         if (!sent) {
                             send_failed = true;
+                        } else if (tracking && tracking_frame > tracking_sent_frame_) {
+                            const double sent_at = monotonicSeconds();
+                            flip_expired = sent_at >= tracking_send_deadline_ ||
+                                sent_at - tracking_last_frame_sent_at_ > flip_frame_timeout;
+                            if (!flip_expired) {
+                                tracking_last_frame_sent_at_ = sent_at;
+                                tracking_sent_frame_ = tracking_frame;
+                                if (tracking_final_target) tracking_final_sent_at_ = sent_at;
+                            }
                         }
                     }
                 }
-                if (send_failed) {
-                    requestHardwareFault(error.empty() ? "motor target send failed"
-                                                       : error);
+                if (target_expired) {
+                    requestHardwareFault("policy joint target timed out");
+                } else if (flip_expired) {
+                    requestHardwareFault("flip reference send timed out");
+                } else if (send_failed) {
+                    requestHardwareFault(error.empty() ? "motor target send failed" : error);
                 }
             }
 
-            if (interpolation_finished && generation == policy_generation_.load()) {
-                advanceStateMachine(true);
+            if (interpolation_finished) {
+                advanceStateMachine(snapshot);
             }
             rate.sleep();
         }
@@ -2024,14 +2133,15 @@ private:
         }
     }
 
-    void recordFlipStep(const quadruped_flip_policy::Observation& observation,
+    void recordFlipStep(const quadruped_flip_policy::FlipDirection direction,
+                        const quadruped_flip_policy::Observation& observation,
                         const quadruped_flip_policy::StepResult& result,
                         const ObservationSynchronizer::Frame& synced,
                         const double monotonic_time,
                         const double inference_ms)
     {
         if (!flip_log_.is_open()) return;
-        const auto* runner = flip_policy_.runner(flip_policy_direction_.load());
+        const auto* runner = flip_policy_.runner(direction);
         if (runner == nullptr) return;
         const auto& reference = runner->referenceFrame(result.frame);
         std::ostringstream row;
@@ -2060,7 +2170,7 @@ private:
     }
 
     // 将一个控制步复制到观测日志。记录器只入队，因此策略线程不调用文件系统。
-    void recordObsStep(std::uint64_t generation,
+    void recordObsStep(const ControlState active_state, std::uint64_t generation,
                        double policy_time,
                        double observation_used_at,
                        double inference_seconds,
@@ -2074,7 +2184,7 @@ private:
         }
         ObsRecord record;
         record.generation = generation;
-        record.fsm_state = static_cast<std::uint32_t>(state());
+        record.fsm_state = static_cast<std::uint32_t>(active_state);
         record.policy_time = policy_time;
         record.monotonic_time = observation_used_at;
         record.inference_ms = inference_seconds * 1000.0;
@@ -2103,32 +2213,17 @@ private:
         const double sync_timeout = std::min(config_.motor_feedback_timeout,
                                              config_.imu_timeout);
         while (rclcpp::ok() && running_.load()) {
-            if ((state() != quadruped_fsm::ControlState::RL_ACTIVE &&
-                state() != quadruped_fsm::ControlState::RUN_ACTIVE &&
-                state() != quadruped_fsm::ControlState::GET_UP_ACTIVE) ||
-                !config_.rlPermitted()) {
+            const auto snapshot = state_generation_.load();
+            const auto active_state = unpackState(snapshot);
+            if (!usesPolicy(active_state) || !config_.rlPermitted()) {
                 rate.sleep();
                 continue;
             }
 
-            const std::uint64_t generation = policy_generation_.load();
+            const std::uint64_t generation = unpackGeneration(snapshot);
             const double policy_started = monotonicSeconds();
-            std::unique_lock<std::mutex> policy_lock(policy_mutex_);
-            if ((state() != quadruped_fsm::ControlState::RL_ACTIVE &&
-                state() != quadruped_fsm::ControlState::RUN_ACTIVE &&
-                state() != quadruped_fsm::ControlState::GET_UP_ACTIVE) ||
-                generation != policy_generation_.load()) {
-                policy_lock.unlock();
-                rate.sleep();
-                continue;
-            }
             if (policy_context_generation_ != generation) {
-                policy_history_.clear();
-                run_policy_history_.clear();
-                get_up_policy_history_.clear();
-                last_action_.fill(0.0F);
-                policy_elapsed_seconds_ = 0.0;
-                policy_context_generation_ = generation;
+                resetPolicyHistory(generation);
             }
             if (sync_generation != generation) {
                 sync_generation = generation;
@@ -2142,17 +2237,13 @@ private:
             if (!observation_sync_.sample(monotonicSeconds(), last_sync_time,
                                            sync_timeout, synced, &error)) {
                 ++sync_skips;
-                policy_lock.unlock();
                 // 仅在现有反馈超时范围内保持上一目标。不将重复或来源时间不一致的观测压入历史。
-                if ((state() != quadruped_fsm::ControlState::RL_ACTIVE &&
-                state() != quadruped_fsm::ControlState::RUN_ACTIVE &&
-                state() != quadruped_fsm::ControlState::GET_UP_ACTIVE) ||
-                    generation != policy_generation_.load()) {
+                if (snapshot != state_generation_.load()) {
                     rate.sleep();
                     continue;
                 }
                 if (monotonicSeconds() - last_sync_progress > sync_timeout) {
-                    requestHardwareFault("synchronized observation timed out: " + error);
+                    requestHardwareFault("synchronized observation timed out: " + error, snapshot);
                 } else {
                     RCLCPP_WARN_THROTTLE(rclcpp::get_logger("quadruped_deploy"), quadruped_common::steady_clock(), 1000, "[Timing] waiting for synchronized observation: %s",
                                       error.c_str());
@@ -2175,7 +2266,8 @@ private:
                 input.projected_gravity[i] =
                     static_cast<float>(synced.projected_gravity[i]);
             }
-            const bool get_up_active = state() == quadruped_fsm::ControlState::GET_UP_ACTIVE;
+            const bool handstand_active = active_state == ControlState::HANDSTAND_ACTIVE;
+            const bool get_up_active = active_state == ControlState::GET_UP_ACTIVE;
             input.command = get_up_active
                 ? std::array<float, 3>{{0.0F, 0.0F, 0.0F}}
                 : std::array<float, 3>{{static_cast<float>(command.vel_x),
@@ -2184,63 +2276,53 @@ private:
             for (std::size_t i = 0U; i < kMotorCount; ++i) {
                 input.joint_position[i] = static_cast<float>(synced.position[i]);
                 input.joint_velocity[i] = static_cast<float>(synced.velocity[i]);
-                input.last_action[i] = last_action_[i];
+                input.last_action[i] = handstand_active ? last_handstand_action_[i] : last_action_[i];
             }
             input.policy_time = policy_elapsed_seconds_;
 
-            const bool run_active = state() == quadruped_fsm::ControlState::RUN_ACTIVE;
-            auto& active_builder = get_up_active ? get_up_observation_builder_ :
-                (run_active ? run_observation_builder_ : observation_builder_);
-            auto& active_history = get_up_active ? get_up_policy_history_ :
-                (run_active ? run_policy_history_ : policy_history_);
-            const auto& active_profile = get_up_active ? get_up_policy_profile_ :
-                (run_active ? run_policy_profile_ : policy_profile_);
-            quadruped_policy::ObservationFrame frame{};
-            if (!active_builder.tryBuild(input, frame, &error)) {
-                policy_lock.unlock();
-                requestHardwareFault(error.empty() ? "invalid policy observation"
-                                                    : error);
-                rate.sleep();
-                continue;
-            }
-            if (!active_history.initialized()) {
-                active_history.reset(frame);
-            } else {
+            const bool run_active = active_state == ControlState::RUN_ACTIVE;
+            const auto& active_profile = handstand_active ? handstand_policy_profile_ :
+                (get_up_active ? get_up_policy_profile_ : (run_active ? run_policy_profile_ : policy_profile_));
+            quadruped_policy::PolicyInput locomotion_input;
+            if (!handstand_active) {
+                auto& active_builder = get_up_active ? get_up_observation_builder_ :
+                    (run_active ? run_observation_builder_ : observation_builder_);
+                auto& active_history = get_up_active ? get_up_policy_history_ :
+                    (run_active ? run_policy_history_ : policy_history_);
+                quadruped_policy::ObservationFrame frame{};
+                if (!active_builder.tryBuild(input, frame, &error)) {
+                    requestHardwareFault(error.empty() ? "invalid policy observation" : error, snapshot);
+                    rate.sleep();
+                    continue;
+                }
                 active_history.push(frame);
+                locomotion_input = active_history.flatten(active_profile.history_order);
             }
-            const quadruped_policy::PolicyInput policy_input =
-                active_history.flatten(active_profile.history_order);
+            const auto& policy_input = handstand_active
+                ? handstand_history_.push(input, active_profile.default_joint_position) : locomotion_input;
             quadruped_policy::Action action{};
             const double inference_started = monotonicSeconds();
-            auto& active_policy = get_up_active ? get_up_policy_ :
-                (run_active ? run_policy_ : policy_);
+            auto& active_policy = handstand_active ? handstand_policy_ :
+                (get_up_active ? get_up_policy_ : (run_active ? run_policy_ : policy_));
             if ((get_up_active && !get_up_policy_ready_.load()) ||
                 (run_active && !run_policy_ready_.load()) ||
-                (!get_up_active && !run_active && !policy_ready_.load())) {
-                policy_lock.unlock();
-                requestHardwareFault("selected locomotion policy is unavailable");
+                (active_state == ControlState::RL_ACTIVE && !policy_ready_.load())) {
+                requestHardwareFault("selected locomotion policy is unavailable", snapshot);
                 rate.sleep();
                 continue;
             }
             if (!active_policy.tryInfer(policy_input, action, &error)) {
-                policy_lock.unlock();
-                requestHardwareFault(error.empty() ? "policy inference failed"
-                                                    : error);
+                requestHardwareFault(error.empty() ? "policy inference failed" : error, snapshot);
                 rate.sleep();
                 continue;
             }
             const double inference_time = monotonicSeconds() - inference_started;
             if (!quadruped_policy::allFinite(action)) {
-                policy_lock.unlock();
-                requestHardwareFault("policy produced a non-finite action");
+                requestHardwareFault("policy produced a non-finite action", snapshot);
                 rate.sleep();
                 continue;
             }
-            if ((state() != quadruped_fsm::ControlState::RL_ACTIVE &&
-                state() != quadruped_fsm::ControlState::RUN_ACTIVE &&
-                state() != quadruped_fsm::ControlState::GET_UP_ACTIVE) ||
-                generation != policy_generation_.load()) {
-                policy_lock.unlock();
+            if (snapshot != state_generation_.load()) {
                 rate.sleep();
                 continue;
             }
@@ -2264,23 +2346,34 @@ private:
                     action, last_action_, previous_target, default_position,
                     action_scale, command_limits_, limited_action, target,
                     &error)) {
-                policy_lock.unlock();
                 requestHardwareFault(
-                    error.empty() ? "policy command safety limiter failed" : error);
+                    error.empty() ? "policy command safety limiter failed" : error, snapshot);
                 rate.sleep();
                 continue;
             }
+            bool published = false;
             {
                 std::lock_guard<std::mutex> target_lock(target_mutex_);
-                target_ = target;
+                if (snapshot == state_generation_.load()) {
+                    target_ = target;
+                    target_generation_ = generation;
+                    target_updated_at_ = observation_used_at;
+                    published = true;
+                }
+            }
+            if (!published) {
+                rate.sleep();
+                continue;
             }
             last_action_ = limited_action;
-            recordObsStep(generation, policy_elapsed_seconds_, observation_used_at,
-                          inference_time, policy_input, action, limited_action,
-                          target);
+            if (handstand_active) {
+                last_handstand_action_ = action;
+            } else {
+                recordObsStep(active_state, generation, policy_elapsed_seconds_, observation_used_at,
+                              inference_time, policy_input, action, limited_action, target);
+            }
             last_sync_time = synced.time;
             last_sync_progress = monotonicSeconds();
-            policy_lock.unlock();
             JointFeedbackInfo feedback_info{};
             feedback_info.received_monotonic_seconds = synced.joint_received_at;
             feedback_info.receive_sequence = synced.joint_sequence;
@@ -2379,19 +2472,21 @@ private:
                              "(an active flip completes before lowering)");
                 }
             }
-            advanceStateMachine(false);
+            advanceStateMachine();
             rate.sleep();
         }
     }
 
-    void requestHardwareFault(const std::string& reason)
+    void requestHardwareFault(const std::string& reason, const std::uint64_t expected_snapshot = 0U)
     {
-        const quadruped_fsm::ControlState current = state();
-        if (current == quadruped_fsm::ControlState::FAULT_STOP) {
+        std::lock_guard<std::mutex> transition_lock(transition_mutex_);
+        const auto snapshot = state_generation_.load();
+        if (unpackState(snapshot) == ControlState::FAULT_STOP ||
+            (expected_snapshot != 0U && expected_snapshot != snapshot)) {
             return;
         }
         RCLCPP_ERROR_THROTTLE(rclcpp::get_logger("quadruped_deploy"), quadruped_common::steady_clock(), 1000, "[Safety] %s", reason.c_str());
-        dispatchEvent(quadruped_fsm::ControlEvent::HARDWARE_FAULT);
+        forceHardwareFault();
     }
 
     bool stopHardwareNow()
@@ -2452,14 +2547,17 @@ private:
     quadruped_policy::ObservationHistory policy_history_;
     quadruped_policy::ObservationHistory run_policy_history_;
     quadruped_policy::ObservationHistory get_up_policy_history_;
+    quadruped_policy::HandstandHistory handstand_history_;
     ObservationSynchronizer observation_sync_;
     ObsRecorder obs_recorder_;
     quadruped_policy::PolicyProfile policy_profile_;
     quadruped_policy::PolicyProfile run_policy_profile_;
     quadruped_policy::PolicyProfile get_up_policy_profile_;
+    quadruped_policy::PolicyProfile handstand_policy_profile_;
     quadruped_policy::RknnPolicyRunner policy_;
     quadruped_policy::RknnPolicyRunner run_policy_;
     quadruped_policy::RknnPolicyRunner get_up_policy_;
+    quadruped_policy::RknnPolicyRunner handstand_policy_;
     quadruped_flip_policy::FlipRknnPolicyBank flip_policy_;
     std::ofstream flip_log_;
     std::string flip_log_path_;
@@ -2476,10 +2574,7 @@ private:
     std::atomic<bool> run_policy_ready_{false};
     std::atomic<bool> get_up_policy_ready_{false};
     std::atomic<bool> flip_policy_ready_{false};
-    std::atomic<bool> flip_motion_active_{false};
-    std::atomic<int> state_snapshot_{
-        static_cast<int>(quadruped_fsm::ControlState::PRONE_DISABLED)};
-    std::atomic<std::uint64_t> policy_generation_{1U};
+    std::atomic<std::uint64_t> state_generation_{packState(ControlState::PRONE_DISABLED, 1U)};
     std::atomic<bool> motor_comm_healthy_{false};
     std::atomic<bool> imu_healthy_{false};
     std::atomic<double> imu_updated_at_{0.0};
@@ -2497,20 +2592,16 @@ private:
     mutable std::mutex joint_mutex_;
     mutable std::mutex target_mutex_;
     mutable std::mutex trajectory_mutex_;
-    mutable std::mutex flip_mutex_;
-    std::array<quadruped_fsm::FlipTrajectory, 5> flip_trajectories_;
-    bool flip_ready_{false};
     bool front_flip_enabled_{false};
-    quadruped_fsm::FlipMotion flip_motion_{quadruped_fsm::FlipMotion::NONE};
+    bool onnx_flips_enabled_{false};
     std::atomic<quadruped_flip_policy::FlipDirection> flip_policy_direction_{
         quadruped_flip_policy::FlipDirection::BACK};
-    JointArray flip_from_{};
-    std::uint64_t flip_generation_{0};
-    double flip_started_{0}, flip_previous_tick_{0}, flip_previous_imu_{0};
-    double flip_rotation_{0}, flip_stable_since_{0};
-    bool flip_inverted_{false};
-    mutable std::mutex policy_mutex_;
-    mutable std::mutex flip_policy_mutex_;
+    bool tracking_target_final_{false};
+    std::int64_t tracking_target_frame_{-1};
+    std::int64_t tracking_sent_frame_{-1};
+    double tracking_send_deadline_{0.0};
+    double tracking_final_sent_at_{0.0};
+    double tracking_last_frame_sent_at_{0.0};
     mutable std::mutex hardware_io_mutex_;
 
     std::array<double, 3> angular_velocity_{{0.0, 0.0, 0.0}};
@@ -2518,12 +2609,16 @@ private:
     double imu_received_monotonic_seconds_{0.0};  // 由 imu_mutex_ 保护。
     mutable std::atomic<double> fallen_since_{0.0};
     mutable std::atomic<double> upright_since_{0.0};
+    double handstand_entry_since_{0.0};
     JointArray joint_position_{};
     JointArray joint_velocity_{};
     JointFeedbackInfo joint_feedback_info_{};  // 与 q/dq 属于同一快照，由 joint_mutex_ 保护。
     JointArray target_{};
+    std::uint64_t target_generation_{0U};
+    double target_updated_at_{0.0};
     JointArray hold_target_{};
     quadruped_fsm::VelocityCommand joystick_command_{};
+    bool joystick_neutral_{false};
     quadruped_fsm::VelocityCommand external_command_{};
     rclcpp::Time joystick_command_updated_at_;
     rclcpp::Time external_command_updated_at_;
@@ -2532,6 +2627,7 @@ private:
     quadruped_fsm::PoseTarget trajectory_target_{quadruped_fsm::PoseTarget::NONE};
 
     quadruped_policy::Action last_action_{};
+    quadruped_policy::Action last_handstand_action_{};
     double policy_elapsed_seconds_{0.0};
     std::uint64_t policy_context_generation_{0U};
     PolicyFeedbackTiming policy_feedback_timing_{};  // 仅由 RL 线程访问。

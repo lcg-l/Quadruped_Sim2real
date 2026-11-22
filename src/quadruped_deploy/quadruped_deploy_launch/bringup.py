@@ -43,7 +43,9 @@ def make_launch(mode):
             'policy_model_path': '',
             "run_policy_model_path": "",
             "get_up_policy_model_path": "",
-            'front_flip_enabled': 'false',
+            'handstand_enabled': 'auto',
+            'front_flip_enabled': 'true',
+            'onnx_flips_enabled': 'true',
             'obs_logging_enabled': 'true',
             'obs_logging_save_path': os.path.expanduser('~/sim2real_logs'),
             'obs_logging_max_storage_gb': '0.5',
@@ -130,11 +132,25 @@ def make_launch(mode):
             params['flip_policy_config_path'] = values['flip_policy_config_path']
             params.update({
                 'front_flip_enabled': boolean(values['front_flip_enabled']),
-                'flip_trajectory_dir': str(Path(values['robot_root']) / 'policy' / 'flips'),
+                'onnx_flips_enabled': boolean(values['onnx_flips_enabled']),
                 'obs_logging.enabled': boolean(values['obs_logging_enabled']),
                 'obs_logging.save_path': values['obs_logging_save_path'],
                 'obs_logging.max_storage_gb': float(values['obs_logging_max_storage_gb']),
             })
+            if values['handstand_enabled'] == 'auto':
+                params['handstand_enabled'] = params['handstand_enabled'] and values['policy_backend'] == 'cpu'
+            else:
+                params['handstand_enabled'] = boolean(values['handstand_enabled'])
+            if params['handstand_enabled']:
+                handstand_dir = robot_paths.root / 'policy' / 'handstand'
+                handstand_config = handstand_dir / 'config.yaml'
+                handstand_model = handstand_dir / 'policy.onnx'
+                if values['policy_backend'] != 'cpu':
+                    raise ValueError('handstand requires policy_backend:=cpu')
+                if not handstand_config.is_file() or not handstand_model.is_file():
+                    raise ValueError(f'handstand is not installed for {robot_paths.name}: {handstand_dir}')
+                params['handstand_policy_config_path'] = str(handstand_config)
+                params['handstand_policy_model_path'] = str(handstand_model)
             node('quadruped_deploy', 'quadruped_deploy_node', params,
                  name='quadruped_deploy_node', required=True)
         elif mode in ('feedback', 'set_zero'):

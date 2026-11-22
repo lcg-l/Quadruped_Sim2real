@@ -21,7 +21,7 @@ if(QUADRUPED_POLICY_USE_ONNXRUNTIME)
   find_package(onnx_runtime REQUIRED)
 endif()
 
-add_library(quadruped_policy SHARED src/observation_builder.cpp
+add_library(quadruped_policy SHARED src/handstand_history.cpp src/observation_builder.cpp
   src/observation_history.cpp src/policy_profile.cpp src/rknn_policy_runner.cpp)
 if(QUADRUPED_POLICY_USE_RKNN)
   target_compile_definitions(quadruped_policy PRIVATE QUADRUPED_POLICY_USE_RKNN=1)

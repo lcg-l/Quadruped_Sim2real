@@ -648,8 +648,10 @@ const char* RknnPolicyRunner::backendName() const noexcept
     return backend_ ? backend_->name() : "none";
 }
 
-bool RknnPolicyRunner::validateContract(const ModelTensorContract& contract,
-                                        std::string* error)
+namespace
+{
+
+bool validateTensors(const ModelTensorContract& contract, std::string* error)
 {
     if (contract.input_count != 1 || contract.output_count != 1) {
         setError(error, "policy must expose exactly one input and one output tensor");
@@ -669,6 +671,17 @@ bool RknnPolicyRunner::validateContract(const ModelTensorContract& contract,
         contract.output.name != kExpectedOutputName) {
         setError(error,
                  "policy tensor names must be obs_history and actions");
+        return false;
+    }
+    return true;
+}
+
+}  // namespace
+
+bool RknnPolicyRunner::validateContract(const ModelTensorContract& contract,
+                                        std::string* error)
+{
+    if (!validateTensors(contract, error)) {
         return false;
     }
     const std::vector<std::uint32_t> expected_input = {
@@ -705,7 +718,7 @@ bool RknnPolicyRunner::validateContract(const ModelTensorContract& contract,
         setError(error, "invalid policy profile: " + profile_error);
         return false;
     }
-    if (!validateContract(contract, error)) {
+    if (!validateTensors(contract, error)) {
         return false;
     }
     if (contract.input.name != profile.input_name) {
@@ -719,6 +732,13 @@ bool RknnPolicyRunner::validateContract(const ModelTensorContract& contract,
     if (contract.input.dimensions != profile.input_shape ||
         contract.output.dimensions != profile.output_shape) {
         setError(error, "policy tensor shape does not match profile");
+        return false;
+    }
+    if ((contract.input.element_count != 0U &&
+         contract.input.element_count != profile.input_shape[1]) ||
+        (contract.output.element_count != 0U &&
+         contract.output.element_count != profile.output_shape[1])) {
+        setError(error, "policy tensor element count does not match profile");
         return false;
     }
     setError(error, std::string());

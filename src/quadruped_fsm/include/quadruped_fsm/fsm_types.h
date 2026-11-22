@@ -24,7 +24,19 @@ enum class ControlState : std::uint8_t
     FAULT_SITTING = 8U,
     RUN_ACTIVE = 9U,
     GET_UP_ACTIVE = 10U,
+    HANDSTAND_ACTIVE = 11U,
 };
+
+/**
+ * @brief	判断状态是否由部署节点的关节策略循环控制。
+ * @param[in]	state 要检查的状态。
+ * @return	该状态使用常规关节策略循环时为真。
+ */
+constexpr bool usesPolicy(const ControlState state) noexcept
+{
+    return state == ControlState::RL_ACTIVE || state == ControlState::RUN_ACTIVE ||
+           state == ControlState::GET_UP_ACTIVE || state == ControlState::HANDSTAND_ACTIVE;
+}
 
 enum class ControlEvent : std::uint8_t
 {
@@ -40,6 +52,7 @@ enum class ControlEvent : std::uint8_t
     LEFT_FLIP_REQUEST = 11U,
     RIGHT_FLIP_REQUEST = 12U,
     BACK_FLIP_REQUEST = 13U,
+    HANDSTAND_TOGGLE = 14U,
 };
 
 enum class FlipMotion : std::uint8_t { NONE, FRONT, LEFT, RIGHT, BACK };
@@ -75,6 +88,7 @@ struct JoystickSnapshot
 struct JoystickConfig
 {
     double deadzone{0.10};
+    bool handstand_enabled{false};
     // Legacy symmetric limits remain supported for older callers.
     double vel_x_limit{1.0};
     double vel_y_limit{1.0};
@@ -106,11 +120,20 @@ struct FsmInput
     bool interpolation_finished{false};
     bool joystick_fresh{true};
     bool actuation_permitted{true};
-    bool flip_finished{false};
+    bool flip_permitted{false};
+    bool flip_pose_safe{false};
+    bool flip_prepare_permitted{false};
+    bool flip_start_permitted{false};
+    double monotonic_seconds{0.0};
+    double flip_final_sent_at{0.0};
+    double flip_stable_feedback_at{0.0};
+    bool flip_execution_expired{false};
     // 默认 trot 策略负责站起及 RL_ACTIVE；run 策略只在切换到 RUN_ACTIVE 后要求可用。
     bool trot_permitted{true};
     bool run_permitted{true};
     bool get_up_permitted{false};
+    bool handstand_permitted{false};
+    bool handstand_entry_ready{false};
     bool robot_fallen{false};
     bool robot_upright{false};
     // HOME 锁存故障后，仅在该条件成立时尝试受控坐下；否则立即停止。
@@ -130,6 +153,8 @@ struct FsmOutput
     bool zero_velocity{true};
     bool flip_motion_running{false};
     bool flip_motion_finished{false};
+    bool flip_request_expired{false};
+    const char* flip_fault_reason{nullptr};
 
     bool start_pose_interpolation{false};
     PoseTarget pose_target{PoseTarget::NONE};

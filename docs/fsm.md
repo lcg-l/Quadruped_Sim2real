@@ -25,21 +25,22 @@
 | 代码状态 | 对外名称 | 说明 |
 | --- | --- | --- |
 | `PRONE_DISABLED` | `IDLE` | 机器人处于趴姿，电机目标循环不再持续发送控制目标；是启动和正常停机后的稳定态。 |
-| `RL_ACTIVE` | `RUN` | locomotion/RL 策略接受输入并生成关节目标；是站起完成后的主要运行稳定态。 |
+| `RL_ACTIVE` | `TROT` | 站起完成后的默认 locomotion/RL 策略。 |
+| `RUN_ACTIVE` | `RUN` | 由 `LB` 在 `TROT` / `RUN` 间切换的另一 locomotion/RL 策略。 |
 | `FAULT_STOP` | `FAULT_STOP` | 故障锁存态，拒绝普通按键和恢复操作；停止输出已经执行或正在重复确认。 |
 
 ### 2.2 过渡态和动作态
 
 | 代码状态 | 对外名称 | 说明 |
 | --- | --- | --- |
-| `STANDING_UP` | `STAND_TRANSITION` | 从趴姿插值到站姿。插值完成后直接进入 `RUN`。 |
+| `STANDING_UP` | `STAND_TRANSITION` | 普通起立后进入 `TROT`；空翻准备或恢复时过渡到 `STAND`。 |
+| `STAND_HOLD` | `STAND` | 空翻前后保持标称站姿，等待动作或步态请求。 |
 | `LYING_DOWN` | `SIT_TRANSITION` | 正常收尾、手柄掉线或运行许可丢失时插值到趴姿。完成后通常进入 `IDLE`。 |
-| `FLIP_ACTIVE` | `FLIP` | 执行一次方向空翻。空翻完成后回到 `RUN`；空翻过程中不能接受普通模式切换。 |
+| `FLIP_ACTIVE` | `FLIP` | 按方向执行 Tracking 参考并限时确认恢复；空翻过程中不接受新的动作。 |
+| `HANDSTAND_ACTIVE` | `HANDSTAND` | HIM 后腿支撑直立；第二次触发直接切回原 `TROT` 或 `RUN`。启用默认值由机器人配置和后端决定。 |
 | `FAULT_SITTING` | `FAULT_SIT` | `HOME` 触发后，在安全条件满足时执行一次受控趴下。完成后进入锁存的 `FAULT_STOP`。 |
 
-`PRONE_ENABLED`（名称 `SIT`）和 `STAND_HOLD`（名称 `STAND`）仍保留在枚举和部署防御分支中，
-主要用于兼容已有数值状态和历史调用。当前正常流程不会进入这两个稳定保持态：站起完成直接进入
-`RUN`，正常趴下完成后进入 `IDLE`。
+`PRONE_ENABLED`（名称 `SIT`）仅保留在枚举和部署分支中，正常趴下完成后进入 `IDLE`。
 
 ## 3. 正常运行流程
 
@@ -63,22 +64,21 @@ IDLE -- LT + RT + START --> STAND_TRANSITION -- 插值完成 --> RUN
 ### 3.2 FLIP
 
 ```text
-RUN -- LT + RT + Y --> FLIP（前空翻） -- 完成 --> RUN
-RUN -- LT + RT + X --> FLIP（左空翻） -- 完成 --> RUN
-RUN -- LT + RT + B --> FLIP（右空翻） -- 完成 --> RUN
-RUN -- LT + RT + A --> FLIP（后空翻） -- 完成 --> RUN
+TROT/RUN -- 方向键请求 --> STAND_TRANSITION --> STAND -- 起翻条件满足 --> FLIP
+FLIP -- 末帧发出且恢复稳定 --> STAND_TRANSITION --> STAND -- LB --> 原 TROT/RUN
 ```
 
-FLIP 是单层动作流程，不需要先进入空翻准备态。部署层在 FSM 接受请求前还会检查对应方向
-策略、参考轨迹、运行时、机器人姿态和角速度是否满足要求。FSM 进入 `FLIP_ACTIVE` 后，
-`flip_finished` 信号使其回到 `RUN`。
+`LT+RT+Y/B/X/A` 分别请求前／右／左／后空翻。部署先检查对应策略与运行时许可。正常部署默认允许请求新 ONNX 方向，但启动时不会自动空翻；可用 `onnx_flips_enabled:=false` 关闭这些方向，前空翻另可用 `front_flip_enabled:=false` 禁用。
+从步态或站立请求时要求新鲜反馈、近水平低速且摇杆中立；翻倒优先走原恢复逻辑。请求 5 s 内有效；站立过渡使用该型号已有的 `stand_duration`，已在 `STAND` 则不重复插值。准备时失去安全姿态则停止，不转入空翻。
+起翻和从 `STAND` 回步态时要求新鲜反馈、摇杆中立、投影重力 Z ≤ −0.94、机身角速度模长与所有关节速度绝对值 ≤ 1 rad/s、关节与标称站姿误差 ≤ 0.20 rad。
+
+执行中逐帧核对后端发送，漏帧或超过两个策略周期（50 Hz 下 40 ms）仍未发出下一帧则故障停止。末帧首次按时交给电机发送后端后，最多用 2 s 继续按末帧推理。机身及关节速度要求不变，站姿误差放宽至 0.40 rad；新鲜反馈持续稳定 0.35 s 才交回站立，重复观测不推进计时。这些条件不是四足着地或动作成功的证明。
 
 空翻执行期间：
 
 - 其他面键和模式键不会启动新的动作；
-- `BACK` 不会立即切断空翻，而是记录着陆后的正常收尾请求；
-- 手柄掉线或 locomotion 运行许可丢失时，优先完成当前空翻，再转入趴下流程；
-- `HOME` 和真实硬件故障仍然拥有更高优先级。
+- `BACK` 或手柄掉线记录恢复稳定后的正常停止请求；
+- 参考超时、恢复超时、Tracking 许可撤回、`HOME` 或真实硬件故障进入故障停止。
 
 ### 3.3 自定义动作插桩
 
@@ -86,7 +86,7 @@ FLIP 是单层动作流程，不需要先进入空翻准备态。部署层在 FS
 
 | 组合键 | 图中动作 | 当前版本行为 |
 | --- | --- | --- |
-| `LT + RT + LB` | 自定义动作 1 | 在 `RUN` 中忽略动作切换，保持 `RUN`。 |
+| `LT + RT + LB` | 自定义动作 1 | 启用 `HANDSTAND` 时保留、不触发；未启用时沿用原 `LB` 步态切换。 |
 | `LT + RT + RB` | 自定义动作 2 | 在 `RUN` 中忽略动作切换，保持 `RUN`。 |
 | `LT + RT + START` | 自定义动作 3 | 在 `RUN` 中忽略动作切换，保持 `RUN`。 |
 
@@ -150,10 +150,24 @@ RUN -- BACK --> SIT_TRANSITION -- 插值完成 --> IDLE -- stop_and_flush --> �
 进入 `FAULT_STOP` 后，部署层会清零速度命令、清理策略上下文、取消姿态插值并调用硬件停止接口。
 普通按键，包括 `START`、`LB`、`RB` 和 `BACK`，都不能解除故障锁存；需要人工检查和重新启动。
 
+## 后腿支撑（HANDSTAND）
+
+当前 `ri_4530` 使用 `./scripts/deploy.sh cpu` 启动时默认加载 `HANDSTAND` 模型，但不会自动进入该状态。
+可加 `handstand_enabled:=false` 手动关闭。默认值 `auto` 仅在 CPU 后端采用机器人配置中的开关；
+NPU 默认关闭，且不支持显式启用。开启时要求所选机器人提供 `policy/handstand/{config.yaml,policy.onnx}`。
+机器人已进入 `TROT` 或 `RUN` 时，**先按住 LT，再按 LB**（不按 RT）进入后腿支撑。进入要求连续 0.5 s 的新鲜反馈、近水平且低角速度的机身、靠近标称站姿的低速关节及中立摇杆。
+松开 LB 后再次按下，若原策略可用且没有触发保护，直接切回原 `TROT` 或 `RUN`，不等待姿态恢复；长按不重复触发。原策略不可用则走原有停机流程。
+进入和退出均重置策略历史，交接期间短暂保持上一有效关节目标；目标更新超时或确认翻倒按故障停止，`HOME/Center`、`BACK` 与硬件故障优先。
+手柄掉线或策略许可丢失时不继续直立；能受控趴下时走停止流程，否则锁存故障并停止输出。
+
+此模型是 RI4438 HIM 后腿支撑策略。进入后，左摇杆纵轴控制水平前后速度（限幅 ±0.4 m/s、绝对值不超过 0.1 m/s 时置零），右摇杆横轴控制绕世界竖轴转速（限幅 ±0.5 rad/s），不接受横移指令。指令沿用部署层的手柄滤波和超时处理，不加入训练时的随机重采样。
+相位周期 0.5 s，不随速度归零而停止。输入为 50 Hz 的六帧 53 维观测（当前帧在前），输出为 12 个裁剪动作。仍使用设备配置的关节限位、PD 和主机限矩。
+旧 235 维观测记录格式不记录该状态的 318 维输入。**直接切回步态仅交还控制权，不执行落地动作，在后腿支撑时切换有跌倒风险**；不要将切换当成紧急停止。
+首次操作必须确保机器人型号/关节方向/零位和 IMU 坐标已复核，使用防跌落保护，备好独立断电急停，切换时保持摇杆中立。不要用手扶通电机身或腿。
+
 ## 6. 手柄事件与优先级
 
-输入解释器每个输入帧最多产生一个离散事件。除 HOME 外，所有模式组合都要求 `LT` 和 `RT`
-同时按下。
+输入解释器每帧最多产生一个离散事件，触发条件按下表区分。
 
 | 优先级 | 输入 | 事件 | 说明 |
 | --- | --- | --- | --- |
@@ -161,8 +175,8 @@ RUN -- BACK --> SIT_TRANSITION -- 插值完成 --> IDLE -- stop_and_flush --> �
 | 2 | `BACK` 上升沿 | `NORMAL_STOP_REQUEST` | 正常趴下收尾；不要求 LT/RT。 |
 | 3 | `LT+RT+START` | `START_REQUEST` | `IDLE` 中站立；`RUN` 中为自定义动作 3 插桩。 |
 | 4 | `LT+RT+RB` | `RB_REQUEST` | `RUN` 中为自定义动作 2 插桩。 |
-| 5 | `LT+RT+LB` | `LB_REQUEST` | `RUN` 中为自定义动作 1 插桩。 |
-| 6 | `LT+RT+A/B/X/Y` | 方向空翻事件 | 仅在 `RUN` 中启动对应 FLIP。 |
+| 5 | `LT+LB`（不按 RT） / `LB` | `HANDSTAND_TOGGLE` / `LB_REQUEST` | 进入或退出后腿支撑 / 切换 `TROT` 与 `RUN`，或从 `STAND` 回原步态。 |
+| 6 | `LT+RT+A/B/X/Y` | 方向空翻事件 | 从 `STAND`、`TROT` 或 `RUN` 请求对应 FLIP。 |
 
 `START`、`RB` 和 `LB` 都要求释放后才能再次触发，防止长按跨越状态边界时重复解释为新的动作。
 四个面键要求新按下且只能有一个面键有效；多个面键同时按下不会启动空翻。HOME 可在重连首帧
@@ -173,14 +187,14 @@ RUN -- BACK --> SIT_TRANSITION -- 插值完成 --> IDLE -- stop_and_flush --> �
 FSM 不直接访问 ROS、硬件或策略 runner，只产生状态和动作请求：
 
 - `start_pose_interpolation` 与 `pose_target` 请求站立或趴下插值；
-- `accept_policy_action` 只在 `RUN` 为真；
+- `accept_policy_action` 在 `TROT`、`RUN`、`GET_UP` 和 `HANDSTAND` 为真；
 - `flip_motion` 和 `flip_motion_running` 控制方向空翻 runner；
 - `reset_policy_context` 使 RL 历史和上一动作失效；
 - `request_stop` 要求部署层清理命令、取消插值并调用 `stopAndFlush`；
 - `generation` 用来丢弃过期的策略和动作线程结果。
 
 部署层的控制循环对 `FAULT_SITTING`、`STAND_TRANSITION` 和 `SIT_TRANSITION` 使用姿态插值目标，
-对 `RUN` 使用 locomotion 策略目标，对 `FLIP` 使用独立 Flip Tracking 目标。`IDLE` 和
+对 `TROT`、`RUN`、`GET_UP` 和 `HANDSTAND` 使用对应的关节策略目标，对 `FLIP` 使用独立 Flip Tracking 目标。`IDLE` 和
 `FAULT_STOP` 不持续排入普通电机目标。
 
 ## 8. 实现索引

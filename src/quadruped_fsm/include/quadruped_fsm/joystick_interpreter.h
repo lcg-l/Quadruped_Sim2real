@@ -11,7 +11,7 @@ class JoystickInterpreter
 public:
     explicit JoystickInterpreter(const JoystickConfig& config = JoystickConfig{}) noexcept;
 
-    // 每个输入帧最多返回一个事件。模式键保持锁存，直到自身释放；LB 也可由任一使能扳机释放来重置。
+    // 每个输入帧最多返回一个事件。模式键保持锁存，直到自身释放。
     ControlEvent update(const JoystickSnapshot& snapshot) noexcept;
 
     // 将归一化轴转换为配置的指令单位。是否允许 RL_ACTIVE 指令由部署协调器控制。
