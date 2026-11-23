@@ -355,7 +355,7 @@ FsmOutput ControlStateMachine::handle(const ControlEvent event, const FsmInput& 
                     ? transitionTo(handstand_return_state_) : beginNormalStop(input);
             }
             if ((state_ == ControlState::RL_ACTIVE || state_ == ControlState::RUN_ACTIVE) &&
-                input.joystick_fresh && input.handstand_entry_ready && input.handstand_permitted &&
+                input.joystick_fresh && input.handstand_permitted &&
                 selectedPolicyPermitted(state_, input)) {
                 handstand_return_state_ = state_;
                 return transitionTo(ControlState::HANDSTAND_ACTIVE);
@@ -368,7 +368,7 @@ FsmOutput ControlStateMachine::handle(const ControlEvent event, const FsmInput& 
                     ? transitionTo(inverted_return_state_) : beginNormalStop(input);
             }
             if ((state_ == ControlState::RL_ACTIVE || state_ == ControlState::RUN_ACTIVE) &&
-                input.joystick_fresh && input.inverted_entry_ready && input.inverted_permitted &&
+                input.joystick_fresh && input.inverted_permitted &&
                 selectedPolicyPermitted(state_, input)) {
                 inverted_return_state_ = state_;
                 return transitionTo(ControlState::INVERTED_ACTIVE);

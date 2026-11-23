@@ -136,7 +136,7 @@ VelocityCommand JoystickInterpreter::velocityCommand(const JoystickSnapshot& sna
     if (config_.use_asymmetric_limits) {
         const auto scale = [](const double value, const double lower,
                               const double upper) {
-            return value >= 0.0 ? value * upper : -value * lower;
+            return value >= 0.0 ? value * upper : value * std::abs(lower);
         };
         command.vel_x = scale(x_axis, config_.vel_x_min, config_.vel_x_max);
         command.vel_y = scale(y_axis, config_.vel_y_min, config_.vel_y_max);

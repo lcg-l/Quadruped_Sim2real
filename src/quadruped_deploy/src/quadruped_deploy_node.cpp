@@ -907,9 +907,6 @@ public:
     void stop()
     {
         const bool was_running = running_.exchange(false);
-        if (backend_ != nullptr && !stopHardwareNow()) {
-            RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"), "[Deploy] final stop_and_flush failed");
-        }
         if (was_running) {
             if (pd_thread_.joinable()) {
                 pd_thread_.join();
@@ -926,6 +923,11 @@ public:
             if (log_thread_.joinable()) {
                 log_thread_.join();
             }
+        }
+        // 先让所有控制线程退出，再执行最终停机；否则 PD/反馈线程可能持有硬件 I/O 锁，
+        // 与这里的 stop_and_flush 互相等待，导致 Ctrl-C 无法完成退出。
+        if (backend_ != nullptr && !stopHardwareNow()) {
+            RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"), "[Deploy] final stop_and_flush failed");
         }
         // 策略线程已经停止，不会再产生新记录。
         if (obs_recorder_.started()) {
@@ -1171,7 +1173,9 @@ private:
         const bool powered_event =
             event == quadruped_fsm::ControlEvent::START_REQUEST ||
             event == quadruped_fsm::ControlEvent::RB_REQUEST ||
-            event == quadruped_fsm::ControlEvent::LB_REQUEST;
+            event == quadruped_fsm::ControlEvent::LB_REQUEST ||
+            event == quadruped_fsm::ControlEvent::INVERTED_TOGGLE ||
+            event == quadruped_fsm::ControlEvent::HANDSTAND_TOGGLE;
         if (powered_event && !config_.actuationPermitted()) {
             RCLCPP_ERROR_THROTTLE(rclcpp::get_logger("quadruped_deploy"), quadruped_common::steady_clock(), 1000, "[FSM] %s rejected: hardware actuation verification "
                      "gate is closed",
@@ -1206,8 +1210,14 @@ private:
                         "[FSM] handstand entry requires stable upright TROT/RUN, neutral controls and ready policies");
         }
         if (event == quadruped_fsm::ControlEvent::INVERTED_TOGGLE && !output.state_changed) {
+            const auto input = fsmInput();
             RCLCPP_WARN(rclcpp::get_logger("quadruped_deploy"),
-                        "[FSM] inverted entry requires stable upright TROT/RUN, neutral controls and ready policies");
+                        "[FSM] inverted toggle ignored in %s (enabled=%s, ready=%s, joystick_fresh=%s, permitted=%s)",
+                        quadruped_fsm::controlStateName(state()),
+                        config_.inverted_enabled ? "true" : "false",
+                        input.inverted_permitted && inverted_policy_ready_.load() ? "true" : "false",
+                        input.joystick_fresh ? "true" : "false",
+                        input.actuation_permitted ? "true" : "false");
         }
         applyFsmOutput(output);
     }
@@ -1860,11 +1870,12 @@ private:
                 case quadruped_fsm::ControlState::RUN_ACTIVE:
                 case quadruped_fsm::ControlState::GET_UP_ACTIVE:
                 case quadruped_fsm::ControlState::HANDSTAND_ACTIVE:
+                case quadruped_fsm::ControlState::INVERTED_ACTIVE:
                     {
                         std::lock_guard<std::mutex> lock(target_mutex_);
                         if (target_generation_ == generation) {
                             target = target_;
-                            if (config_.handstand_enabled) {
+                            if (config_.handstand_enabled || current_state == quadruped_fsm::ControlState::INVERTED_ACTIVE) {
                                 target_deadline = policyTargetDeadline();
                             }
                             should_send = true;

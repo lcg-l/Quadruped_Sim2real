@@ -398,9 +398,7 @@ bool PolicyProfile::validate(std::string* error) const
     if (!std::isfinite(vel_x_min) || !std::isfinite(vel_x_max) ||
         !std::isfinite(vel_y_min) || !std::isfinite(vel_y_max) ||
         !std::isfinite(ang_min) || !std::isfinite(ang_max) ||
-        vel_x_min > 0.0F || vel_x_max < 0.0F || vel_x_min > vel_x_max ||
-        vel_y_min > 0.0F || vel_y_max < 0.0F || vel_y_min > vel_y_max ||
-        ang_min > 0.0F || ang_max < 0.0F || ang_min > ang_max) {
+        vel_x_min > vel_x_max || vel_y_min > vel_y_max || ang_min > ang_max) {
         setError(error, "policy velocity limits are invalid");
         return false;
     }
