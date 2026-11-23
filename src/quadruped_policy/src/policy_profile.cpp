@@ -99,6 +99,12 @@ const std::unordered_set<std::string>& recognizedFields()
         "joint_order",
         "default_joint_position",
         "action_scale",
+        "vel_x_min",
+        "vel_x_max",
+        "vel_y_min",
+        "vel_y_max",
+        "ang_min",
+        "ang_max",
         "phase_period_seconds",
         "moving_command_threshold",
     };
@@ -379,13 +385,6 @@ bool PolicyProfile::validate(std::string* error) const
         return false;
     }
 
-    std::unordered_set<std::string> unique_joint_names;
-    for (const std::string& joint_name : joint_order) {
-        if (joint_name.empty() || !unique_joint_names.insert(joint_name).second) {
-            setError(error, "joint_order must contain 12 unique non-empty names");
-            return false;
-        }
-    }
     if (!allFinite(default_joint_position) || !allFinite(action_scale)) {
         setError(error, "policy pose/action arrays contain a non-finite value");
         return false;
@@ -395,6 +394,15 @@ bool PolicyProfile::validate(std::string* error) const
             setError(error, "action_scale values must be positive");
             return false;
         }
+    }
+    if (!std::isfinite(vel_x_min) || !std::isfinite(vel_x_max) ||
+        !std::isfinite(vel_y_min) || !std::isfinite(vel_y_max) ||
+        !std::isfinite(ang_min) || !std::isfinite(ang_max) ||
+        vel_x_min > 0.0F || vel_x_max < 0.0F || vel_x_min > vel_x_max ||
+        vel_y_min > 0.0F || vel_y_max < 0.0F || vel_y_min > vel_y_max ||
+        ang_min > 0.0F || ang_max < 0.0F || ang_min > ang_max) {
+        setError(error, "policy velocity limits are invalid");
+        return false;
     }
     if (!std::isfinite(phase_period_seconds) || phase_period_seconds <= 0.0F ||
         !std::isfinite(moving_command_threshold) ||
@@ -502,19 +510,6 @@ bool PolicyProfile::load(const std::string& path,
         return false;
     }
 
-    std::vector<std::string> joint_names;
-    if (!require("joint_order") ||
-        !parseList(*field, joint_names, parse_error, "joint_order")) {
-        setError(error, parse_error);
-        return false;
-    }
-    if (joint_names.size() != candidate.joint_order.size()) {
-        setError(error, "policy config field joint_order must contain 12 values");
-        return false;
-    }
-    std::copy(joint_names.begin(), joint_names.end(),
-              candidate.joint_order.begin());
-
     const auto default_position_field = fields.find("default_joint_position");
     if (default_position_field != fields.end() &&
         !parseFloatArray(default_position_field->second,
@@ -529,6 +524,15 @@ bool PolicyProfile::load(const std::string& path,
                          parse_error, "action_scale")) {
         setError(error, parse_error);
         return false;
+    }
+    if (!require("vel_x_min") || !parseFloat(field->scalar, candidate.vel_x_min, parse_error, "vel_x_min") ||
+        !require("vel_x_max") || !parseFloat(field->scalar, candidate.vel_x_max, parse_error, "vel_x_max") ||
+        !require("vel_y_min") || !parseFloat(field->scalar, candidate.vel_y_min, parse_error, "vel_y_min") ||
+        !require("vel_y_max") || !parseFloat(field->scalar, candidate.vel_y_max, parse_error, "vel_y_max") ||
+        !require("ang_min") || !parseFloat(field->scalar, candidate.ang_min, parse_error, "ang_min") ||
+        !require("ang_max") || !parseFloat(field->scalar, candidate.ang_max, parse_error, "ang_max")) {
+            setError(error, parse_error);
+            return false;
     }
     if (!require("phase_period_seconds") ||
         !parseFloat(field->scalar, candidate.phase_period_seconds, parse_error,

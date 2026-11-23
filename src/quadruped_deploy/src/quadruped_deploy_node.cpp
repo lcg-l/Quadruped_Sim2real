@@ -172,12 +172,6 @@ struct DeployConfig
     double rl_hz{50.0};
     double stand_duration{3.0};
     double sit_duration{3.0};
-    double cmd_vx_max{1.0};
-    double cmd_vx_min{-1.0};
-    double cmd_vy_max{1.0};
-    double cmd_vy_min{-1.0};
-    double cmd_wz_max{1.0};
-    double cmd_wz_min{-1.0};
     double command_timeout{0.20};
     double joystick_timeout{0.20};
     double imu_timeout{0.20};
@@ -224,13 +218,6 @@ struct DeployConfig
     double joy_vel_x_limit{1.0};
     double joy_vel_y_limit{1.0};
     double joy_ang_limit{1.0};
-    double joy_vel_x_min{-1.0};
-    double joy_vel_x_max{1.0};
-    double joy_vel_y_min{-1.0};
-    double joy_vel_y_max{1.0};
-    double joy_ang_min{-1.0};
-    double joy_ang_max{1.0};
-    bool joy_use_asymmetric_limits{false};
     bool joy_invert_vel_x{false};
     bool joy_invert_vel_y{false};
     bool joy_invert_ang{false};
@@ -250,6 +237,10 @@ struct DeployConfig
     bool handstand_enabled{false};
     std::string handstand_policy_config_path;
     std::string handstand_policy_model_path;
+    bool inverted_enabled{false};
+    std::string inverted_policy_name;
+    std::string inverted_policy_config_path;
+    std::string inverted_policy_model_path;
     std::string flip_policy_dir;
     std::string flip_policy_model_path;
     std::string flip_reference_path;
@@ -276,13 +267,6 @@ struct DeployConfig
         quadruped_common::param(nh, "rl_hz", rl_hz, rl_hz);
         quadruped_common::param(nh, "stand_duration", stand_duration, stand_duration);
         quadruped_common::param(nh, "sit_duration", sit_duration, sit_duration);
-        quadruped_common::param(nh, "cmd_vx_max", cmd_vx_max, cmd_vx_max);
-        joy_use_asymmetric_limits = quadruped_common::has_param(nh, "cmd_vx_min");
-        quadruped_common::param(nh, "cmd_vx_min", cmd_vx_min, -cmd_vx_max);
-        quadruped_common::param(nh, "cmd_vy_max", cmd_vy_max, cmd_vy_max);
-        quadruped_common::param(nh, "cmd_vy_min", cmd_vy_min, -cmd_vy_max);
-        quadruped_common::param(nh, "cmd_wz_max", cmd_wz_max, cmd_wz_max);
-        quadruped_common::param(nh, "cmd_wz_min", cmd_wz_min, -cmd_wz_max);
         quadruped_common::param(nh, "command/timeout_sec", command_timeout, command_timeout);
         quadruped_common::param(nh, "motor_protection/enabled", motor_protection_enabled,
                  motor_protection_enabled);
@@ -367,14 +351,6 @@ struct DeployConfig
         quadruped_common::param(nh, "joystick/vel_x_limit", joy_vel_x_limit, joy_vel_x_limit);
         quadruped_common::param(nh, "joystick/vel_y_limit", joy_vel_y_limit, joy_vel_y_limit);
         quadruped_common::param(nh, "joystick/ang_limit", joy_ang_limit, joy_ang_limit);
-        joy_use_asymmetric_limits = joy_use_asymmetric_limits ||
-                                    quadruped_common::has_param(nh, "joystick/vel_x_min");
-        quadruped_common::param(nh, "joystick/vel_x_min", joy_vel_x_min, -joy_vel_x_limit);
-        quadruped_common::param(nh, "joystick/vel_x_max", joy_vel_x_max, joy_vel_x_limit);
-        quadruped_common::param(nh, "joystick/vel_y_min", joy_vel_y_min, -joy_vel_y_limit);
-        quadruped_common::param(nh, "joystick/vel_y_max", joy_vel_y_max, joy_vel_y_limit);
-        quadruped_common::param(nh, "joystick/ang_min", joy_ang_min, -joy_ang_limit);
-        quadruped_common::param(nh, "joystick/ang_max", joy_ang_max, joy_ang_limit);
         quadruped_common::param(nh, "joystick/invert_vel_x", joy_invert_vel_x, joy_invert_vel_x);
         quadruped_common::param(nh, "joystick/invert_vel_y", joy_invert_vel_y, joy_invert_vel_y);
         quadruped_common::param(nh, "joystick/invert_ang", joy_invert_ang, joy_invert_ang);
@@ -394,6 +370,10 @@ struct DeployConfig
         quadruped_common::param(nh, "get_up_policy_config_path", get_up_policy_config_path, std::string());
         quadruped_common::param(nh, "get_up_policy_model_path", get_up_policy_model_path, std::string());
         quadruped_common::param(nh, "handstand_enabled", handstand_enabled, false);
+        quadruped_common::param(nh, "inverted_enabled", inverted_enabled, false);
+        quadruped_common::param(nh, "inverted_policy_name", inverted_policy_name, std::string());
+        quadruped_common::param(nh, "inverted_policy_config_path", inverted_policy_config_path, std::string());
+        quadruped_common::param(nh, "inverted_policy_model_path", inverted_policy_model_path, std::string());
         if (handstand_enabled &&
             (policy_backend != "cpu" || rl_hz != quadruped_policy::kHandstandPolicyHz ||
              !use_joystick_command ||
@@ -411,7 +391,8 @@ struct DeployConfig
             policy_model_path.empty() || run_policy_name.empty() ||
             run_policy_config_path.empty() || run_policy_model_path.empty() ||
             get_up_policy_name.empty() || get_up_policy_config_path.empty() ||
-            get_up_policy_model_path.empty()) {
+            get_up_policy_model_path.empty() || inverted_policy_name.empty() ||
+            inverted_policy_config_path.empty() || inverted_policy_model_path.empty()) {
             RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"),
                          "[Config] trot/run/get-up policy names, configs, and models are required");
             return false;
@@ -478,13 +459,7 @@ struct DeployConfig
             imu_timeout > 0.0 && std::isfinite(motor_feedback_timeout) &&
             motor_feedback_timeout > 0.0 && std::isfinite(safety_monitor_hz) &&
             safety_monitor_hz > 0.0;
-        if (!finite_positive || !std::isfinite(cmd_vx_min) || !std::isfinite(cmd_vx_max) ||
-            !std::isfinite(cmd_vy_min) || !std::isfinite(cmd_vy_max) ||
-            !std::isfinite(cmd_wz_min) || !std::isfinite(cmd_wz_max) ||
-            cmd_vx_min > 0.0 || cmd_vx_max < 0.0 ||
-            cmd_vx_min > cmd_vx_max || cmd_vy_min > 0.0 || cmd_vy_max < 0.0 ||
-            cmd_vy_min > cmd_vy_max || cmd_wz_min > 0.0 || cmd_wz_max < 0.0 ||
-            cmd_wz_min > cmd_wz_max || motor_position_threshold <= 0.0 ||
+        if (!finite_positive || motor_position_threshold <= 0.0 ||
             motor_velocity_threshold <= 0.0 || motor_startup_grace < 0.0 ||
             !std::isfinite(get_up_fallen_gravity_z_threshold) ||
             !std::isfinite(get_up_upright_gravity_z_threshold) ||
@@ -508,16 +483,6 @@ struct DeployConfig
             !std::isfinite(joint_limit_margin_rad) ||
             joint_limit_margin_rad < 0.0) {
             RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"), "[Config] invalid timing, limit, or safety parameter");
-            return false;
-        }
-        if (!std::isfinite(joy_vel_x_min) || !std::isfinite(joy_vel_x_max) ||
-            !std::isfinite(joy_vel_y_min) || !std::isfinite(joy_vel_y_max) ||
-            !std::isfinite(joy_ang_min) || !std::isfinite(joy_ang_max) ||
-            joy_vel_x_min > 0.0 || joy_vel_x_max < 0.0 || joy_vel_x_min > joy_vel_x_max ||
-            joy_vel_y_min > 0.0 || joy_vel_y_max < 0.0 || joy_vel_y_min > joy_vel_y_max ||
-            joy_ang_min > 0.0 || joy_ang_max < 0.0 || joy_ang_min > joy_ang_max) {
-            RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"),
-                         "[Config] joystick axis minimum/maximum values are invalid");
             return false;
         }
         if (!poseWithinJointLimits(sit_angles, joint_lower, joint_upper, &error)) {
@@ -574,12 +539,6 @@ struct DeployConfig
                             std::string& error)
     {
         for (std::size_t i = 0U; i < kMotorCount; ++i) {
-            if (joint_names[i] != profile.joint_order[i]) {
-                error = "hardware joint_names and policy joint_order differ at " +
-                        std::to_string(i) + " (" + joint_names[i] + " vs " +
-                        profile.joint_order[i] + ")";
-                return false;
-            }
             const double position =
                 static_cast<double>(profile.default_joint_position[i]);
             if (!std::isfinite(position) || position < joint_lower[i] ||
@@ -645,6 +604,7 @@ public:
                       policy_error.c_str());
             return false;
         }
+        policy_profile_.joint_order = config_.joint_names;
         for (std::size_t i = 0U; i < kMotorCount; ++i) {
             policy_profile_.default_joint_position[i] =
                 static_cast<float>(config_.default_joint_position[i]);
@@ -671,6 +631,7 @@ public:
         }
         run_policy_profile_.default_joint_position = policy_profile_.default_joint_position;
         run_policy_profile_.action_scale = policy_profile_.action_scale;
+        run_policy_profile_.joint_order = config_.joint_names;
         if (!run_policy_profile_.validate(&policy_error)) {
             RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"),
                          "[Config] run policy profile rejected after hardware defaults: %s",
@@ -683,6 +644,7 @@ public:
         }
         get_up_policy_profile_.default_joint_position = policy_profile_.default_joint_position;
         get_up_policy_profile_.action_scale = policy_profile_.action_scale;
+        get_up_policy_profile_.joint_order = config_.joint_names;
         if (!get_up_policy_profile_.validate(&policy_error)) {
             RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"), "[Config] get-up policy profile rejected after hardware defaults: %s", policy_error.c_str());
             return false;
@@ -694,11 +656,7 @@ public:
                              "[Config] handstand policy profile rejected: %s", policy_error.c_str());
                 return false;
             }
-            if (config_.joint_names != handstand_policy_profile_.joint_order) {
-                RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"),
-                             "[Config] handstand joint order does not match hardware");
-                return false;
-            }
+            handstand_policy_profile_.joint_order = config_.joint_names;
             handstand_policy_ = quadruped_policy::RknnPolicyRunner(quadruped_policy::makePolicyBackend("cpu"));
             if (!handstand_policy_.load(config_.handstand_policy_model_path, handstand_policy_profile_, &policy_error)) {
                 RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"),
@@ -709,7 +667,21 @@ public:
                         "[Deploy] handstand policy loaded (6 x 53 at 50 Hz): %s",
                         config_.handstand_policy_model_path.c_str());
         }
-
+        if (!quadruped_policy::PolicyProfile::load(config_.inverted_policy_config_path,
+                config_.inverted_policy_name, inverted_policy_profile_, &policy_error)) {
+            RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"),
+                         "[Config] inverted policy profile rejected: %s", policy_error.c_str());
+            return false;
+        }
+        inverted_policy_profile_.default_joint_position = policy_profile_.default_joint_position;
+        inverted_policy_profile_.action_scale = policy_profile_.action_scale;
+        inverted_policy_profile_.joint_order = config_.joint_names;
+        if (!inverted_policy_profile_.validate(&policy_error)) {
+            RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"),
+                         "[Config] inverted policy profile rejected after hardware defaults: %s",
+                         policy_error.c_str());
+            return false;
+        }
         if (config_.flip_policy_dir.empty() && !config_.flip_policy_model_path.empty()) {
             config_.flip_policy_dir = std::filesystem::path(config_.flip_policy_model_path).parent_path().string();
         }
@@ -754,21 +726,18 @@ public:
 
         quadruped_fsm::JoystickConfig joystick_config{};
         joystick_config.handstand_enabled = config_.handstand_enabled;
+        joystick_config.inverted_enabled = config_.inverted_enabled;
         joystick_config.deadzone = config_.joy_deadzone;
         joystick_config.vel_x_limit = config_.joy_vel_x_limit;
         joystick_config.vel_y_limit = config_.joy_vel_y_limit;
         joystick_config.ang_limit = config_.joy_ang_limit;
-        joystick_config.vel_x_min = config_.joy_vel_x_min;
-        joystick_config.vel_x_max = config_.joy_vel_x_max;
-        joystick_config.vel_y_min = config_.joy_vel_y_min;
-        joystick_config.vel_y_max = config_.joy_vel_y_max;
-        joystick_config.ang_min = config_.joy_ang_min;
-        joystick_config.ang_max = config_.joy_ang_max;
-        joystick_config.use_asymmetric_limits = config_.joy_use_asymmetric_limits;
         joystick_config.invert_vel_x = config_.joy_invert_vel_x;
         joystick_config.invert_vel_y = config_.joy_invert_vel_y;
         joystick_config.invert_ang = config_.joy_invert_ang;
         joystick_ = quadruped_fsm::JoystickInterpreter(joystick_config);
+        joystick_.setVelocityLimits(policy_profile_.vel_x_min, policy_profile_.vel_x_max,
+                                    policy_profile_.vel_y_min, policy_profile_.vel_y_max,
+                                    policy_profile_.ang_min, policy_profile_.ang_max);
 
         quadruped_policy::JointArray policy_default{};
         for (std::size_t i = 0U; i < kMotorCount; ++i) {
@@ -783,12 +752,17 @@ public:
         get_up_observation_builder_ = quadruped_policy::ObservationBuilder(
             get_up_policy_profile_.phase_period_seconds,
             get_up_policy_profile_.moving_command_threshold, policy_default);
+        inverted_observation_builder_ = quadruped_policy::ObservationBuilder(
+            inverted_policy_profile_.phase_period_seconds,
+            inverted_policy_profile_.moving_command_threshold, policy_default);
         policy_history_ = quadruped_policy::ObservationHistory(
             policy_profile_.history_length);
         run_policy_history_ = quadruped_policy::ObservationHistory(
             run_policy_profile_.history_length);
         get_up_policy_history_ = quadruped_policy::ObservationHistory(
             get_up_policy_profile_.history_length);
+        inverted_policy_history_ = quadruped_policy::ObservationHistory(
+            inverted_policy_profile_.history_length);
 
         SafetyMonitorConfig safety_config{};
         safety_config.imu_timeout_seconds = config_.imu_timeout;
@@ -864,6 +838,16 @@ public:
         } else {
             get_up_policy_ready_.store(false);
             RCLCPP_WARN(rclcpp::get_logger("quadruped_deploy"), "[Deploy] get-up policy unavailable: %s", policy_error.c_str());
+        }
+
+        inverted_policy_ = quadruped_policy::RknnPolicyRunner(quadruped_policy::makePolicyBackend("cpu"));
+        if (inverted_policy_.load(config_.inverted_policy_model_path, inverted_policy_profile_, &policy_error)) {
+            inverted_policy_ready_.store(true);
+            RCLCPP_INFO(rclcpp::get_logger("quadruped_deploy"), "[Deploy] inverted policy '%s' loaded: %s",
+                        config_.inverted_policy_name.c_str(), config_.inverted_policy_model_path.c_str());
+        } else {
+            inverted_policy_ready_.store(false);
+            RCLCPP_WARN(rclcpp::get_logger("quadruped_deploy"), "[Deploy] inverted policy unavailable: %s", policy_error.c_str());
         }
 
         // 未加载策略时没有观测可记录，创建空文件只会干扰日志目录。
@@ -1050,6 +1034,7 @@ private:
         input.run_permitted = run_policy_ready_.load() && config_.rlPermitted();
         input.get_up_permitted = get_up_policy_ready_.load() && config_.rlPermitted();
         input.handstand_permitted = config_.handstand_enabled && config_.rlPermitted();
+        input.inverted_permitted = config_.inverted_enabled && inverted_policy_ready_.load() && config_.rlPermitted();
         const double now = monotonicSeconds();
         std::array<double, 3> gravity{};
         std::array<double, 3> angular_velocity{};
@@ -1078,7 +1063,7 @@ private:
             now - fallen_since_ >= config_.get_up_fallen_confirm_seconds;
         input.robot_upright = input.imu_healthy && upright_since_ > 0.0 &&
             now - upright_since_ >= config_.get_up_upright_confirm_seconds;
-        bool entry_candidate = input.handstand_permitted && input.motor_feedback_healthy &&
+        bool entry_candidate = (input.handstand_permitted || input.inverted_permitted) && input.motor_feedback_healthy &&
             input.imu_healthy && input.joystick_fresh && gravity[2] <= -0.94 &&
             angular_speed <= 0.5 && now - imu_received_at <= config_.imu_timeout;
         if (entry_candidate) {
@@ -1101,6 +1086,7 @@ private:
             handstand_entry_since_ = 0.0;
         }
         input.handstand_entry_ready = entry_candidate && now - handstand_entry_since_ >= 0.5;
+        input.inverted_entry_ready = input.handstand_entry_ready;
         input.controlled_stop_permitted = input.actuation_permitted &&
             input.motor_feedback_healthy && input.imu_healthy;
         if (input.controlled_stop_permitted) {
@@ -1118,7 +1104,8 @@ private:
         if (input.motor_feedback_healthy && input.imu_healthy &&
             (active_state == ControlState::STAND_HOLD || active_state == ControlState::STANDING_UP ||
              active_state == ControlState::FLIP_ACTIVE || active_state == ControlState::RL_ACTIVE ||
-             active_state == ControlState::RUN_ACTIVE)) {
+             active_state == ControlState::RUN_ACTIVE || active_state == ControlState::HANDSTAND_ACTIVE ||
+             active_state == ControlState::INVERTED_ACTIVE)) {
             ObservationSynchronizer::Frame feedback{};
             const double max_age = std::min({config_.motor_feedback_timeout, config_.imu_timeout, 0.10});
             if (observation_sync_.sample(now, 0.0, max_age, feedback) &&
@@ -1199,14 +1186,6 @@ private:
                               "verification gate is not ready");
             return;
         }
-        const bool custom_action = (state() == quadruped_fsm::ControlState::RL_ACTIVE || state() == quadruped_fsm::ControlState::RUN_ACTIVE) &&
-            (event == quadruped_fsm::ControlEvent::START_REQUEST ||
-             event == quadruped_fsm::ControlEvent::RB_REQUEST);
-        if (custom_action) {
-            RCLCPP_WARN_THROTTLE(rclcpp::get_logger("quadruped_deploy"),
-                                 quadruped_common::steady_clock(), 1000,
-                                 "[FSM] custom action is not implemented; remaining in RUN");
-        }
 
         quadruped_fsm::FsmOutput output{};
         {
@@ -1225,6 +1204,10 @@ private:
         if (event == quadruped_fsm::ControlEvent::HANDSTAND_TOGGLE && !output.state_changed) {
             RCLCPP_WARN(rclcpp::get_logger("quadruped_deploy"),
                         "[FSM] handstand entry requires stable upright TROT/RUN, neutral controls and ready policies");
+        }
+        if (event == quadruped_fsm::ControlEvent::INVERTED_TOGGLE && !output.state_changed) {
+            RCLCPP_WARN(rclcpp::get_logger("quadruped_deploy"),
+                        "[FSM] inverted entry requires stable upright TROT/RUN, neutral controls and ready policies");
         }
         applyFsmOutput(output);
     }
@@ -1417,6 +1400,7 @@ private:
         policy_history_.clear();
         run_policy_history_.clear();
         get_up_policy_history_.clear();
+        inverted_policy_history_.clear();
         handstand_history_.clear();
         last_action_.fill(0.0F);
         last_handstand_action_.fill(0.0F);
@@ -1546,12 +1530,13 @@ private:
             return;
         }
         quadruped_fsm::VelocityCommand command{};
+        const auto& profile = activeCommandProfile();
         command.vel_x = std::clamp(finiteOrZero(message->linear.x),
-                                   config_.cmd_vx_min, config_.cmd_vx_max);
+                                   static_cast<double>(profile.vel_x_min), static_cast<double>(profile.vel_x_max));
         command.vel_y = std::clamp(finiteOrZero(message->linear.y),
-                                   config_.cmd_vy_min, config_.cmd_vy_max);
+                                   static_cast<double>(profile.vel_y_min), static_cast<double>(profile.vel_y_max));
         command.ang = std::clamp(finiteOrZero(message->angular.z),
-                                 config_.cmd_wz_min, config_.cmd_wz_max);
+                                 static_cast<double>(profile.ang_min), static_cast<double>(profile.ang_max));
         std::lock_guard<std::mutex> lock(command_mutex_);
         external_command_ = command;
         external_command_updated_at_ = quadruped_common::system_now();
@@ -1575,6 +1560,10 @@ private:
                 quadruped_common::system_now().seconds() - last > config_.joystick_timeout)) {
                 joystick_.synchronize(snapshot);
             }
+            const auto& profile = activeCommandProfile();
+            joystick_.setVelocityLimits(profile.vel_x_min, profile.vel_x_max,
+                                        profile.vel_y_min, profile.vel_y_max,
+                                        profile.ang_min, profile.ang_max);
             command = joystick_.velocityCommand(snapshot);
             event = joystick_.update(snapshot);
         }
@@ -1610,20 +1599,42 @@ private:
     {
         const rclcpp::Time now = quadruped_common::system_now();
         std::lock_guard<std::mutex> lock(command_mutex_);
+        const auto& profile = activeCommandProfile();
+        const auto limit = [&profile](quadruped_fsm::VelocityCommand command) {
+            command.vel_x = std::clamp(command.vel_x,
+                                       static_cast<double>(profile.vel_x_min),
+                                       static_cast<double>(profile.vel_x_max));
+            command.vel_y = std::clamp(command.vel_y,
+                                       static_cast<double>(profile.vel_y_min),
+                                       static_cast<double>(profile.vel_y_max));
+            command.ang = std::clamp(command.ang,
+                                     static_cast<double>(profile.ang_min),
+                                     static_cast<double>(profile.ang_max));
+            return command;
+        };
         if (config_.use_joystick_command) {
             if (joystick_fresh_.load() &&
                 joystick_command_updated_at_.nanoseconds() != 0 &&
                 (now - joystick_command_updated_at_).seconds() <=
                     config_.command_timeout) {
-                return joystick_command_;
+                return limit(joystick_command_);
             }
             return quadruped_fsm::VelocityCommand{};
         }
         if (external_command_updated_at_.nanoseconds() != 0 &&
             (now - external_command_updated_at_).seconds() <= config_.command_timeout) {
-            return external_command_;
+            return limit(external_command_);
         }
         return quadruped_fsm::VelocityCommand{};
+    }
+
+    const quadruped_policy::PolicyProfile& activeCommandProfile() const noexcept
+    {
+        const auto active_state = state();
+        if (active_state == ControlState::RUN_ACTIVE) return run_policy_profile_;
+        if (active_state == ControlState::HANDSTAND_ACTIVE) return handstand_policy_profile_;
+        if (active_state == ControlState::INVERTED_ACTIVE) return inverted_policy_profile_;
+        return policy_profile_;
     }
 
     void setJointState(const JointArray& position, const JointArray& velocity,
@@ -2267,6 +2278,7 @@ private:
                     static_cast<float>(synced.projected_gravity[i]);
             }
             const bool handstand_active = active_state == ControlState::HANDSTAND_ACTIVE;
+            const bool inverted_active = active_state == ControlState::INVERTED_ACTIVE;
             const bool get_up_active = active_state == ControlState::GET_UP_ACTIVE;
             input.command = get_up_active
                 ? std::array<float, 3>{{0.0F, 0.0F, 0.0F}}
@@ -2282,13 +2294,16 @@ private:
 
             const bool run_active = active_state == ControlState::RUN_ACTIVE;
             const auto& active_profile = handstand_active ? handstand_policy_profile_ :
-                (get_up_active ? get_up_policy_profile_ : (run_active ? run_policy_profile_ : policy_profile_));
+                (inverted_active ? inverted_policy_profile_ :
+                (get_up_active ? get_up_policy_profile_ : (run_active ? run_policy_profile_ : policy_profile_)));
             quadruped_policy::PolicyInput locomotion_input;
             if (!handstand_active) {
                 auto& active_builder = get_up_active ? get_up_observation_builder_ :
-                    (run_active ? run_observation_builder_ : observation_builder_);
+                    (inverted_active ? inverted_observation_builder_ :
+                    (run_active ? run_observation_builder_ : observation_builder_));
                 auto& active_history = get_up_active ? get_up_policy_history_ :
-                    (run_active ? run_policy_history_ : policy_history_);
+                    (inverted_active ? inverted_policy_history_ :
+                    (run_active ? run_policy_history_ : policy_history_));
                 quadruped_policy::ObservationFrame frame{};
                 if (!active_builder.tryBuild(input, frame, &error)) {
                     requestHardwareFault(error.empty() ? "invalid policy observation" : error, snapshot);
@@ -2303,9 +2318,11 @@ private:
             quadruped_policy::Action action{};
             const double inference_started = monotonicSeconds();
             auto& active_policy = handstand_active ? handstand_policy_ :
-                (get_up_active ? get_up_policy_ : (run_active ? run_policy_ : policy_));
+                (inverted_active ? inverted_policy_ :
+                (get_up_active ? get_up_policy_ : (run_active ? run_policy_ : policy_)));
             if ((get_up_active && !get_up_policy_ready_.load()) ||
                 (run_active && !run_policy_ready_.load()) ||
+                (inverted_active && !inverted_policy_ready_.load()) ||
                 (active_state == ControlState::RL_ACTIVE && !policy_ready_.load())) {
                 requestHardwareFault("selected locomotion policy is unavailable", snapshot);
                 rate.sleep();
@@ -2544,9 +2561,11 @@ private:
     quadruped_policy::ObservationBuilder observation_builder_;
     quadruped_policy::ObservationBuilder run_observation_builder_;
     quadruped_policy::ObservationBuilder get_up_observation_builder_;
+    quadruped_policy::ObservationBuilder inverted_observation_builder_;
     quadruped_policy::ObservationHistory policy_history_;
     quadruped_policy::ObservationHistory run_policy_history_;
     quadruped_policy::ObservationHistory get_up_policy_history_;
+    quadruped_policy::ObservationHistory inverted_policy_history_;
     quadruped_policy::HandstandHistory handstand_history_;
     ObservationSynchronizer observation_sync_;
     ObsRecorder obs_recorder_;
@@ -2554,10 +2573,12 @@ private:
     quadruped_policy::PolicyProfile run_policy_profile_;
     quadruped_policy::PolicyProfile get_up_policy_profile_;
     quadruped_policy::PolicyProfile handstand_policy_profile_;
+    quadruped_policy::PolicyProfile inverted_policy_profile_;
     quadruped_policy::RknnPolicyRunner policy_;
     quadruped_policy::RknnPolicyRunner run_policy_;
     quadruped_policy::RknnPolicyRunner get_up_policy_;
     quadruped_policy::RknnPolicyRunner handstand_policy_;
+    quadruped_policy::RknnPolicyRunner inverted_policy_;
     quadruped_flip_policy::FlipRknnPolicyBank flip_policy_;
     std::ofstream flip_log_;
     std::string flip_log_path_;
@@ -2573,6 +2594,7 @@ private:
     std::atomic<bool> policy_ready_{false};
     std::atomic<bool> run_policy_ready_{false};
     std::atomic<bool> get_up_policy_ready_{false};
+    std::atomic<bool> inverted_policy_ready_{false};
     std::atomic<bool> flip_policy_ready_{false};
     std::atomic<std::uint64_t> state_generation_{packState(ControlState::PRONE_DISABLED, 1U)};
     std::atomic<bool> motor_comm_healthy_{false};

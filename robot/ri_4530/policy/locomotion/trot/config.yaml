@@ -19,20 +19,12 @@ observation_terms:
   - command
   - phase
 
-joint_order:
-  - FL_hip_joint
-  - FL_thigh_joint
-  - FL_calf_joint
-  - FR_hip_joint
-  - FR_thigh_joint
-  - FR_calf_joint
-  - RL_hip_joint
-  - RL_thigh_joint
-  - RL_calf_joint
-  - RR_hip_joint
-  - RR_thigh_joint
-  - RR_calf_joint
-
+vel_x_min: -1.0
+vel_x_max: 1.0
+vel_y_min: -0.8
+vel_y_max: 0.8
+ang_min: -1.8
+ang_max: 1.8
 phase_period_seconds: 0.6
 moving_command_threshold: 0.1
 control_dt_seconds: 0.02

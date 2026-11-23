@@ -25,6 +25,7 @@ enum class ControlState : std::uint8_t
     RUN_ACTIVE = 9U,
     GET_UP_ACTIVE = 10U,
     HANDSTAND_ACTIVE = 11U,
+    INVERTED_ACTIVE = 12U,
 };
 
 /**
@@ -35,7 +36,8 @@ enum class ControlState : std::uint8_t
 constexpr bool usesPolicy(const ControlState state) noexcept
 {
     return state == ControlState::RL_ACTIVE || state == ControlState::RUN_ACTIVE ||
-           state == ControlState::GET_UP_ACTIVE || state == ControlState::HANDSTAND_ACTIVE;
+           state == ControlState::GET_UP_ACTIVE || state == ControlState::HANDSTAND_ACTIVE ||
+           state == ControlState::INVERTED_ACTIVE;
 }
 
 enum class ControlEvent : std::uint8_t
@@ -53,6 +55,7 @@ enum class ControlEvent : std::uint8_t
     RIGHT_FLIP_REQUEST = 12U,
     BACK_FLIP_REQUEST = 13U,
     HANDSTAND_TOGGLE = 14U,
+    INVERTED_TOGGLE = 15U,
 };
 
 enum class FlipMotion : std::uint8_t { NONE, FRONT, LEFT, RIGHT, BACK };
@@ -89,6 +92,7 @@ struct JoystickConfig
 {
     double deadzone{0.10};
     bool handstand_enabled{false};
+    bool inverted_enabled{false};
     // Legacy symmetric limits remain supported for older callers.
     double vel_x_limit{1.0};
     double vel_y_limit{1.0};
@@ -134,6 +138,8 @@ struct FsmInput
     bool get_up_permitted{false};
     bool handstand_permitted{false};
     bool handstand_entry_ready{false};
+    bool inverted_permitted{false};
+    bool inverted_entry_ready{false};
     bool robot_fallen{false};
     bool robot_upright{false};
     // HOME 锁存故障后，仅在该条件成立时尝试受控坐下；否则立即停止。

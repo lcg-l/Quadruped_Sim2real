@@ -16,6 +16,9 @@ public:
 
     // 将归一化轴转换为配置的指令单位。是否允许 RL_ACTIVE 指令由部署协调器控制。
     VelocityCommand velocityCommand(const JoystickSnapshot& snapshot) const noexcept;
+    void setVelocityLimits(double vel_x_min, double vel_x_max,
+                           double vel_y_min, double vel_y_max,
+                           double ang_min, double ang_max) noexcept;
 
     // 重连后初始化输入历史。按住的模式按钮必须松开再按；摇杆和扳机无需回中。重连首帧也可立即停止。
     void synchronize(const JoystickSnapshot& snapshot) noexcept;

@@ -38,6 +38,12 @@ struct PolicyProfile
     std::array<std::string, kNumJoints> joint_order{};
     JointArray default_joint_position{};
     Action action_scale{};
+    float vel_x_min{-1.0F};
+    float vel_x_max{1.0F};
+    float vel_y_min{-1.0F};
+    float vel_y_max{1.0F};
+    float ang_min{-1.0F};
+    float ang_max{1.0F};
     float phase_period_seconds{0.0F};
     float moving_command_threshold{0.0F};
 

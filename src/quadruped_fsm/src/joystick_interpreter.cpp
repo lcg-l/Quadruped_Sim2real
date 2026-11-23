@@ -97,12 +97,12 @@ ControlEvent JoystickInterpreter::update(const JoystickSnapshot& snapshot) noexc
     if (snapshot.rb_pressed && snapshot.lt_pressed && snapshot.rt_pressed &&
         !suppress_rb_) {
         suppress_rb_ = true;
-        return ControlEvent::RB_REQUEST;
+        return config_.inverted_enabled ? ControlEvent::INVERTED_TOGGLE : ControlEvent::RB_REQUEST;
     }
     if (snapshot.lb_pressed && !lb_latch_ && !suppress_lb_) {
         lb_latch_ = true;
-        if (config_.handstand_enabled && snapshot.lt_pressed) {
-            return snapshot.rt_pressed ? ControlEvent::NONE : ControlEvent::HANDSTAND_TOGGLE;
+        if (config_.handstand_enabled && snapshot.lt_pressed && snapshot.rt_pressed) {
+            return ControlEvent::HANDSTAND_TOGGLE;
         }
         return ControlEvent::LB_REQUEST;
     }
@@ -147,6 +147,19 @@ VelocityCommand JoystickInterpreter::velocityCommand(const JoystickSnapshot& sna
         command.ang = yaw_axis * config_.ang_limit;
     }
     return command;
+}
+
+void JoystickInterpreter::setVelocityLimits(const double vel_x_min, const double vel_x_max,
+                                            const double vel_y_min, const double vel_y_max,
+                                            const double ang_min, const double ang_max) noexcept
+{
+    config_.vel_x_min = vel_x_min;
+    config_.vel_x_max = vel_x_max;
+    config_.vel_y_min = vel_y_min;
+    config_.vel_y_max = vel_y_max;
+    config_.ang_min = ang_min;
+    config_.ang_max = ang_max;
+    config_.use_asymmetric_limits = true;
 }
 
 void JoystickInterpreter::synchronize(const JoystickSnapshot& snapshot) noexcept

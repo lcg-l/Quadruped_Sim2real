@@ -22,6 +22,7 @@ const char* controlStateName(const ControlState state) noexcept
         case ControlState::RUN_ACTIVE: return "RUN";
         case ControlState::GET_UP_ACTIVE: return "GET_UP";
         case ControlState::HANDSTAND_ACTIVE: return "HANDSTAND";
+        case ControlState::INVERTED_ACTIVE: return "INVERTED";
         case ControlState::LYING_DOWN: return "SIT_TRANSITION";
         case ControlState::FAULT_STOP: return "FAULT_STOP";
         case ControlState::FLIP_ACTIVE: return "FLIP";
@@ -45,6 +46,7 @@ const char* controlEventName(const ControlEvent event) noexcept
         case ControlEvent::RB_REQUEST: return "RB_REQUEST";
         case ControlEvent::LB_REQUEST: return "LB_REQUEST";
         case ControlEvent::HANDSTAND_TOGGLE: return "HANDSTAND_TOGGLE";
+        case ControlEvent::INVERTED_TOGGLE: return "INVERTED_TOGGLE";
     }
     return "UNKNOWN";
 }
@@ -255,13 +257,21 @@ namespace
 
 bool selectedPolicyPermitted(const ControlState state, const FsmInput& input) noexcept
 {
-    return state == ControlState::RUN_ACTIVE ? input.run_permitted : input.trot_permitted;
+    if (state == ControlState::RUN_ACTIVE) return input.run_permitted;
+    if (state == ControlState::INVERTED_ACTIVE) return input.inverted_permitted;
+    return input.trot_permitted;
 }
 
 bool handstandMustStop(const ControlState state, const FsmInput& input) noexcept
 {
     return state == ControlState::HANDSTAND_ACTIVE &&
            (!input.joystick_fresh || !input.handstand_permitted);
+}
+
+bool invertedMustStop(const ControlState state, const FsmInput& input) noexcept
+{
+    return state == ControlState::INVERTED_ACTIVE &&
+           (!input.joystick_fresh || !input.inverted_permitted);
 }
 
 }  // namespace
@@ -278,6 +288,9 @@ FsmOutput ControlStateMachine::handle(const ControlEvent event, const FsmInput& 
         return stopToFault();
     }
     if (handstandMustStop(state_, input)) {
+        return beginNormalStop(input);
+    }
+    if (invertedMustStop(state_, input)) {
         return beginNormalStop(input);
     }
     if (!input.joystick_fresh || !input.flip_permitted) {
@@ -301,6 +314,9 @@ FsmOutput ControlStateMachine::handle(const ControlEvent event, const FsmInput& 
         return makeOutput();
     }
     if (state_ == ControlState::HANDSTAND_ACTIVE && event != ControlEvent::HANDSTAND_TOGGLE) {
+        return makeOutput();
+    }
+    if (state_ == ControlState::INVERTED_ACTIVE && event != ControlEvent::INVERTED_TOGGLE) {
         return makeOutput();
     }
     switch (event) {
@@ -331,7 +347,6 @@ FsmOutput ControlStateMachine::handle(const ControlEvent event, const FsmInput& 
             return makeOutput();
 
         case ControlEvent::RB_REQUEST:
-            // RUN 中预留为自定义动作 2。
             return makeOutput();
 
         case ControlEvent::HANDSTAND_TOGGLE:
@@ -344,6 +359,19 @@ FsmOutput ControlStateMachine::handle(const ControlEvent event, const FsmInput& 
                 selectedPolicyPermitted(state_, input)) {
                 handstand_return_state_ = state_;
                 return transitionTo(ControlState::HANDSTAND_ACTIVE);
+            }
+            return makeOutput();
+
+        case ControlEvent::INVERTED_TOGGLE:
+            if (state_ == ControlState::INVERTED_ACTIVE) {
+                return selectedPolicyPermitted(inverted_return_state_, input)
+                    ? transitionTo(inverted_return_state_) : beginNormalStop(input);
+            }
+            if ((state_ == ControlState::RL_ACTIVE || state_ == ControlState::RUN_ACTIVE) &&
+                input.joystick_fresh && input.inverted_entry_ready && input.inverted_permitted &&
+                selectedPolicyPermitted(state_, input)) {
+                inverted_return_state_ = state_;
+                return transitionTo(ControlState::INVERTED_ACTIVE);
             }
             return makeOutput();
 
@@ -378,7 +406,9 @@ FsmOutput ControlStateMachine::updateFlip(const FsmInput& input) noexcept
         fault = "Tracking reference send timed out";
     } else if (final_sent_at > 0.0 &&
                input.monotonic_seconds >= final_sent_at + kFlipRecoverySeconds) {
-        fault = "Tracking recovery timed out";
+        auto output = transitionTo(flip_return_state_);
+        output.flip_fault_reason = "Tracking recovery timed out; returning to the pre-flip policy";
+        return output;
     }
     if (fault != nullptr) {
         auto output = stopToFault();
@@ -411,7 +441,7 @@ FsmOutput ControlStateMachine::updateFlip(const FsmInput& input) noexcept
         stop_after_sit_ = true;
         return transitionTo(ControlState::LYING_DOWN);
     }
-    return transitionTo(ControlState::STANDING_UP);
+    return transitionTo(flip_return_state_);
 }
 
 FsmOutput ControlStateMachine::update(const FsmInput& input) noexcept
@@ -444,7 +474,8 @@ FsmOutput ControlStateMachine::update(const FsmInput& input) noexcept
         stop_after_sit_ = true;
         return transitionTo(ControlState::LYING_DOWN);
     }
-    if ((state_ == ControlState::RL_ACTIVE || state_ == ControlState::RUN_ACTIVE) &&
+    if ((state_ == ControlState::RL_ACTIVE || state_ == ControlState::RUN_ACTIVE ||
+         state_ == ControlState::INVERTED_ACTIVE) &&
         !selectedPolicyPermitted(state_, input)) {
         stop_after_sit_ = true;
         return transitionTo(ControlState::LYING_DOWN);

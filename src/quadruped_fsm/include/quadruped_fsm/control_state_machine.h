@@ -67,6 +67,7 @@ private:
     double flip_last_stable_at_{0.0};
     ControlState get_up_return_state_{ControlState::RL_ACTIVE};
     ControlState handstand_return_state_{ControlState::RL_ACTIVE};
+    ControlState inverted_return_state_{ControlState::RL_ACTIVE};
 };
 
 }  // 命名空间结束：quadruped_fsm

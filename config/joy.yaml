@@ -99,29 +99,12 @@ teleop:
       - button: 10
         target: center
 
-# Runtime command shaping shared by policy adapters.
-# Each axis carries an explicit [min, max] envelope so the forward and reverse
-# directions can be limited independently.  cmd_*_min must be <= 0 and
-# cmd_*_max must be >= 0; the node rejects the config otherwise.
-cmd_vx_max: 1.0
-cmd_vx_min: -1.0
-cmd_vy_max: 0.8
-cmd_vy_min: -0.8
-cmd_wz_max: 1.8
-cmd_wz_min: -1.8
-
 command:
   use_joystick: true
   timeout_sec: 0.20
 
 joystick:
   deadzone: 0.10
-  vel_x_min: -1.0
-  vel_x_max: 1.0
-  vel_y_min: -0.8
-  vel_y_max: 0.8
-  ang_min: -1.8
-  ang_max: 1.8
   invert_vel_x: false
   invert_vel_y: false
   invert_ang: false
