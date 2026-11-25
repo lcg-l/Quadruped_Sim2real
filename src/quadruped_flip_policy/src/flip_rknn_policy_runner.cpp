@@ -310,8 +310,8 @@ bool FlipRknnPolicyRunner::loadOnnx(const std::string& path, std::string* error)
         if (!parseUnsigned(read("motion_frames"), frame_count) ||
             (frame_count != 241U && frame_count != 244U) ||
             (filename == "frontflip.onnx" && frame_count != 241U) ||
-            (filename == "rightflip.onnx" && frame_count != 244U)) {
-            throw std::runtime_error("motion_frames must match the front (241) or right (244) reference");
+            ((filename == "leftflip.onnx" || filename == "rightflip.onnx") && frame_count != 244U)) {
+            throw std::runtime_error("motion_frames must match the front (241) or side (244) reference");
         }
         float step_dt = 0.0F;
         if (!parseFloat(read("step_dt"), step_dt) || step_dt != static_cast<float>(frame_dt_seconds_) ||
@@ -713,15 +713,20 @@ void FlipRknnPolicyBank::loadDirectory(const std::string& directory,
                                        std::vector<std::string>* warnings)
 {
     for (auto& value : runners_) value.reset();
+    const std::array<FlipDirection, kFlipDirectionCount> directions{{
+        FlipDirection::BACK, FlipDirection::FRONT, FlipDirection::LEFT,
+        FlipDirection::RIGHT}};
     std::array<bool, kFlipDirectionCount> onnx_directions{};
     try {
         const auto config = YAML::LoadFile(config_path);
         for (const auto& name : config["onnx_directions"].as<std::vector<std::string>>()) {
-            if (name != "front" && name != "right") {
-                throw std::runtime_error("onnx_directions accepts only front and right, got: " + name);
+            const auto direction = std::find_if(directions.begin(), directions.end(), [&](const FlipDirection value) {
+                return value != FlipDirection::BACK && name == directionName(value);
+            });
+            if (direction == directions.end()) {
+                throw std::runtime_error("onnx_directions accepts only front, left, and right, got: " + name);
             }
-            const auto direction = name == "front" ? FlipDirection::FRONT : FlipDirection::RIGHT;
-            auto& selected = onnx_directions[directionIndex(direction)];
+            auto& selected = onnx_directions[directionIndex(*direction)];
             if (selected) throw std::runtime_error("duplicate onnx_directions entry: " + name);
             selected = true;
         }
@@ -729,9 +734,6 @@ void FlipRknnPolicyBank::loadDirectory(const std::string& directory,
         if (warnings) warnings->push_back("invalid flip backend config " + config_path + ": " + exception.what());
         return;
     }
-    const std::array<FlipDirection, kFlipDirectionCount> directions{{
-        FlipDirection::BACK, FlipDirection::FRONT, FlipDirection::LEFT,
-        FlipDirection::RIGHT}};
     for (const FlipDirection direction : directions) {
         const std::string name = directionName(direction);
         const std::filesystem::path root(directory);

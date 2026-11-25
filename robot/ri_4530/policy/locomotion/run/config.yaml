@@ -19,8 +19,8 @@ observation_terms:
   - command
   - phase
 
-vel_x_min: 1.5
-vel_x_max: 3.5
+vel_x_min: 1.0
+vel_x_max: 2.2
 vel_y_min: 0.0
 vel_y_max: 0.0
 ang_min: -0.5

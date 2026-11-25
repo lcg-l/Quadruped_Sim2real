@@ -1539,14 +1539,10 @@ private:
         if (message == nullptr) {
             return;
         }
-        quadruped_fsm::VelocityCommand command{};
-        const auto& profile = activeCommandProfile();
-        command.vel_x = std::clamp(finiteOrZero(message->linear.x),
-                                   static_cast<double>(profile.vel_x_min), static_cast<double>(profile.vel_x_max));
-        command.vel_y = std::clamp(finiteOrZero(message->linear.y),
-                                   static_cast<double>(profile.vel_y_min), static_cast<double>(profile.vel_y_max));
-        command.ang = std::clamp(finiteOrZero(message->angular.z),
-                                 static_cast<double>(profile.ang_min), static_cast<double>(profile.ang_max));
+        const quadruped_fsm::VelocityCommand command = limitCommand({
+            finiteOrZero(message->linear.x),
+            finiteOrZero(message->linear.y),
+            finiteOrZero(message->angular.z)});
         std::lock_guard<std::mutex> lock(command_mutex_);
         external_command_ = command;
         external_command_updated_at_ = quadruped_common::system_now();
@@ -1570,10 +1566,16 @@ private:
                 quadruped_common::system_now().seconds() - last > config_.joystick_timeout)) {
                 joystick_.synchronize(snapshot);
             }
+            const auto active_state = state();
             const auto& profile = activeCommandProfile();
-            joystick_.setVelocityLimits(profile.vel_x_min, profile.vel_x_max,
-                                        profile.vel_y_min, profile.vel_y_max,
-                                        profile.ang_min, profile.ang_max);
+            const bool run_state = active_state == ControlState::RUN_ACTIVE;
+            joystick_.setVelocityLimits(
+                run_state ? policy_profile_.vel_x_min : profile.vel_x_min,
+                run_state ? run_policy_profile_.vel_x_max : profile.vel_x_max,
+                run_state ? policy_profile_.vel_y_min : profile.vel_y_min,
+                run_state ? policy_profile_.vel_y_max : profile.vel_y_max,
+                run_state ? policy_profile_.ang_min : profile.ang_min,
+                run_state ? policy_profile_.ang_max : profile.ang_max);
             command = joystick_.velocityCommand(snapshot);
             event = joystick_.update(snapshot);
         }
@@ -1609,33 +1611,51 @@ private:
     {
         const rclcpp::Time now = quadruped_common::system_now();
         std::lock_guard<std::mutex> lock(command_mutex_);
-        const auto& profile = activeCommandProfile();
-        const auto limit = [&profile](quadruped_fsm::VelocityCommand command) {
-            command.vel_x = std::clamp(command.vel_x,
-                                       static_cast<double>(profile.vel_x_min),
-                                       static_cast<double>(profile.vel_x_max));
-            command.vel_y = std::clamp(command.vel_y,
-                                       static_cast<double>(profile.vel_y_min),
-                                       static_cast<double>(profile.vel_y_max));
-            command.ang = std::clamp(command.ang,
-                                     static_cast<double>(profile.ang_min),
-                                     static_cast<double>(profile.ang_max));
-            return command;
-        };
         if (config_.use_joystick_command) {
             if (joystick_fresh_.load() &&
                 joystick_command_updated_at_.nanoseconds() != 0 &&
                 (now - joystick_command_updated_at_).seconds() <=
                     config_.command_timeout) {
-                return limit(joystick_command_);
+                return limitCommand(joystick_command_);
             }
             return quadruped_fsm::VelocityCommand{};
         }
         if (external_command_updated_at_.nanoseconds() != 0 &&
             (now - external_command_updated_at_).seconds() <= config_.command_timeout) {
-            return limit(external_command_);
+            return limitCommand(external_command_);
         }
         return quadruped_fsm::VelocityCommand{};
+    }
+
+    quadruped_fsm::VelocityCommand limitCommand(
+        quadruped_fsm::VelocityCommand command) const noexcept
+    {
+        const auto active_state = state();
+        const auto& profile = activeCommandProfile();
+        if (active_state == ControlState::RUN_ACTIVE) {
+            command.vel_x = std::clamp(command.vel_x,
+                                       static_cast<double>(policy_profile_.vel_x_min),
+                                       static_cast<double>(run_policy_profile_.vel_x_max));
+            const auto& gait_profile = command.vel_x > run_policy_profile_.vel_x_min
+                ? run_policy_profile_ : policy_profile_;
+            command.vel_y = std::clamp(command.vel_y,
+                                       static_cast<double>(gait_profile.vel_y_min),
+                                       static_cast<double>(gait_profile.vel_y_max));
+            command.ang = std::clamp(command.ang,
+                                     static_cast<double>(gait_profile.ang_min),
+                                     static_cast<double>(gait_profile.ang_max));
+            return command;
+        }
+        command.vel_x = std::clamp(command.vel_x,
+                                   static_cast<double>(profile.vel_x_min),
+                                   static_cast<double>(profile.vel_x_max));
+        command.vel_y = std::clamp(command.vel_y,
+                                   static_cast<double>(profile.vel_y_min),
+                                   static_cast<double>(profile.vel_y_max));
+        command.ang = std::clamp(command.ang,
+                                 static_cast<double>(profile.ang_min),
+                                 static_cast<double>(profile.ang_max));
+        return command;
     }
 
     const quadruped_policy::PolicyProfile& activeCommandProfile() const noexcept
@@ -2303,26 +2323,61 @@ private:
             }
             input.policy_time = policy_elapsed_seconds_;
 
-            const bool run_active = active_state == ControlState::RUN_ACTIVE;
+            const bool run_state = active_state == ControlState::RUN_ACTIVE;
+            const bool run_active = run_state && command.vel_x > run_policy_profile_.vel_x_min;
             const auto& active_profile = handstand_active ? handstand_policy_profile_ :
                 (inverted_active ? inverted_policy_profile_ :
                 (get_up_active ? get_up_policy_profile_ : (run_active ? run_policy_profile_ : policy_profile_)));
             quadruped_policy::PolicyInput locomotion_input;
             if (!handstand_active) {
-                auto& active_builder = get_up_active ? get_up_observation_builder_ :
-                    (inverted_active ? inverted_observation_builder_ :
-                    (run_active ? run_observation_builder_ : observation_builder_));
-                auto& active_history = get_up_active ? get_up_policy_history_ :
-                    (inverted_active ? inverted_policy_history_ :
-                    (run_active ? run_policy_history_ : policy_history_));
-                quadruped_policy::ObservationFrame frame{};
-                if (!active_builder.tryBuild(input, frame, &error)) {
-                    requestHardwareFault(error.empty() ? "invalid policy observation" : error, snapshot);
-                    rate.sleep();
-                    continue;
+                if (run_state) {
+                    auto trot_input = input;
+                    auto run_input = input;
+                    trot_input.command[0] = std::clamp(
+                        trot_input.command[0], policy_profile_.vel_x_min,
+                        policy_profile_.vel_x_max);
+                    trot_input.command[1] = std::clamp(
+                        trot_input.command[1], policy_profile_.vel_y_min,
+                        policy_profile_.vel_y_max);
+                    trot_input.command[2] = std::clamp(
+                        trot_input.command[2], policy_profile_.ang_min,
+                        policy_profile_.ang_max);
+                    run_input.command[0] = std::clamp(
+                        run_input.command[0], run_policy_profile_.vel_x_min,
+                        run_policy_profile_.vel_x_max);
+                    run_input.command[1] = std::clamp(
+                        run_input.command[1], run_policy_profile_.vel_y_min,
+                        run_policy_profile_.vel_y_max);
+                    run_input.command[2] = std::clamp(
+                        run_input.command[2], run_policy_profile_.ang_min,
+                        run_policy_profile_.ang_max);
+                    quadruped_policy::ObservationFrame trot_frame{};
+                    quadruped_policy::ObservationFrame run_frame{};
+                    if (!observation_builder_.tryBuild(trot_input, trot_frame, &error) ||
+                        !run_observation_builder_.tryBuild(run_input, run_frame, &error)) {
+                        requestHardwareFault(error.empty() ? "invalid policy observation" : error, snapshot);
+                        rate.sleep();
+                        continue;
+                    }
+                    policy_history_.push(trot_frame);
+                    run_policy_history_.push(run_frame);
+                    locomotion_input = run_active
+                        ? run_policy_history_.flatten(run_policy_profile_.history_order)
+                        : policy_history_.flatten(policy_profile_.history_order);
+                } else {
+                    auto& active_builder = get_up_active ? get_up_observation_builder_ :
+                        (inverted_active ? inverted_observation_builder_ : observation_builder_);
+                    auto& active_history = get_up_active ? get_up_policy_history_ :
+                        (inverted_active ? inverted_policy_history_ : policy_history_);
+                    quadruped_policy::ObservationFrame frame{};
+                    if (!active_builder.tryBuild(input, frame, &error)) {
+                        requestHardwareFault(error.empty() ? "invalid policy observation" : error, snapshot);
+                        rate.sleep();
+                        continue;
+                    }
+                    active_history.push(frame);
+                    locomotion_input = active_history.flatten(active_profile.history_order);
                 }
-                active_history.push(frame);
-                locomotion_input = active_history.flatten(active_profile.history_order);
             }
             const auto& policy_input = handstand_active
                 ? handstand_history_.push(input, active_profile.default_joint_position) : locomotion_input;
@@ -2333,6 +2388,7 @@ private:
                 (get_up_active ? get_up_policy_ : (run_active ? run_policy_ : policy_)));
             if ((get_up_active && !get_up_policy_ready_.load()) ||
                 (run_active && !run_policy_ready_.load()) ||
+                (run_state && !run_active && !policy_ready_.load()) ||
                 (inverted_active && !inverted_policy_ready_.load()) ||
                 (active_state == ControlState::RL_ACTIVE && !policy_ready_.load())) {
                 requestHardwareFault("selected locomotion policy is unavailable", snapshot);

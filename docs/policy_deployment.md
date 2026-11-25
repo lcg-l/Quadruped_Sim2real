@@ -62,7 +62,7 @@ tools/model_convert/locomotion/convert_model.sh --dry-run
 
 ## 3. Flip Tracking 转换
 
-每个机器人 `policy/flips/config.yaml` 的 `onnx_directions` 显式指定使用原始 ONNX 的方向。RI-4530 的前翻与右侧翻加载 `tracking_onnx/frontflip.onnx`、`tracking_onnx/rightflip.onnx`，不使用外部 CSV 或旧 RKNN。加载时从同一 ONNX 的 `joint_pos`、`joint_vel`、`body_quat_w` 提取完整参考，包括训练中的过渡和站立尾段。运行输入是 69 维观测和 0 起始的参考帧号，推理只取 12 维动作；末帧不循环。正常部署默认允许请求这两个方向，并保留原有起翻条件；可用 `onnx_flips_enabled:=false` 关闭。未通过实机验收。
+每个机器人 `policy/flips/config.yaml` 的 `onnx_directions` 显式指定使用原始 ONNX 的方向。RI-4530 的前翻、左侧翻和右侧翻从 `tracking_onnx/` 加载对应的 ONNX 模型。加载时从模型的 `joint_pos`、`joint_vel`、`body_quat_w` 提取完整参考，包括训练中的过渡和站立尾段。左侧翻的 `leftflip_reference.csv` 导自该 ONNX 的 244 帧参考，用于逐帧核对。运行输入是 69 维观测和从零起始的参考帧号，推理返回 12 维动作，末帧保持。正常部署允许请求这些方向，可用 `onnx_flips_enabled:=false` 关闭。实机效果待验证。
 
 列表之外的方向继续使用现有 RKNN 与对应 CSV。以下转换仅用于这些 RKNN 方向。
 
