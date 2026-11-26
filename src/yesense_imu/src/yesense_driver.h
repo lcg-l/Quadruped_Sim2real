@@ -25,6 +25,7 @@
 #include "yesense_imu/msg/yesense_imu_status.hpp"
 #include "yesense_imu/msg/yesense_imu_sensor_data.hpp"
 #include "yesense_imu/msg/yesense_imu_cmd_resp.hpp"
+#include "yesense_imu/msg/yesense_imu_velocity.hpp"
 
 #include "analysis_data.h"
 #include <iostream>
@@ -82,7 +83,13 @@ public:
     void run();
     void setParam();
 
-    void publish_imu(const protocol_info_t &imu_data);
+    /**
+     * @brief	发布当前有效数据包中的 IMU 与导航速度数据
+     * @param[in]	imu_data 当前数据包解析后的传感器数据
+     * @param[in]	velocity_valid 当前数据包是否包含导航速度字段
+     * @return	none
+     */
+    void publish_imu(const protocol_info_t &imu_data, bool velocity_valid);
 protected:
     void initSerial();
     void _spin();
@@ -162,6 +169,7 @@ private:
     rclcpp::Publisher<yesense_imu::msg::YesenseImuGnssData>::SharedPtr imu_gnss_data_pub_;
     rclcpp::Publisher<yesense_imu::msg::YesenseImuStatus>::SharedPtr imu_status_pub_;
     rclcpp::Publisher<yesense_imu::msg::YesenseImuSensorData>::SharedPtr imu_sensor_data_pub_;
+    rclcpp::Publisher<yesense_imu::msg::YesenseImuVelocity>::SharedPtr imu_velocity_pub_;
     rclcpp::Publisher<yesense_imu::msg::YesenseImuCmdResp>::SharedPtr pub_cmd_exec_resp_;
 
     sensor_msgs::msg::Imu g_imu_;

@@ -5,6 +5,7 @@
 #include <sensor_msgs/msg/joint_state.hpp>
 #include <geometry_msgs/msg/twist.hpp>
 #include <sim2real_msg/msg/joy.hpp>
+#include <yesense_imu/msg/yesense_imu_velocity.hpp>
 
 #include <quadruped_fsm/control_state_machine.h>
 #include <quadruped_fsm/flip_trajectory.h>
@@ -185,6 +186,11 @@ struct DeployConfig
     double get_up_fallen_confirm_seconds{0.20};
     double get_up_upright_confirm_seconds{0.50};
     double get_up_angular_speed_threshold{1.5};
+    double run_stop_horizontal_velocity_threshold{0.10};
+    double run_stop_joint_velocity_threshold{0.50};
+    double run_stop_angular_velocity_threshold{0.25};
+    double run_stop_velocity_timeout{0.20};
+    double run_stop_stable_seconds{0.30};
     unsigned int stop_repetitions{3U};
     bool motor_protection_enabled{true};
     bool feedback_mode_verified{false};
@@ -289,6 +295,11 @@ struct DeployConfig
         quadruped_common::param(nh, "get_up/fallen_confirm_seconds", get_up_fallen_confirm_seconds, get_up_fallen_confirm_seconds);
         quadruped_common::param(nh, "get_up/upright_confirm_seconds", get_up_upright_confirm_seconds, get_up_upright_confirm_seconds);
         quadruped_common::param(nh, "get_up/angular_speed_threshold", get_up_angular_speed_threshold, get_up_angular_speed_threshold);
+        quadruped_common::param(nh, "run_stop/horizontal_velocity_threshold", run_stop_horizontal_velocity_threshold, run_stop_horizontal_velocity_threshold);
+        quadruped_common::param(nh, "run_stop/joint_velocity_threshold", run_stop_joint_velocity_threshold, run_stop_joint_velocity_threshold);
+        quadruped_common::param(nh, "run_stop/angular_velocity_threshold", run_stop_angular_velocity_threshold, run_stop_angular_velocity_threshold);
+        quadruped_common::param(nh, "run_stop/velocity_timeout", run_stop_velocity_timeout, run_stop_velocity_timeout);
+        quadruped_common::param(nh, "run_stop/stable_seconds", run_stop_stable_seconds, run_stop_stable_seconds);
         quadruped_common::param(nh, "safety/stop_repetitions", stop_repetitions_param,
                  stop_repetitions_param);
         quadruped_common::param(nh, "safety/joystick_timeout_sec", joystick_timeout,
@@ -467,6 +478,11 @@ struct DeployConfig
             !std::isfinite(get_up_fallen_confirm_seconds) || get_up_fallen_confirm_seconds <= 0.0 ||
             !std::isfinite(get_up_upright_confirm_seconds) || get_up_upright_confirm_seconds <= 0.0 ||
             !std::isfinite(get_up_angular_speed_threshold) || get_up_angular_speed_threshold <= 0.0 ||
+            !std::isfinite(run_stop_horizontal_velocity_threshold) || run_stop_horizontal_velocity_threshold <= 0.0 ||
+            !std::isfinite(run_stop_joint_velocity_threshold) || run_stop_joint_velocity_threshold <= 0.0 ||
+            !std::isfinite(run_stop_angular_velocity_threshold) || run_stop_angular_velocity_threshold <= 0.0 ||
+            !std::isfinite(run_stop_velocity_timeout) || run_stop_velocity_timeout <= 0.0 ||
+            !std::isfinite(run_stop_stable_seconds) || run_stop_stable_seconds <= 0.0 ||
             stop_repetitions_param <= 0 || !std::isfinite(joystick_timeout) ||
             joystick_timeout <= 0.0 || !std::isfinite(max_kp) || max_kp <= 0.0 ||
             !std::isfinite(max_kd) || max_kd <= 0.0 ||
@@ -881,6 +897,7 @@ public:
         initialized_at_ = quadruped_common::system_now();
 
         sub_imu_ = nh_->create_subscription<sensor_msgs::msg::Imu>("/imu/data", rclcpp::SensorDataQoS().keep_last(1), std::bind(&DeployNode::onImu, this, std::placeholders::_1));
+        sub_velocity_ = nh_->create_subscription<yesense_imu::msg::YesenseImuVelocity>("/yesense/velocity", rclcpp::SensorDataQoS().keep_last(1), std::bind(&DeployNode::onVelocity, this, std::placeholders::_1));
         // 保留短按的按下与松开帧，避免小队列覆盖模式切换边沿。
         sub_joy_ = nh_->create_subscription<sim2real_msg::msg::Joy>("/joy_msg", rclcpp::QoS(32).reliable(), std::bind(&DeployNode::onJoy, this, std::placeholders::_1));
         sub_cmd_ = nh_->create_subscription<geometry_msgs::msg::Twist>("/cmd_vel", 5, std::bind(&DeployNode::onCmdVel, this, std::placeholders::_1));
@@ -1546,6 +1563,15 @@ private:
         std::lock_guard<std::mutex> lock(command_mutex_);
         external_command_ = command;
         external_command_updated_at_ = quadruped_common::system_now();
+    }
+
+    void onVelocity(const yesense_imu::msg::YesenseImuVelocity::ConstSharedPtr& message)
+    {
+        const double horizontal_speed = std::hypot(
+            static_cast<double>(message->v_n), static_cast<double>(message->v_e));
+        if (!std::isfinite(horizontal_speed)) return;
+        horizontal_speed_.store(horizontal_speed);
+        horizontal_speed_updated_at_.store(monotonicSeconds());
     }
 
     void onJoy(const sim2real_msg::msg::Joy::ConstSharedPtr& message)
@@ -2252,6 +2278,8 @@ private:
         double sync_time_origin = 0.0;
         double last_sync_time = 0.0;
         double last_sync_progress = 0.0;
+        bool run_gait_latched = false;
+        double run_stop_stable_since = 0.0;
         const double sync_timeout = std::min(config_.motor_feedback_timeout,
                                              config_.imu_timeout);
         while (rclcpp::ok() && running_.load()) {
@@ -2266,6 +2294,8 @@ private:
             const double policy_started = monotonicSeconds();
             if (policy_context_generation_ != generation) {
                 resetPolicyHistory(generation);
+                run_gait_latched = false;
+                run_stop_stable_since = 0.0;
             }
             if (sync_generation != generation) {
                 sync_generation = generation;
@@ -2324,7 +2354,53 @@ private:
             input.policy_time = policy_elapsed_seconds_;
 
             const bool run_state = active_state == ControlState::RUN_ACTIVE;
-            const bool run_active = run_state && command.vel_x > run_policy_profile_.vel_x_min;
+            if (!run_state) {
+                run_gait_latched = false;
+                run_stop_stable_since = 0.0;
+            } else if (!run_gait_latched && command.vel_x > run_policy_profile_.vel_x_min) {
+                run_gait_latched = true;
+                RCLCPP_INFO(rclcpp::get_logger("quadruped_deploy"),
+                            "[Gait] run latched at command vx=%.3f m/s", command.vel_x);
+            } else if (run_gait_latched) {
+                double max_joint_speed = 0.0;
+                for (const double velocity : synced.velocity) {
+                    max_joint_speed = std::max(max_joint_speed, std::abs(velocity));
+                }
+                const double angular_speed = std::hypot(
+                    std::hypot(synced.angular_velocity[0], synced.angular_velocity[1]),
+                    synced.angular_velocity[2]);
+                const double velocity_updated_at = horizontal_speed_updated_at_.load();
+                const bool velocity_fresh = velocity_updated_at > 0.0 &&
+                    policy_started - velocity_updated_at <= config_.run_stop_velocity_timeout;
+                const double horizontal_speed = horizontal_speed_.load();
+                const bool zero_command = std::abs(command.vel_x) <= policy_profile_.moving_command_threshold &&
+                    std::abs(command.vel_y) <= policy_profile_.moving_command_threshold &&
+                    std::abs(command.ang) <= policy_profile_.moving_command_threshold;
+                const bool stopped = zero_command && velocity_fresh &&
+                    horizontal_speed <= config_.run_stop_horizontal_velocity_threshold &&
+                    max_joint_speed <= config_.run_stop_joint_velocity_threshold &&
+                    angular_speed <= config_.run_stop_angular_velocity_threshold;
+                if (stopped) {
+                    if (run_stop_stable_since == 0.0) {
+                        run_stop_stable_since = policy_started;
+                    } else if (policy_started - run_stop_stable_since >= config_.run_stop_stable_seconds) {
+                        run_gait_latched = false;
+                        run_stop_stable_since = 0.0;
+                        RCLCPP_INFO(rclcpp::get_logger("quadruped_deploy"),
+                                    "[Gait] run released after stop: horizontal_speed=%.3f m/s max_joint_speed=%.3f rad/s angular_speed=%.3f rad/s",
+                                    horizontal_speed, max_joint_speed, angular_speed);
+                    }
+                } else {
+                    run_stop_stable_since = 0.0;
+                    if (zero_command && !velocity_fresh) {
+                        RCLCPP_WARN_THROTTLE(
+                            rclcpp::get_logger("quadruped_deploy"),
+                            quadruped_common::steady_clock(), 1000,
+                            "[Gait] keeping run latched: Yesense velocity is missing or stale");
+                    }
+                }
+            }
+            const bool run_active = run_state && run_gait_latched;
             const auto& active_profile = handstand_active ? handstand_policy_profile_ :
                 (inverted_active ? inverted_policy_profile_ :
                 (get_up_active ? get_up_policy_profile_ : (run_active ? run_policy_profile_ : policy_profile_)));
@@ -2343,7 +2419,7 @@ private:
                         trot_input.command[2], policy_profile_.ang_min,
                         policy_profile_.ang_max);
                     run_input.command[0] = std::clamp(
-                        run_input.command[0], run_policy_profile_.vel_x_min,
+                        run_input.command[0], 0.0F,
                         run_policy_profile_.vel_x_max);
                     run_input.command[1] = std::clamp(
                         run_input.command[1], run_policy_profile_.vel_y_min,
@@ -2667,6 +2743,8 @@ private:
     std::atomic<bool> motor_comm_healthy_{false};
     std::atomic<bool> imu_healthy_{false};
     std::atomic<double> imu_updated_at_{0.0};
+    std::atomic<double> horizontal_speed_{0.0};
+    std::atomic<double> horizontal_speed_updated_at_{0.0};
     std::atomic<std::uint64_t> feedback_polls_sent_{0U};
     std::atomic<std::uint64_t> feedback_polls_busy_{0U};
     std::atomic<std::uint64_t> feedback_polls_failed_{0U};
@@ -2722,6 +2800,7 @@ private:
     PolicyFeedbackTiming policy_feedback_timing_{};  // 仅由 RL 线程访问。
 
     rclcpp::Subscription<sensor_msgs::msg::Imu>::SharedPtr sub_imu_;
+    rclcpp::Subscription<yesense_imu::msg::YesenseImuVelocity>::SharedPtr sub_velocity_;
     rclcpp::Subscription<sim2real_msg::msg::Joy>::SharedPtr sub_joy_;
     rclcpp::Subscription<geometry_msgs::msg::Twist>::SharedPtr sub_cmd_;
     rclcpp::Publisher<sensor_msgs::msg::JointState>::SharedPtr pub_state_;

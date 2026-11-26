@@ -107,6 +107,7 @@ YesenseDriver::YesenseDriver(const rclcpp::Node::SharedPtr& nh)
 	imu_gps_data_pub_ = nh_->create_publisher<yesense_imu::msg::YesenseImuGpsData>("yesense/gps_data", 100);
     imu_status_pub_ = nh_->create_publisher<yesense_imu::msg::YesenseImuStatus>("yesense/imu_status", 100);
     imu_sensor_data_pub_ = nh_->create_publisher<yesense_imu::msg::YesenseImuSensorData>("yesense/sensor_data", 100);
+    imu_velocity_pub_ = nh_->create_publisher<yesense_imu::msg::YesenseImuVelocity>("yesense/velocity", rclcpp::SensorDataQoS().keep_last(2));
     pub_cmd_exec_resp_ = nh_->create_publisher<yesense_imu::msg::YesenseImuCmdResp>("yesense/command_resp", 100);
 
     // 保留的代码示例（当前未启用）：
@@ -1613,6 +1614,7 @@ void YesenseDriver::spin()
                     int payload_len = index_;
                     payload_data_t *payload = NULL;
                     unsigned char ret = 0xff;
+                    bool velocity_valid = false;
 
                     while(payload_len > 0)
                     {
@@ -1625,6 +1627,7 @@ void YesenseDriver::spin()
 
                         if((unsigned char)0x01 == ret) // 校验完成。
                         {
+                            if (payload->data_id == YESENSE_SPEED_ID) velocity_valid = true;
                             pos += payload->data_len + sizeof(payload_data_t);
                             payload_len -= payload->data_len + sizeof(payload_data_t);
                         }
@@ -1635,7 +1638,7 @@ void YesenseDriver::spin()
                         }
                     }
 
-                    publish_imu(g_output_info);
+                    publish_imu(g_output_info, velocity_valid);
                 }
                 else
                 {
@@ -1706,7 +1709,7 @@ void YesenseDriver::update_position_by_gps(const protocol_info_t &imu_data, geom
     pose.pose.position.z = z;
 }
 
-void YesenseDriver::publish_imu(const protocol_info_t &imu_data)
+void YesenseDriver::publish_imu(const protocol_info_t &imu_data, const bool velocity_valid)
 {
     struct ImuToBaseTransform {
         explicit ImuToBaseTransform(const tf2::Quaternion& rotation)
@@ -1800,6 +1803,13 @@ void YesenseDriver::publish_imu(const protocol_info_t &imu_data)
     g_imu_.linear_acceleration.z = linear_acceleration_base.z();
 
     imu_pub_->publish(g_imu_);
+    if (velocity_valid) {
+        yesense_imu::msg::YesenseImuVelocity velocity;
+        velocity.v_n = imu_data.vel_n;
+        velocity.v_e = imu_data.vel_e;
+        velocity.v_u = -imu_data.vel_d;
+        imu_velocity_pub_->publish(velocity);
+    }
 
     // 更新 IMU 姿态。
     geometry_msgs::msg::PoseStamped pose;

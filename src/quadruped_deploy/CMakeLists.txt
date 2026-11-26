@@ -16,11 +16,12 @@ find_package(quadruped_policy REQUIRED)
 find_package(quadruped_flip_policy REQUIRED)
 find_package(quadruped_fsm REQUIRED)
 find_package(quadruped_common REQUIRED)
+find_package(yesense_imu REQUIRED)
 add_library(quadruped_deploy_support SHARED src/command_limiter.cpp
   src/motor_feedback_safety.cpp src/obs_recorder.cpp src/observation_synchronizer.cpp
   src/robot_backend.cpp src/safety_monitor.cpp)
 ament_target_dependencies(quadruped_deploy_support rclcpp sensor_msgs geometry_msgs
-  sim2real_msg livelybot_serial quadruped_policy quadruped_flip_policy quadruped_fsm quadruped_common)
+  sim2real_msg livelybot_serial quadruped_policy quadruped_flip_policy quadruped_fsm quadruped_common yesense_imu)
 target_link_libraries(quadruped_deploy_support pthread)
 target_include_directories(quadruped_deploy_support PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
@@ -30,7 +31,7 @@ install(TARGETS quadruped_deploy_support EXPORT export_${PROJECT_NAME}
   ARCHIVE DESTINATION lib LIBRARY DESTINATION lib RUNTIME DESTINATION lib/${PROJECT_NAME})
 ament_export_targets(export_${PROJECT_NAME} HAS_LIBRARY_TARGET)
 ament_export_dependencies(rclcpp sensor_msgs geometry_msgs sim2real_msg livelybot_serial
-  quadruped_policy quadruped_flip_policy quadruped_fsm quadruped_common)
+  quadruped_policy quadruped_flip_policy quadruped_fsm quadruped_common yesense_imu)
 add_executable(quadruped_deploy_node src/quadruped_deploy_node.cpp)
 target_link_libraries(quadruped_deploy_node quadruped_deploy_support)
 install(TARGETS quadruped_deploy_node RUNTIME DESTINATION lib/${PROJECT_NAME})

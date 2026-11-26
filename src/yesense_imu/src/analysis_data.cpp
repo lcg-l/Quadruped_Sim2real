@@ -41,7 +41,7 @@
 #define SAMPLE_TIMESTAMP_ID		(unsigned char)0x51
 #define DATA_READY_TIMESTAMP_ID	(unsigned char)0x52
 #define LOCATION_ID				(unsigned char)0x68     /* 高精度位置。 */
-#define SPEED_ID				(unsigned char)0x70
+#define SPEED_ID				YESENSE_SPEED_ID
 #define STATUS_ID				(unsigned char)0x80 	/* IMU 状态。 */
 
 #define GNSS_MASTER_ID			(unsigned char)0xc0

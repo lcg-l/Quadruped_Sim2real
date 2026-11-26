@@ -17,6 +17,7 @@
   <depend>quadruped_policy</depend>
   <depend>quadruped_fsm</depend>
   <depend>quadruped_common</depend>
+  <depend>yesense_imu</depend>
   <exec_depend>quadruped_config</exec_depend>
   <exec_depend>rclpy</exec_depend>
   <exec_depend>rcl_interfaces</exec_depend>
@@ -24,7 +25,6 @@
   <exec_depend>launch_ros</exec_depend>
   <exec_depend>ament_index_python</exec_depend>
   <exec_depend>python3-yaml</exec_depend>
-  <exec_depend>yesense_imu</exec_depend>
   <exec_depend>livelybot_bringup</exec_depend>
   <export><build_type>ament_cmake</build_type></export>
 </package>

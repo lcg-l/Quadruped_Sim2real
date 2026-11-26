@@ -8,6 +8,8 @@ extern "C"
 
 #include <stdint.h>
 
+#define YESENSE_SPEED_ID ((unsigned char)0x70)
+
 /* 类型定义。 */
 typedef enum
 {
