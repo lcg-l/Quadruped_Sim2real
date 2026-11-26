@@ -130,7 +130,6 @@ struct FsmInput
     bool flip_start_permitted{false};
     double monotonic_seconds{0.0};
     double flip_final_sent_at{0.0};
-    bool flip_upright{false};
     bool flip_execution_expired{false};
     // 默认 trot 策略负责站起及 RL_ACTIVE；run 策略只在切换到 RUN_ACTIVE 后要求可用。
     bool trot_permitted{true};

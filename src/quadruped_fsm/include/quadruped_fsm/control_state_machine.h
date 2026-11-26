@@ -29,7 +29,7 @@ public:
     FsmOutput handle(ControlEvent event, const FsmInput& input = FsmInput{}) noexcept;
 
     /**
-     * @brief	推进动作及健康状态切换。普通启动进入 TROT，空翻末帧发送且 IMU 回正后恢复原步态。
+     * @brief	推进动作及健康状态切换。普通启动进入 TROT，空翻末帧发送后恢复空翻前步态。
      * @param[in]	input 同一控制时刻的输入快照。
      * @return	本次状态切换和动作请求。
      */

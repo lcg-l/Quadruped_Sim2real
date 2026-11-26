@@ -1119,13 +1119,11 @@ private:
             std::lock_guard<std::mutex> io_lock(hardware_io_mutex_);
             input.flip_final_sent_at = tracking_final_sent_at_;
             input.flip_execution_expired = tracking_final_sent_at_ == 0.0 && now >= tracking_send_deadline_;
-            input.flip_upright = input.imu_healthy && now - imu_received_at <= config_.imu_timeout &&
-                gravity[2] <= -0.94;
         }
         if (input.motor_feedback_healthy && input.imu_healthy &&
             (active_state == ControlState::STAND_HOLD || active_state == ControlState::STANDING_UP ||
-             active_state == ControlState::RL_ACTIVE || active_state == ControlState::RUN_ACTIVE ||
-             active_state == ControlState::HANDSTAND_ACTIVE ||
+             active_state == ControlState::FLIP_ACTIVE || active_state == ControlState::RL_ACTIVE ||
+             active_state == ControlState::RUN_ACTIVE || active_state == ControlState::HANDSTAND_ACTIVE ||
              active_state == ControlState::INVERTED_ACTIVE)) {
             ObservationSynchronizer::Frame feedback{};
             const double max_age = std::min({config_.motor_feedback_timeout, config_.imu_timeout, 0.10});
@@ -1293,7 +1291,7 @@ private:
 
         if (output.flip_motion_finished) {
             RCLCPP_INFO(rclcpp::get_logger("quadruped_deploy"),
-                        "[Flip] final reference target sent and IMU upright; returning to the pre-flip state");
+                        "[Flip] final reference target sent; returning to the pre-flip state");
         }
         if (output.flip_request_expired) {
             RCLCPP_WARN(rclcpp::get_logger("quadruped_deploy"), "[Flip] queued request expired");

@@ -36,7 +36,7 @@
 | `STANDING_UP` | `STAND_TRANSITION` | 普通起立后进入 `TROT`；空翻前过渡到 `STAND`。 |
 | `STAND_HOLD` | `STAND` | 空翻前保持标称站姿并等待起翻条件。 |
 | `LYING_DOWN` | `SIT_TRANSITION` | 正常收尾、手柄掉线或运行许可丢失时插值到趴姿。完成后通常进入 `IDLE`。 |
-| `FLIP_ACTIVE` | `FLIP` | 按方向执行 Tracking 参考；末帧成功发送且 IMU 判断机身回正后立即恢复空翻前步态，执行中不接受新的动作。 |
+| `FLIP_ACTIVE` | `FLIP` | 按方向执行 Tracking 参考；末帧成功发送后立即恢复空翻前步态，执行中不接受新的动作。 |
 | `HANDSTAND_ACTIVE` | `HANDSTAND` | HIM 后腿支撑直立；第二次触发直接切回原 `TROT` 或 `RUN`。启用默认值由机器人配置和后端决定。 |
 | `FAULT_SITTING` | `FAULT_SIT` | `HOME` 触发后，在安全条件满足时执行一次受控趴下。完成后进入锁存的 `FAULT_STOP`。 |
 
@@ -65,14 +65,14 @@ IDLE -- LT + RT + START --> STAND_TRANSITION -- 插值完成 --> RUN
 
 ```text
 TROT/RUN -- 方向键请求 --> STAND_TRANSITION --> STAND -- 起翻条件满足 --> FLIP
-FLIP -- 末帧成功发送且 IMU 回正 --> 原 TROT/RUN
+FLIP -- 末帧成功发送 --> 原 TROT/RUN
 ```
 
 `LT+RT+Y/B/X/A` 分别请求前／右／左／后空翻。部署先检查对应策略与运行时许可。正常部署默认允许请求新 ONNX 方向，但启动时不会自动空翻；可用 `onnx_flips_enabled:=false` 关闭这些方向，前空翻另可用 `front_flip_enabled:=false` 禁用。
 从步态或站立请求时要求新鲜反馈、近水平低速且摇杆中立；翻倒优先走原恢复逻辑。请求 5 s 内有效；站立过渡使用该型号已有的 `stand_duration`，已在 `STAND` 则不重复插值。准备时失去安全姿态则停止，不转入空翻。
 起翻和从 `STAND` 回步态时要求新鲜反馈、摇杆中立、投影重力 Z ≤ −0.94、机身角速度模长与所有关节速度绝对值 ≤ 1 rad/s、关节与标称站姿误差 ≤ 0.20 rad。
 
-执行中逐帧核对后端发送，漏帧或超过两个策略周期（50 Hz 下 40 ms）仍未发出下一帧则故障停止。末帧首次成功交给电机发送后端后继续保持空翻策略；当新鲜且健康的 IMU 投影重力 Z ≤ −0.94 时，FSM 立即切回空翻请求前记录的 `TROT` 或 `RUN`，不再等待额外的持续稳定窗口，也不要求关节先回到标称站姿。
+执行中逐帧核对后端发送，漏帧或超过两个策略周期（50 Hz 下 40 ms）仍未发出下一帧则故障停止。每个方向只执行“动作帧 + 20 帧过渡帧”，配置中的 `execution_frame_count` 将模型尾部 100 帧站立参考排除在 runner 之外。过渡段末帧首次成功交给电机发送后，FSM 在下一次更新中立即切回空翻请求前记录的 `TROT` 或 `RUN`。
 
 空翻执行期间：
 

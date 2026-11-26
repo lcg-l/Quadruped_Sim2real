@@ -84,8 +84,8 @@ public:
     float policyHz() const noexcept { return policy_hz_; }
 
     /**
-     * @brief	获取参考轨迹的完整执行时长。
-     * @return	帧数乘以策略步长，单位秒；未就绪时为 0。
+     * @brief	获取配置的空翻执行轨迹时长。
+     * @return	执行帧数乘以策略步长，单位秒；未就绪时为 0。
      */
     double referenceDurationSeconds() const noexcept;
 
@@ -127,6 +127,7 @@ private:
     float torque_limit_{0.0F};
     float policy_hz_{50.0F};
     double frame_dt_seconds_{0.02};
+    std::uint32_t execution_frame_count_{0U};
     std::uint32_t frame_{0U};
     bool yaw_offset_initialized_{false};
     float yaw_offset_{0.0F};

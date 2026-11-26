@@ -403,7 +403,7 @@ FsmOutput ControlStateMachine::updateFlip(const FsmInput& input) noexcept
         return output;
     }
     if (!input.joystick_fresh) sit_after_flip_ = true;
-    if (input.flip_final_sent_at <= 0.0 || !input.flip_upright) return makeOutput();
+    if (input.flip_final_sent_at <= 0.0) return makeOutput();
 
     FsmOutput output{};
     if (sit_after_flip_) {
