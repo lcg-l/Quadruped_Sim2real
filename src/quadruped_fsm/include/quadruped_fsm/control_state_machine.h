@@ -29,7 +29,7 @@ public:
     FsmOutput handle(ControlEvent event, const FsmInput& input = FsmInput{}) noexcept;
 
     /**
-     * @brief	推进动作及健康状态切换。普通启动进入 TROT，空翻准备和恢复完成后进入 STAND。
+     * @brief	推进动作及健康状态切换。普通启动进入 TROT，空翻末帧发送且 IMU 回正后恢复原步态。
      * @param[in]	input 同一控制时刻的输入快照。
      * @return	本次状态切换和动作请求。
      */
@@ -62,9 +62,6 @@ private:
     ControlState flip_return_state_{ControlState::PRONE_DISABLED};
     FlipMotion pending_flip_{FlipMotion::NONE};
     double pending_flip_deadline_{0.0};
-    double flip_final_sent_at_{0.0};
-    double flip_stable_since_{0.0};
-    double flip_last_stable_at_{0.0};
     ControlState get_up_return_state_{ControlState::RL_ACTIVE};
     ControlState handstand_return_state_{ControlState::RL_ACTIVE};
     ControlState inverted_return_state_{ControlState::RL_ACTIVE};

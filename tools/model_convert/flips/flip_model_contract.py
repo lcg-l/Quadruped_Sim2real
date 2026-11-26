@@ -2,8 +2,8 @@
 """Contracts and file helpers for the RI-4438 Flip Tracking policy.
 
 This module deliberately has no dependency on the locomotion conversion tools in
-``../locomotion``. It describes the source model, its action-only
-deployment graph, and the reference frames consumed outside the RKNN graph.
+``../locomotion``. It describes the source model, its ONNX deployment graph,
+and the reference frames embedded in the ONNX graph.
 """
 
 from __future__ import annotations
@@ -27,14 +27,6 @@ ACTION_OUTPUT_NAME = "actions"
 OBS_SHAPE = (1, 69)
 TIME_STEP_SHAPE = (1, 1)
 ACTION_SHAPE = (1, 12)
-EXPECTED_REFERENCE_OUTPUTS = {
-    "joint_pos": (1, 12),
-    "joint_vel": (1, 12),
-    "body_pos_w": (1, 13, 3),
-    "body_quat_w": (1, 13, 4),
-    "body_lin_vel_w": (1, 13, 3),
-    "body_ang_vel_w": (1, 13, 3),
-}
 JOINT_ORDER = (
     "FL_hip_joint",
     "FL_thigh_joint",
@@ -156,10 +148,10 @@ def load_reference_npz(path: Path) -> ReferenceData:
         with np.load(path, allow_pickle=False) as data:
             q_ref = _require_frame_array(data, "joint_pos", 12)
             dq_ref = _require_frame_array(data, "joint_vel", 12)
-            body_quat = np.asarray(data.get("body_quat_w"))
-            if body_quat.ndim != 3 or body_quat.shape[1:] != (13, 4) or body_quat.shape[0] == 0:
+            body_quat = np.asarray(data["body_quat_w"])
+            if body_quat.ndim != 3 or body_quat.shape[2:] != (4,) or body_quat.shape[1] == 0 or body_quat.shape[0] == 0:
                 raise ContractError(
-                    f"NPZ field 'body_quat_w' has shape {body_quat.shape}, expected (frames, 13, 4)"
+                    f"NPZ field 'body_quat_w' has shape {body_quat.shape}, expected (frames, bodies>=1, 4)"
                 )
             if not np.issubdtype(body_quat.dtype, np.number) or not np.isfinite(body_quat).all():
                 raise ContractError("NPZ field 'body_quat_w' must contain finite numeric values")
@@ -167,7 +159,7 @@ def load_reference_npz(path: Path) -> ReferenceData:
             if "time" not in data:
                 raise ContractError("NPZ is missing required field 'time'")
             time = np.asarray(data["time"], dtype=np.float32)
-            quaternion_order = _scalar_text(data.get("quaternion_order", ""), "quaternion_order")
+            quaternion_order = _scalar_text(data["quaternion_order"], "quaternion_order") if "quaternion_order" in data else QUATERNION_ORDER
             if quaternion_order.lower() != QUATERNION_ORDER:
                 raise ContractError(
                     f"NPZ quaternion_order must be {QUATERNION_ORDER!r}, got {quaternion_order!r}"

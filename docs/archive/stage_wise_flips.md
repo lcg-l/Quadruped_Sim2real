@@ -4,7 +4,7 @@
 
 ## 当前状态
 
-后续架构简化已经删除旧的 Stage_Wise 导出脚本、旧轨迹运行代码和旧策略目录。当前主链路使用独立的 Flip Tracking RKNN 模型、参考 CSV 和 `quadruped_flip_policy` runner；请阅读 [策略与模型部署](../policy_deployment.md)。
+后续架构简化已经删除旧的 Stage_Wise 导出脚本、旧轨迹运行代码和旧策略目录。当前主链路使用四方向 Flip Tracking ONNX 和 `quadruped_flip_policy` runner；请阅读 [策略与模型部署](../policy_deployment.md)。
 
 ## 历史内容边界
 

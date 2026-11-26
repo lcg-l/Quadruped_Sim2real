@@ -18,7 +18,7 @@
 | `src/quadruped_deploy/` | 主部署节点、launch、手柄适配和观测日志 |
 | `src/quadruped_fsm/` | 与 ROS/硬件无关的状态机和姿态插值 |
 | `src/quadruped_policy/` | 47 维观测、历史拼接、SuperMimic CPU ONNX/NPU RKNN runner |
-| `src/quadruped_flip_policy/` | Flip 69 维观测和独立 RKNN runner |
+| `src/quadruped_flip_policy/` | Flip 69 维观测和统一 ONNX runner |
 | `src/livelybot_serial/` | UART、CAN board/port/motor 和电机反馈 |
 | `src/livelybot_bringup/` | 电机反馈和调零工具 |
 | `src/yesense_imu/` | Yesense IMU 驱动 |
@@ -33,7 +33,7 @@ Yesense IMU ─────┐
                  ├─> quadruped_deploy_node ──> RobotBackend ──> UART/CAN ──> 12 个电机
 手柄适配器 ──────┤             │                     ▲
 /cmd_vel ────────┘             ├─> SuperMimic CPU/NPU    │
-                               ├─> Flip RKNN         │
+                               ├─> Flip ONNX         │
                                └─> 安全监视           └─ 电机反馈
 ```
 
@@ -59,7 +59,7 @@ Yesense IMU ─────┐
 
 SuperMimic 使用单帧 47 维观测，按 oldest-first 拼接 5 帧得到 `[1,235]` 输入，网络输出为 `[1,12]` 动作。关节顺序固定为 `FL、FR、RL、RR`，每条腿为 `hip、thigh、calf`。
 
-Flip Tracking 是独立策略，输入为 `[1,69]`，输出为 `[1,12]`，参考 CSV 包含 131 帧，运行频率为 `50 Hz`。它不复用 SuperMimic 的 235 维输入合同。
+Flip Tracking 是独立策略，输入为 `[1,69]`，输出为 `[1,12]`，后空翻当前参考 CSV 包含 121 帧，运行频率为 `50 Hz`。它不复用 SuperMimic 的 235 维输入合同。
 
 ## 7. 策略运行时
 
@@ -80,9 +80,9 @@ ONNX Runtime C++ API 和运行库。
 
 后端选择的作用范围需要明确区分：`./scripts/deploy.sh cpu|npu` 只选择
 `quadruped_policy` 的 locomotion/SuperMimic runner。`quadruped_flip_policy` 是独立包，当前
-只支持 RKNN，FLIP 使用的方向模型仍为 `backflip.rknn`、`frontflip.rknn`、`leftflip.rknn`
-和 `rightflip.rknn`。因此 CPU 启动模式实际是“RL 使用 CPU、FLIP 仍使用 NPU”，不是整套
-策略都切换到 CPU。IMU 由 `yesense_imu` 独立节点采集，也不属于 CPU/NPU 推理后端。
+FLIP 四个方向统一使用根目录下的 `backflip.onnx`、`frontflip.onnx`、`leftflip.onnx` 和
+`rightflip.onnx`，均通过 ONNX Runtime 在 CPU 上推理。IMU 由 `yesense_imu` 独立节点采集，
+也不属于策略推理后端。
 
 控制线程和策略线程相互独立：电机目标循环默认 `1000 Hz`，locomotion 和 FLIP 策略循环
 默认 `50 Hz`。CPU locomotion 在 50 Hz 下每周期预算约为 `20 ms`；推理超过该预算时，

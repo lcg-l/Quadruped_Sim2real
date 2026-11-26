@@ -9,7 +9,7 @@ set(_flip_arm_default OFF)
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|arm)")
   set(_flip_arm_default ON)
 endif()
-option(QUADRUPED_FLIP_POLICY_USE_RKNN "Build the Flip RKNN backend" ${_flip_arm_default})
+option(QUADRUPED_FLIP_POLICY_USE_RKNN "Build the legacy Flip RKNN backend" OFF)
 option(QUADRUPED_FLIP_POLICY_USE_ONNXRUNTIME "Build the Flip CPU ONNX Runtime backend" ${_flip_arm_default})
 
 add_library(quadruped_flip_policy SHARED src/flip_rknn_policy_runner.cpp)

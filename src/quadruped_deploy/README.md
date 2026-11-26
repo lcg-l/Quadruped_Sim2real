@@ -1,7 +1,7 @@
 # quadruped_deploy（ROS 2 Humble）
 
 `quadruped_deploy_node` 是 RI-4530/RI-5036 真机的唯一高层部署节点，保持 ROS 2
-Humble/ament 接口，运行 1 kHz 电机目标循环、50 Hz SuperMimic 策略循环、50 Hz Flip Tracking 循环和 50 Hz 安全监视循环。
+Humble/ament 接口，运行 1 kHz 电机目标循环、50 Hz SuperMimic 策略循环、50 Hz Flip Tracking ONNX 循环和 50 Hz 安全监视循环。
 
 ## FSM 操作
 
@@ -20,12 +20,10 @@ Humble/ament 接口，运行 1 kHz 电机目标循环、50 Hz SuperMimic 策略�
 
 Flip 是独立策略，不使用上述 235 维合同。其运行模型为
 Flip tracking 策略按方向放在
-`robot/<robot_name>/policy/flips/`：模型使用
-`backflip.rknn`、`frontflip.rknn`、`leftflip.rknn`、`rightflip.rknn`，参考文件使用
-`backflip_reference.csv`、`frontflip_reference.csv`、`leftflip_reference.csv`、
-`rightflip_reference.csv`。输入为 `float32 [1,69]`，输出为 `float32 [1,12]`，
-参考数据帧数由各方向文件决定，运行频率为 50 Hz。启动时每个方向独立加载；某个方向缺失或 runner 初始化失败只会使该方向不可用，其他方向仍可使用。
-旧的 `flip.rknn` + `backflip_reference.csv` 工件仍可作为后空翻回退。
+`robot/<robot_name>/policy/flips/`：四个方向统一使用根目录下的
+`backflip.onnx`、`frontflip.onnx`、`leftflip.onnx`、`rightflip.onnx`。
+输入为 `float32 [1,69]`，输出为 `float32 [1,12]`，参考轨迹从 ONNX 内嵌输出读取，
+运行频率为 50 Hz。`npz/` 目录中的文件是训练源，不是运行时输入。
 RUN 模式中的方向请求为：`Y` 前空翻、`X` 左空翻、`B` 右空翻、`A` 后空翻。
 Flip 的时序、张量形状、动作缩放、Kp/Kd 和力矩上限由同目录的 `config.yaml`、参考数据和
 模型合同工具共同约束并在启动时校验；部署节点不再维护第二份 Flip 数值参数。启用观测日志时，

@@ -78,8 +78,8 @@ def make_launch(mode):
             values['run_policy_model_path'] = str(robot_paths.root / 'policy' / 'locomotion' / 'run' / ('policy.onnx' if values['policy_backend'].lower() == 'cpu' else 'policy.rknn'))
             values['get_up_policy_model_path'] = str(robot_paths.root / 'policy' / 'get_up' / ('policy.onnx' if values['policy_backend'].lower() == 'cpu' else 'policy.rknn'))
             values['inverted_policy_model_path'] = str(robot_paths.root / 'policy' / 'locomotion' / 'inverted' / 'policy.onnx')
-            values['flip_policy_model_path'] = str(robot_paths.root / 'policy' / 'flips' / 'flip.rknn')
-            values['flip_reference_path'] = str(robot_paths.root / 'policy' / 'flips' / 'backflip_reference.csv')
+            values['flip_policy_model_path'] = str(robot_paths.root / 'policy' / 'flips' / 'backflip.onnx')
+            values['flip_reference_path'] = ''
         values['config_root'] = str(Path(values['config_root']))
         values['robot_root'] = str(Path(values['robot_root']))
         if mode == 'deploy':

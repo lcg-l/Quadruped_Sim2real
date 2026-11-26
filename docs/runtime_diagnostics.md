@@ -84,8 +84,8 @@ IMU 应有稳定时间戳、四元数和角速度；电机反馈应覆盖 12 个
 启动参数只切换 locomotion/RL 后端：
 
 ```text
-deploy.sh cpu: RL 使用 policy.onnx/CPU，FLIP 仍使用 *.rknn/RKNN
-deploy.sh npu: RL 使用 policy.rknn/NPU，FLIP 仍使用 *.rknn/RKNN
+deploy.sh cpu: RL 使用 policy.onnx/CPU，FLIP 使用四方向 ONNX/CPU
+deploy.sh npu: RL 使用 policy.rknn/NPU，FLIP 使用四方向 ONNX/CPU
 ```
 
 IMU 始终由独立的 Yesense 节点发布。若 CPU 模式下 RL 行走抖动，先检查部署日志中的
@@ -105,7 +105,7 @@ ros2 topic hz /qd_motor_state
 
 FLIP 不使用 RL 的 `policy.onnx`。FLIP 失败时应另外确认启动日志中的
 `[Flip] available tracking policies loaded`，并检查 `~/sim2real_logs/flip-*.csv` 中的
-`inference_ms` 和帧间 `monotonic_time`。这可以区分 FLIP RKNN 推理、参考轨迹或 IMU/反馈
+`inference_ms` 和帧间 `monotonic_time`。这可以区分 FLIP ONNX 推理、参考轨迹或 IMU/反馈
 连续性问题。
 
 ## 8. 观测日志

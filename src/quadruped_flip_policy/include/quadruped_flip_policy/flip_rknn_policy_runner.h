@@ -57,9 +57,9 @@ public:
     FlipRknnPolicyRunner& operator=(const FlipRknnPolicyRunner&) = delete;
 
     /**
-     * @brief	加载 Flip 模型、参考轨迹和共享控制参数。
-     * @param[in]	model_path RKNN 模型或原始 Tracking ONNX 路径。
-     * @param[in]	reference_csv RKNN 参考轨迹路径；ONNX 从模型提取轨迹。
+     * @brief	加载 Flip ONNX 模型和共享控制参数。
+     * @param[in]	model_path 原始 Tracking ONNX 路径。
+     * @param[in]	reference_csv 保留为空；ONNX 从模型提取参考轨迹。
      * @param[in]	config_path Flip 策略时序与张量契约路径。
      * @param[in]	default_position 通用配置中的默认关节位置。
      * @param[in]	action_scale 通用配置中的动作缩放。
@@ -153,7 +153,7 @@ public:
      * @param[in]	action_scale 通用配置中的动作缩放。
      * @param[in]	torque_limit 共享安全配置中的力矩上限，单位 Nm。
      * @param[out]	warnings 各方向加载失败的诊断信息，可为空指针。
-     * @details	配置必须包含 onnx_directions 列表；ONNX 加载失败时不回退到 RKNN。
+     * @details	配置必须包含四个方向的 onnx_directions 列表。
      * @return	无返回值。
      */
     void loadDirectory(const std::string& directory,

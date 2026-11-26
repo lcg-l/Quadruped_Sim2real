@@ -14,23 +14,18 @@ robot/<robot>/policy/locomotion/
 robot/<robot>/policy/flips/
   config.yaml
   backflip.onnx
-  ri4438_backflip.npz
-  backflip_reference.csv
-  backflip.rknn
   frontflip.onnx
-  ri4438_frontflip.npz
-  frontflip_reference.csv
-  frontflip.rknn
   leftflip.onnx
-  ri4438_leftflip.npz
-  leftflip_reference.csv
-  leftflip.rknn
   rightflip.onnx
-  ri4438_rightflip.npz
-  rightflip_reference.csv
-  rightflip.rknn
-  manifest.json
+  npz/
+    ri4438_backflip.npz
+    ri4438_frontflip.npz
+    ri4438_leftflip.npz
+    ri4438_rightflip.npz
 ```
+
+四个方向统一由根目录的 ONNX 直接读取，参考轨迹嵌入 ONNX；`npz/` 下的文件是训练与重新导出
+时使用的源文件，不是运行时输入。运行器只读取根目录四个 ONNX。
 
 运行时模型路径由 launch 根据 `robot_root` 注入，不再从旧的仓库根 `policy/` 目录读取。
 
@@ -62,31 +57,26 @@ tools/model_convert/locomotion/convert_model.sh --dry-run
 
 ## 3. Flip Tracking 转换
 
-每个机器人 `policy/flips/config.yaml` 的 `onnx_directions` 显式指定使用原始 ONNX 的方向。RI-4530 的前翻、左侧翻和右侧翻从 `tracking_onnx/` 加载对应的 ONNX 模型。加载时从模型的 `joint_pos`、`joint_vel`、`body_quat_w` 提取完整参考，包括训练中的过渡和站立尾段。左侧翻的 `leftflip_reference.csv` 导自该 ONNX 的 244 帧参考，用于逐帧核对。运行输入是 69 维观测和从零起始的参考帧号，推理返回 12 维动作，末帧保持。正常部署允许请求这些方向，可用 `onnx_flips_enabled:=false` 关闭。实机效果待验证。
+每个机器人 `policy/flips/config.yaml` 的 `onnx_directions` 固定列出后、前、左、右四个方向，
+`directions` 同时记录各方向模型、源 NPZ 和期望帧数。运行器从根目录 ONNX 的
+`joint_pos`、`joint_vel`、`body_quat_w` 输出提取完整参考；模型元数据帧数与配置不一致时，
+该方向加载失败。运行输入是 69 维观测和从零起始的参考帧号，推理返回 12 维动作。
 
-列表之外的方向继续使用现有 RKNN 与对应 CSV。以下转换仅用于这些 RKNN 方向。
+当前 RI-4530 四个方向均使用根目录下的 ONNX。`*_action.onnx`、`*_metadata.yaml`、RKNN
+和 CSV 都是历史转换产物，不属于当前运行时文件集。
 
-入口脚本：
-
-```bash
-tools/model_convert/flips/convert_flip_model.sh
-```
-
-Flip 原始模型可能包含 `obs`、`time_step` 和参考输出；部署时提取 action-only 图：
+部署使用训练导出的完整 Tracking ONNX，不提取 action-only 图。每个模型必须包含：
 
 ```text
-obs float32 [1,69] -> actions float32 [1,12]
+obs       float32 [1,69]
+time_step float32 [1,1]
+actions   float32 [1,12]
+joint_pos、joint_vel、body_quat_w 参考输出
 ```
 
-参考数据由 NPZ 转成运行时 CSV：
-
-```bash
-python3 tools/model_convert/flips/npz_to_csv.py \
-  --input robot/ri_4530/policy/flips/ri4438_backflip.npz \
-  --output robot/ri_4530/policy/flips/backflip_reference.csv
-```
-
-参考轨迹帧数由 NPZ/CSV 数据决定，不作为固定合同值。合同仍校验轨迹非空、各数组帧数一致、帧号连续、`0.02 s` 间隔、`50 Hz` 和四元数顺序 `wxyz`。转换脚本会逐方向处理，缺少或转换失败的方向只输出警告并跳过。运行器在启动时逐方向加载，单个方向不可用不会阻塞其他方向；旧的 `flip.rknn` + `backflip_reference.csv` 可作为后空翻回退。
+NPZ 只作为训练和模型导出的源文件。四个 ONNX 必须包含 `obs[1,69]`、`time_step[1,1]` 输入，
+并输出动作和完整参考轨迹；合同校验 `50 Hz`、`0.02 s` 间隔、`wxyz` 四元数、关节顺序及
+四方向统一的 69 维观测布局。运行器在启动时逐方向加载，单个方向不可用不会阻塞其他方向。
 
 ## 4. 运行时动作和安全限制
 

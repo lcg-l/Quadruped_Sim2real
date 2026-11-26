@@ -6,9 +6,6 @@ namespace quadruped_fsm
 namespace
 {
 constexpr double kFlipRequestSeconds = 5.0;
-constexpr double kFlipRecoverySeconds = 2.0;
-constexpr double kFlipStableSeconds = 0.35;
-constexpr double kFlipStableMaxSampleGap = 0.10;
 }
 
 const char* controlStateName(const ControlState state) noexcept
@@ -84,9 +81,6 @@ FsmOutput ControlStateMachine::transitionTo(const ControlState next) noexcept
     if (changed) {
         if (previous == ControlState::FLIP_ACTIVE) {
             sit_after_flip_ = false;
-            flip_final_sent_at_ = 0.0;
-            flip_stable_since_ = 0.0;
-            flip_last_stable_at_ = 0.0;
         }
         if (next != ControlState::STANDING_UP && next != ControlState::STAND_HOLD &&
             next != ControlState::FLIP_ACTIVE) {
@@ -397,18 +391,11 @@ FsmOutput ControlStateMachine::handle(const ControlEvent event, const FsmInput& 
 
 FsmOutput ControlStateMachine::updateFlip(const FsmInput& input) noexcept
 {
-    const double final_sent_at = flip_final_sent_at_ > 0.0
-        ? flip_final_sent_at_ : input.flip_final_sent_at;
     const char* fault = nullptr;
     if (!input.flip_permitted) {
         fault = "Tracking permission lost";
-    } else if (flip_final_sent_at_ == 0.0 && input.flip_execution_expired) {
+    } else if (input.flip_execution_expired) {
         fault = "Tracking reference send timed out";
-    } else if (final_sent_at > 0.0 &&
-               input.monotonic_seconds >= final_sent_at + kFlipRecoverySeconds) {
-        auto output = transitionTo(flip_return_state_);
-        output.flip_fault_reason = "Tracking recovery timed out; returning to the pre-flip policy";
-        return output;
     }
     if (fault != nullptr) {
         auto output = stopToFault();
@@ -416,32 +403,17 @@ FsmOutput ControlStateMachine::updateFlip(const FsmInput& input) noexcept
         return output;
     }
     if (!input.joystick_fresh) sit_after_flip_ = true;
-    if (flip_final_sent_at_ == 0.0) {
-        if (final_sent_at <= 0.0) return makeOutput();
-        flip_final_sent_at_ = final_sent_at;
-        auto output = makeOutput();
-        output.flip_motion_finished = true;
-        return output;
-    }
+    if (input.flip_final_sent_at <= 0.0 || !input.flip_upright) return makeOutput();
 
-    const double feedback_at = input.flip_stable_feedback_at;
-    if (!input.controlled_stop_permitted || feedback_at <= flip_final_sent_at_ ||
-        input.monotonic_seconds - feedback_at > kFlipStableMaxSampleGap) {
-        flip_stable_since_ = 0.0;
-        flip_last_stable_at_ = 0.0;
-        return makeOutput();
-    }
-    if (feedback_at <= flip_last_stable_at_) return makeOutput();
-    if (flip_stable_since_ == 0.0 || feedback_at - flip_last_stable_at_ > kFlipStableMaxSampleGap) {
-        flip_stable_since_ = feedback_at;
-    }
-    flip_last_stable_at_ = feedback_at;
-    if (feedback_at - flip_stable_since_ < kFlipStableSeconds) return makeOutput();
+    FsmOutput output{};
     if (sit_after_flip_) {
         stop_after_sit_ = true;
-        return transitionTo(ControlState::LYING_DOWN);
+        output = transitionTo(ControlState::LYING_DOWN);
+    } else {
+        output = transitionTo(flip_return_state_);
     }
-    return transitionTo(flip_return_state_);
+    output.flip_motion_finished = true;
+    return output;
 }
 
 FsmOutput ControlStateMachine::update(const FsmInput& input) noexcept

@@ -65,8 +65,8 @@ CPU 方式要求构建时启用工作区的 `onnx_runtime` ROS 包；后端不�
 
 | 启动参数 | locomotion/RL | FLIP Tracking | IMU |
 | --- | --- | --- | --- |
-| `cpu` | `policy.onnx`，CPU/ONNX Runtime | 仍使用独立的 `*.rknn` RKNN 后端 | 独立的 Yesense IMU 节点 |
-| `npu` | `policy.rknn`，NPU/RKNN | 仍使用独立的 `*.rknn` RKNN 后端 | 独立的 Yesense IMU 节点 |
+| `cpu` | `policy.onnx`，CPU/ONNX Runtime | 四方向 ONNX/CPU | 独立的 Yesense IMU 节点 |
+| `npu` | `policy.rknn`，NPU/RKNN | 四方向 ONNX/CPU | 独立的 Yesense IMU 节点 |
 
 因此，`./scripts/deploy.sh cpu` 不会把 FLIP 或 IMU 切换到 CPU。当前 FLIP 仍要求
 `quadruped_flip_policy` 编译并启用 RKNN；CPU ONNX 后端只替代 locomotion/RL 的推理。

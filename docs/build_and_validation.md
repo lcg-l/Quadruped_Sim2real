@@ -6,7 +6,7 @@
 - ROS 2 Humble
 - `colcon` 和 `python3-colcon-common-extensions`
 - C++17、ament_cmake、rclcpp/rclpy 和 rosidl
-- RK3588/aarch64 主机需要可用的 RKNN 驱动；非 ARM 主机只能进行关闭 RKNN 后端的逻辑测试
+- locomotion 使用 NPU 时，RK3588/aarch64 主机需要可用的 RKNN 驱动
 - CPU 后端需要工作区中的 `onnx_runtime` ROS 包
 
 每个新终端先执行：
@@ -33,7 +33,7 @@ source install/setup.bash
 ./scripts/build.sh --build-type Debug
 ./scripts/build.sh --cmake-arg -DQUADRUPED_POLICY_USE_RKNN=OFF
 
-# 非 AArch64 主机需要显式关闭 CPU/NPU 后端进行纯逻辑测试
+# 非 AArch64 主机可显式关闭 locomotion CPU/NPU 后端进行纯逻辑测试
 ./scripts/build.sh --cmake-arg -DQUADRUPED_POLICY_USE_RKNN=OFF \
   --cmake-arg -DQUADRUPED_POLICY_USE_ONNXRUNTIME=OFF
 ```
@@ -52,7 +52,7 @@ ros2 launch quadruped_deploy deploy_ri_4530.launch.py --show-args
 
 ## 4. RKNN 构建边界
 
-`src/rknn_runtime/` 统一安装 `rknn_api.h`、`librknnrt.so` 和版本信息。直接调用 RKNN C API 的 ROS 包必须依赖 `rknn_runtime`。默认情况下，ARM 构建启用策略 RKNN 后端，非 ARM 构建应关闭相关选项。
+`src/rknn_runtime/` 统一安装 `rknn_api.h`、`librknnrt.so` 和版本信息。直接调用 RKNN C API 的 ROS 包必须依赖 `rknn_runtime`。Flip 四个方向统一使用 ONNX，不依赖 RKNN；locomotion 的 NPU 后端仍使用 RKNN。
 
 运行库版本和文件哈希见 `src/rknn_runtime/rknn/runtime_version.json`。当前记录为 Runtime `2.3.2`、aarch64，驱动记录为 `0.9.8`；这些记录不替代目标板现场查询。
 

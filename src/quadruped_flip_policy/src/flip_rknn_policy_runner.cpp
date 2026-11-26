@@ -138,7 +138,6 @@ constexpr std::array<std::int64_t, 2U> kOnnxObservationShape{1, kObservationSize
 constexpr std::array<std::int64_t, 2U> kOnnxTimeShape{1, 1};
 constexpr std::array<std::int64_t, 2U> kOnnxActionShape{1, kActionSize};
 constexpr std::array<std::int64_t, 2U> kOnnxJointShape{1, kJointCount};
-constexpr std::array<std::int64_t, 3U> kOnnxQuaternionShape{1, 13, 4};
 
 template <typename TensorInfo, std::size_t Rank>
 void requireOnnxShape(const TensorInfo& info, const char* name,
@@ -172,6 +171,28 @@ void checkOnnxTensor(const Ort::Session& session, bool input, const char* name,
     throw std::runtime_error(std::string("missing ONNX tensor ") + name);
 }
 
+std::size_t checkOnnxQuaternionTensor(const Ort::Session& session, const char* name)
+{
+    Ort::AllocatorWithDefaultOptions allocator;
+    for (std::size_t index = 0U; index < session.GetOutputCount(); ++index) {
+        const auto tensor_name = session.GetOutputNameAllocated(index, allocator);
+        if (tensor_name && std::strcmp(tensor_name.get(), name) == 0) {
+            const auto type = session.GetOutputTypeInfo(index);
+            if (type.GetONNXType() != ONNX_TYPE_TENSOR) {
+                throw std::runtime_error(std::string(name) + " is not a tensor");
+            }
+            const auto info = type.GetTensorTypeAndShapeInfo();
+            const auto shape = info.GetShape();
+            if (info.GetElementType() != ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT ||
+                shape.size() != 3U || shape[0] != 1 || shape[1] <= 0 || shape[2] != 4) {
+                throw std::runtime_error(std::string(name) + " must have shape [1,bodies>=1,4]");
+            }
+            return static_cast<std::size_t>(shape[1]);
+        }
+    }
+    throw std::runtime_error(std::string("missing ONNX tensor ") + name);
+}
+
 template <std::size_t Rank>
 const float* readOnnxOutput(const Ort::Value& output, const char* name,
                             const std::array<std::int64_t, Rank>& shape)
@@ -179,6 +200,22 @@ const float* readOnnxOutput(const Ort::Value& output, const char* name,
     if (!output.IsTensor()) throw std::runtime_error(std::string(name) + " is not a tensor");
     const auto info = output.GetTensorTypeAndShapeInfo();
     requireOnnxShape(info, name, shape);
+    const float* values = output.GetTensorData<float>();
+    if (!finiteArray(values, info.GetElementCount())) {
+        throw std::runtime_error(std::string(name) + " contains non-finite values");
+    }
+    return values;
+}
+
+const float* readOnnxQuaternionOutput(const Ort::Value& output, const char* name)
+{
+    if (!output.IsTensor()) throw std::runtime_error(std::string(name) + " is not a tensor");
+    const auto info = output.GetTensorTypeAndShapeInfo();
+    const auto shape = info.GetShape();
+    if (info.GetElementType() != ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT ||
+        shape.size() != 3U || shape[0] != 1 || shape[1] <= 0 || shape[2] != 4) {
+        throw std::runtime_error(std::string(name) + " must have shape [1,bodies>=1,4]");
+    }
     const float* values = output.GetTensorData<float>();
     if (!finiteArray(values, info.GetElementCount())) {
         throw std::runtime_error(std::string(name) + " contains non-finite values");
@@ -296,7 +333,8 @@ bool FlipRknnPolicyRunner::loadOnnx(const std::string& path, std::string* error)
         checkOnnxTensor(backend->session, false, kOnnxActions[0], kOnnxActionShape);
         checkOnnxTensor(backend->session, false, kOnnxReferences[0], kOnnxJointShape);
         checkOnnxTensor(backend->session, false, kOnnxReferences[1], kOnnxJointShape);
-        checkOnnxTensor(backend->session, false, kOnnxReferences[2], kOnnxQuaternionShape);
+        const std::size_t body_count = checkOnnxQuaternionTensor(
+            backend->session, kOnnxReferences[2]);
 
         Ort::AllocatorWithDefaultOptions allocator;
         const auto metadata = backend->session.GetModelMetadata();
@@ -306,12 +344,8 @@ bool FlipRknnPolicyRunner::loadOnnx(const std::string& path, std::string* error)
             return std::string(value.get());
         };
         std::uint32_t frame_count = 0U;
-        const auto filename = std::filesystem::path(path).filename();
-        if (!parseUnsigned(read("motion_frames"), frame_count) ||
-            (frame_count != 241U && frame_count != 244U) ||
-            (filename == "frontflip.onnx" && frame_count != 241U) ||
-            ((filename == "leftflip.onnx" || filename == "rightflip.onnx") && frame_count != 244U)) {
-            throw std::runtime_error("motion_frames must match the front (241) or side (244) reference");
+        if (!parseUnsigned(read("motion_frames"), frame_count) || frame_count == 0U) {
+            throw std::runtime_error("motion_frames must be a positive frame count");
         }
         float step_dt = 0.0F;
         if (!parseFloat(read("step_dt"), step_dt) || step_dt != static_cast<float>(frame_dt_seconds_) ||
@@ -319,7 +353,7 @@ bool FlipRknnPolicyRunner::loadOnnx(const std::string& path, std::string* error)
             throw std::runtime_error("step_dt or quaternion_order does not match the 50 Hz wxyz contract");
         }
         const auto bodies = splitCsv(read("body_names"));
-        if (bodies.size() != static_cast<std::size_t>(kOnnxQuaternionShape[1]) ||
+        if (bodies.size() != body_count ||
             bodies.front() != "base_link" || read("anchor_body_name") != bodies.front()) {
             throw std::runtime_error("body_quat_w must use base_link as its first body and anchor");
         }
@@ -363,7 +397,7 @@ bool FlipRknnPolicyRunner::loadOnnx(const std::string& path, std::string* error)
             const auto outputs = backend->run(observation, static_cast<float>(frame_index), kOnnxReferences);
             const auto* positions = readOnnxOutput(outputs[0], kOnnxReferences[0], kOnnxJointShape);
             const auto* velocities = readOnnxOutput(outputs[1], kOnnxReferences[1], kOnnxJointShape);
-            const auto* quaternion = readOnnxOutput(outputs[2], kOnnxReferences[2], kOnnxQuaternionShape);
+            const auto* quaternion = readOnnxQuaternionOutput(outputs[2], kOnnxReferences[2]);
             ReferenceFrame frame{};
             frame.frame = frame_index;
             frame.time = static_cast<float>(frame_index * frame_dt_seconds_);
@@ -716,20 +750,9 @@ void FlipRknnPolicyBank::loadDirectory(const std::string& directory,
     const std::array<FlipDirection, kFlipDirectionCount> directions{{
         FlipDirection::BACK, FlipDirection::FRONT, FlipDirection::LEFT,
         FlipDirection::RIGHT}};
-    std::array<bool, kFlipDirectionCount> onnx_directions{};
+    YAML::Node config;
     try {
-        const auto config = YAML::LoadFile(config_path);
-        for (const auto& name : config["onnx_directions"].as<std::vector<std::string>>()) {
-            const auto direction = std::find_if(directions.begin(), directions.end(), [&](const FlipDirection value) {
-                return value != FlipDirection::BACK && name == directionName(value);
-            });
-            if (direction == directions.end()) {
-                throw std::runtime_error("onnx_directions accepts only front, left, and right, got: " + name);
-            }
-            auto& selected = onnx_directions[directionIndex(*direction)];
-            if (selected) throw std::runtime_error("duplicate onnx_directions entry: " + name);
-            selected = true;
-        }
+        config = YAML::LoadFile(config_path);
     } catch (const std::exception& exception) {
         if (warnings) warnings->push_back("invalid flip backend config " + config_path + ": " + exception.what());
         return;
@@ -737,26 +760,11 @@ void FlipRknnPolicyBank::loadDirectory(const std::string& directory,
     for (const FlipDirection direction : directions) {
         const std::string name = directionName(direction);
         const std::filesystem::path root(directory);
-        const bool use_onnx = onnx_directions[directionIndex(direction)];
-        const auto model = use_onnx ? root / "tracking_onnx" / (name + "flip.onnx")
-                                    : root / (name + "flip.rknn");
-        const auto reference = use_onnx ? std::filesystem::path{} : root / (name + "flip_reference.csv");
+        const auto model = root / config["directions"][name]["model"].as<std::string>();
         auto candidate = std::make_unique<FlipRknnPolicyRunner>();
         std::string error;
-        if (!candidate->load(model.string(), reference.string(), config_path,
+        if (!candidate->load(model.string(), {}, config_path,
                              default_position, action_scale, torque_limit, &error)) {
-            // Backward compatibility for the existing single-backflip bundle.
-            if (!use_onnx && direction == FlipDirection::BACK) {
-                const std::filesystem::path legacy_model = root / "flip.rknn";
-                const std::filesystem::path legacy_reference = root / "backflip_reference.csv";
-                error.clear();
-                if (candidate->load(legacy_model.string(), legacy_reference.string(),
-                                    config_path, default_position, action_scale,
-                                    torque_limit, &error)) {
-                    runners_[directionIndex(direction)] = std::move(candidate);
-                    continue;
-                }
-            }
             if (warnings != nullptr) {
                 warnings->push_back(name + " flip unavailable: " + error);
             }
