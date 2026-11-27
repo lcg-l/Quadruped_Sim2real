@@ -1291,7 +1291,7 @@ private:
 
         if (output.flip_motion_finished) {
             RCLCPP_INFO(rclcpp::get_logger("quadruped_deploy"),
-                        "[Flip] final reference target sent; returning to the pre-flip state");
+                        "[Flip] final action frame sent; interpolating to the default stand pose");
         }
         if (output.flip_request_expired) {
             RCLCPP_WARN(rclcpp::get_logger("quadruped_deploy"), "[Flip] queued request expired");

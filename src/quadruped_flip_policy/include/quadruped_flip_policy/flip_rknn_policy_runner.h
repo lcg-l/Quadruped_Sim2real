@@ -127,7 +127,7 @@ private:
     float torque_limit_{0.0F};
     float policy_hz_{50.0F};
     double frame_dt_seconds_{0.02};
-    std::uint32_t execution_frame_count_{0U};
+    std::uint32_t frame_count_{0U};
     std::uint32_t frame_{0U};
     bool yaw_offset_initialized_{false};
     float yaw_offset_{0.0F};

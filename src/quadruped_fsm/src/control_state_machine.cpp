@@ -82,6 +82,9 @@ FsmOutput ControlStateMachine::transitionTo(const ControlState next) noexcept
         if (previous == ControlState::FLIP_ACTIVE) {
             sit_after_flip_ = false;
         }
+        if (next != ControlState::STANDING_UP) {
+            return_after_flip_interpolation_ = false;
+        }
         if (next != ControlState::STANDING_UP && next != ControlState::STAND_HOLD &&
             next != ControlState::FLIP_ACTIVE) {
             pending_flip_ = FlipMotion::NONE;
@@ -192,7 +195,8 @@ FsmOutput ControlStateMachine::beginNormalStop(const FsmInput& input) noexcept
 
 bool ControlStateMachine::inFlipStance() const noexcept
 {
-    return flip_return_state_ != ControlState::PRONE_DISABLED &&
+    return !return_after_flip_interpolation_ &&
+        flip_return_state_ != ControlState::PRONE_DISABLED &&
         (state_ == ControlState::STANDING_UP || state_ == ControlState::STAND_HOLD);
 }
 
@@ -404,13 +408,15 @@ FsmOutput ControlStateMachine::updateFlip(const FsmInput& input) noexcept
     }
     if (!input.joystick_fresh) sit_after_flip_ = true;
     if (input.flip_final_sent_at <= 0.0) return makeOutput();
+    if (input.robot_fallen) return stopToFault();
 
     FsmOutput output{};
     if (sit_after_flip_) {
         stop_after_sit_ = true;
         output = transitionTo(ControlState::LYING_DOWN);
     } else {
-        output = transitionTo(flip_return_state_);
+        return_after_flip_interpolation_ = true;
+        output = transitionTo(ControlState::STANDING_UP);
     }
     output.flip_motion_finished = true;
     return output;
@@ -455,6 +461,9 @@ FsmOutput ControlStateMachine::update(const FsmInput& input) noexcept
     if (state_ == ControlState::FLIP_ACTIVE) {
         return updateFlip(input);
     }
+    if (return_after_flip_interpolation_ && input.robot_fallen) {
+        return stopToFault();
+    }
     if (inFlipStance() && (!input.flip_pose_safe || input.robot_fallen || !input.joystick_fresh)) {
         return beginNormalStop(input);
     }
@@ -468,6 +477,9 @@ FsmOutput ControlStateMachine::update(const FsmInput& input) noexcept
     }
 
     if (state_ == ControlState::STANDING_UP && input.interpolation_finished) {
+        if (return_after_flip_interpolation_) {
+            return transitionTo(flip_return_state_);
+        }
         auto output = transitionTo(flip_return_state_ == ControlState::PRONE_DISABLED
             ? ControlState::RL_ACTIVE : ControlState::STAND_HOLD);
         output.flip_request_expired = request_expired;

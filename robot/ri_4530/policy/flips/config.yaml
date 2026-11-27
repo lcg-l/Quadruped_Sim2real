@@ -8,22 +8,18 @@ directions:
     model: backflip.onnx
     source_npz: npz/ri4438_backflip.npz
     frame_count: 121
-    execution_frame_count: 141  # 动作帧 + 20 帧过渡帧；排除 100 帧站立帧
   front:
     model: frontflip.onnx
     source_npz: npz/ri4438_frontflip.npz
     frame_count: 121
-    execution_frame_count: 141  # 动作帧 + 20 帧过渡帧；排除 100 帧站立帧
   left:
     model: leftflip.onnx
     source_npz: npz/ri4438_leftflip.npz
     frame_count: 124
-    execution_frame_count: 144  # 动作帧 + 20 帧过渡帧；排除 100 帧站立帧
   right:
     model: rightflip.onnx
     source_npz: npz/ri4438_rightflip.npz
     frame_count: 124
-    execution_frame_count: 144  # 动作帧 + 20 帧过渡帧；排除 100 帧站立帧
 input_name: obs
 input_shape: [1, 69]
 output_name: actions

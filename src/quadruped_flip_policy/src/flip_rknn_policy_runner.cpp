@@ -347,8 +347,10 @@ bool FlipRknnPolicyRunner::loadOnnx(const std::string& path, std::string* error)
         if (!parseUnsigned(read("motion_frames"), frame_count) || frame_count == 0U) {
             throw std::runtime_error("motion_frames must be a positive frame count");
         }
-        if (execution_frame_count_ == 0U || execution_frame_count_ > frame_count) {
-            throw std::runtime_error("execution_frame_count must be within the ONNX motion frame count");
+        std::uint32_t source_frame_count = 0U;
+        if (!parseUnsigned(read("source_motion_frames"), source_frame_count) ||
+            source_frame_count > frame_count || frame_count_ != source_frame_count) {
+            throw std::runtime_error("invalid ONNX source_motion_frames or configured frame_count");
         }
         float step_dt = 0.0F;
         if (!parseFloat(read("step_dt"), step_dt) || step_dt != static_cast<float>(frame_dt_seconds_) ||
@@ -369,6 +371,9 @@ bool FlipRknnPolicyRunner::loadOnnx(const std::string& path, std::string* error)
         const auto tracking = YAML::Load(read("tracking_contract"));
         if (tracking["motion_frames"].as<std::uint32_t>() != frame_count) {
             throw std::runtime_error("tracking_contract motion_frames differs from ONNX metadata");
+        }
+        if (tracking["source_motion_frames"].as<std::uint32_t>() != source_frame_count) {
+            throw std::runtime_error("tracking_contract source_motion_frames differs from ONNX metadata");
         }
         const auto terms = tracking["actor_observations"];
         const auto observation_names = splitCsv(read("observation_names"));
@@ -395,8 +400,8 @@ bool FlipRknnPolicyRunner::loadOnnx(const std::string& path, std::string* error)
         const auto initial_action = backend->run(observation, 0.0F, kOnnxActions);
         readOnnxOutput(initial_action[0], kOnnxActions[0], kOnnxActionShape);
         std::vector<ReferenceFrame> reference;
-        reference.reserve(execution_frame_count_);
-        for (; frame_index < execution_frame_count_; ++frame_index) {
+        reference.reserve(frame_count_);
+        for (; frame_index < frame_count_; ++frame_index) {
             const auto outputs = backend->run(observation, static_cast<float>(frame_index), kOnnxReferences);
             const auto* positions = readOnnxOutput(outputs[0], kOnnxReferences[0], kOnnxJointShape);
             const auto* velocities = readOnnxOutput(outputs[1], kOnnxReferences[1], kOnnxJointShape);
@@ -443,9 +448,9 @@ bool FlipRknnPolicyRunner::loadReference(const std::string& path, std::string* e
         return false;
     }
     reference_.clear();
-    reference_.reserve(execution_frame_count_);
+    reference_.reserve(frame_count_);
     while (std::getline(input, line)) {
-        if (reference_.size() == execution_frame_count_) break;
+        if (reference_.size() == frame_count_) break;
         if (line.empty()) continue;
         const auto fields = splitCsv(line);
         if (fields.size() != 30U) {
@@ -489,10 +494,10 @@ bool FlipRknnPolicyRunner::loadReference(const std::string& path, std::string* e
             if (error) *error = "flip reference timestamps do not match frame_dt_seconds";
             return false;
         }
-        if (reference_.size() < execution_frame_count_) reference_.push_back(frame);
+        if (reference_.size() < frame_count_) reference_.push_back(frame);
     }
-    if (reference_.size() != execution_frame_count_) {
-        if (error) *error = "flip reference does not contain the configured execution frame count";
+    if (reference_.size() != frame_count_) {
+        if (error) *error = "flip reference does not contain the configured frame count";
         return false;
     }
     return true;
@@ -603,9 +608,9 @@ bool FlipRknnPolicyRunner::loadContract(const std::string& config_path,
         }
         const std::string model_name = std::filesystem::path(model_path).stem().string();
         const std::string direction = model_name.substr(0U, model_name.find("flip"));
-        execution_frame_count_ = config["directions"][direction]["execution_frame_count"].as<std::uint32_t>();
-        if (execution_frame_count_ == 0U) {
-            if (error) *error = "flip execution_frame_count must be positive";
+        frame_count_ = config["directions"][direction]["frame_count"].as<std::uint32_t>();
+        if (frame_count_ == 0U) {
+            if (error) *error = "flip frame_count must be positive";
             return false;
         }
         default_position_ = default_position;
