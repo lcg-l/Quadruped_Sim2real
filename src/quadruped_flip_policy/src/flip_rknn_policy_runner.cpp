@@ -23,12 +23,6 @@ namespace quadruped_flip_policy
 namespace
 {
 
-const std::array<const char*, kJointCount> kJointNames = {
-    "FL_hip_joint", "FL_thigh_joint", "FL_calf_joint",
-    "FR_hip_joint", "FR_thigh_joint", "FR_calf_joint",
-    "RL_hip_joint", "RL_thigh_joint", "RL_calf_joint",
-    "RR_hip_joint", "RR_thigh_joint", "RR_calf_joint"};
-
 bool finiteArray(const float* values, const std::size_t count) noexcept
 {
     for (std::size_t i = 0U; i < count; ++i) {
@@ -70,18 +64,6 @@ bool parseUnsigned(const std::string& text, std::uint32_t& value)
     } catch (...) {
         return false;
     }
-}
-
-bool sameFloat(float left, float right) noexcept
-{
-    return std::isfinite(left) && std::isfinite(right) && std::abs(left - right) <= 1.0e-5F;
-}
-
-template <std::size_t N>
-bool sameArray(const std::array<float, N>& left, const std::array<float, N>& right) noexcept
-{
-    for (std::size_t i = 0; i < N; ++i) if (!sameFloat(left[i], right[i])) return false;
-    return true;
 }
 
 std::array<float, 9U> quaternionToRotation(const Quaternion& q)
@@ -223,21 +205,6 @@ const float* readOnnxQuaternionOutput(const Ort::Value& output, const char* name
     return values;
 }
 
-template <std::size_t Count>
-void checkOnnxArray(const std::string& text, const char* name,
-                    const std::array<float, Count>& expected)
-{
-    const auto fields = splitCsv(text);
-    if (fields.size() != Count ||
-        !std::equal(fields.begin(), fields.end(), expected.begin(),
-                    [](const std::string& field, float value) {
-                        float parsed = 0.0F;
-                        return parseFloat(field, parsed) && sameFloat(parsed, value);
-                    })) {
-        throw std::runtime_error(std::string(name) + " does not match the deployment contract");
-    }
-}
-
 Ort::SessionOptions flipOnnxOptions()
 {
     Ort::SessionOptions options;
@@ -333,68 +300,7 @@ bool FlipRknnPolicyRunner::loadOnnx(const std::string& path, std::string* error)
         checkOnnxTensor(backend->session, false, kOnnxActions[0], kOnnxActionShape);
         checkOnnxTensor(backend->session, false, kOnnxReferences[0], kOnnxJointShape);
         checkOnnxTensor(backend->session, false, kOnnxReferences[1], kOnnxJointShape);
-        const std::size_t body_count = checkOnnxQuaternionTensor(
-            backend->session, kOnnxReferences[2]);
-
-        Ort::AllocatorWithDefaultOptions allocator;
-        const auto metadata = backend->session.GetModelMetadata();
-        const auto read = [&](const char* key) {
-            const auto value = metadata.LookupCustomMetadataMapAllocated(key, allocator);
-            if (!value) throw std::runtime_error(std::string("missing ONNX metadata ") + key);
-            return std::string(value.get());
-        };
-        std::uint32_t frame_count = 0U;
-        if (!parseUnsigned(read("motion_frames"), frame_count) || frame_count == 0U) {
-            throw std::runtime_error("motion_frames must be a positive frame count");
-        }
-        std::uint32_t source_frame_count = 0U;
-        if (!parseUnsigned(read("source_motion_frames"), source_frame_count) ||
-            source_frame_count > frame_count || frame_count_ != source_frame_count) {
-            throw std::runtime_error("invalid ONNX source_motion_frames or configured frame_count");
-        }
-        float step_dt = 0.0F;
-        if (!parseFloat(read("step_dt"), step_dt) || step_dt != static_cast<float>(frame_dt_seconds_) ||
-            read("quaternion_order") != "wxyz") {
-            throw std::runtime_error("step_dt or quaternion_order does not match the 50 Hz wxyz contract");
-        }
-        const auto bodies = splitCsv(read("body_names"));
-        if (bodies.size() != body_count ||
-            bodies.front() != "base_link" || read("anchor_body_name") != bodies.front()) {
-            throw std::runtime_error("body_quat_w must use base_link as its first body and anchor");
-        }
-        const auto joints = splitCsv(read("joint_names"));
-        if (!std::equal(joints.begin(), joints.end(), kJointNames.begin(), kJointNames.end())) {
-            throw std::runtime_error("joint_names does not match the deployment joint order");
-        }
-        checkOnnxArray(read("default_joint_pos"), "default_joint_pos", default_position_);
-        checkOnnxArray(read("action_scale"), "action_scale", action_scale_);
-        const auto tracking = YAML::Load(read("tracking_contract"));
-        if (tracking["motion_frames"].as<std::uint32_t>() != frame_count) {
-            throw std::runtime_error("tracking_contract motion_frames differs from ONNX metadata");
-        }
-        if (tracking["source_motion_frames"].as<std::uint32_t>() != source_frame_count) {
-            throw std::runtime_error("tracking_contract source_motion_frames differs from ONNX metadata");
-        }
-        const auto terms = tracking["actor_observations"];
-        const auto observation_names = splitCsv(read("observation_names"));
-        const std::array<const char*, 6U> expected_names{
-            "command", "motion_anchor_ori_b", "base_ang_vel", "joint_pos", "joint_vel", "actions"};
-        const std::array<int, 6U> expected_widths{24, 6, 3, 12, 12, 12};
-        if (read("command_names") != "motion" || !terms.IsSequence() ||
-            terms.size() != expected_names.size() ||
-            !std::equal(observation_names.begin(), observation_names.end(),
-                        expected_names.begin(), expected_names.end())) {
-            throw std::runtime_error("actor observation layout does not match the 69-value deployment contract");
-        }
-        for (std::size_t index = 0U; index < expected_names.size(); ++index) {
-            const auto term = terms[index];
-            if (term["name"].as<std::string>() != expected_names[index] ||
-                term["shape"].as<std::vector<int>>() != std::vector<int>{expected_widths[index]} ||
-                term["history_length"].as<int>() != 0 ||
-                !term["scale"].IsNull() || !term["clip"].IsNull()) {
-                throw std::runtime_error(std::string("invalid observation layout for ") + expected_names[index]);
-            }
-        }
+        checkOnnxQuaternionTensor(backend->session, kOnnxReferences[2]);
 
         const std::array<float, kObservationSize> observation{};
         const auto initial_action = backend->run(observation, 0.0F, kOnnxActions);

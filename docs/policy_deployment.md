@@ -59,8 +59,9 @@ tools/model_convert/locomotion/convert_model.sh --dry-run
 
 每个机器人 `policy/flips/config.yaml` 的 `onnx_directions` 固定列出后、前、左、右四个方向，
 `directions` 同时记录各方向模型、源 NPZ 和期望帧数。运行器从根目录 ONNX 的
-`joint_pos`、`joint_vel`、`body_quat_w` 输出提取完整参考；模型元数据帧数与配置不一致时，
-该方向加载失败。运行输入是 69 维观测和从零起始的参考帧号，推理返回 12 维动作。
+`joint_pos`、`joint_vel`、`body_quat_w` 输出提取配置帧数的参考。运行时不读取或校验 ONNX
+嵌入元数据、哈希、来源、关节名、默认姿态或训练合同；替换模型后只要实际张量接口可执行即可加载。
+运行输入是 69 维观测和从零起始的参考帧号，推理返回 12 维动作。
 
 当前 RI-4530 四个方向均使用根目录下的 ONNX。`*_action.onnx`、`*_metadata.yaml`、RKNN
 和 CSV 都是历史转换产物，不属于当前运行时文件集。
@@ -75,8 +76,8 @@ joint_pos、joint_vel、body_quat_w 参考输出
 ```
 
 NPZ 只作为训练和模型导出的源文件。四个 ONNX 必须包含 `obs[1,69]`、`time_step[1,1]` 输入，
-并输出动作和完整参考轨迹；合同校验 `50 Hz`、`0.02 s` 间隔、`wxyz` 四元数、关节顺序及
-四方向统一的 69 维观测布局。运行器在启动时逐方向加载，单个方向不可用不会阻塞其他方向。
+并输出动作和参考轨迹。运行器只检查这些必需张量的名称、float32 类型和形状，并在启动时按
+配置的 `frame_count` 提取参考；单个方向不可用不会阻塞其他方向。
 
 ## 4. 运行时动作和安全限制
 

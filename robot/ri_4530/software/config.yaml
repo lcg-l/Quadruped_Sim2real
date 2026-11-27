@@ -21,8 +21,8 @@ joint_upper: [ 1.50,  3.49, -0.84,
 
 pd_hz: 1000.0
 rl_hz: 50.0
-stand_duration: 3.0
-sit_duration: 3.0
+stand_duration: 2.0
+sit_duration: 2.0
 handstand_enabled: true
 
 # run 降速切回 trot 前，要求 Yesense 导航水平速度与 IMU 角速度连续满足

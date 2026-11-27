@@ -72,7 +72,7 @@ FLIP -- 动作末帧成功发送 --> STAND_TRANSITION -- 插值完成 --> 原 TR
 从步态或站立请求时要求新鲜反馈、近水平低速且摇杆中立；翻倒优先走原恢复逻辑。请求 5 s 内有效；站立过渡使用该型号已有的 `stand_duration`，已在 `STAND` 则不重复插值。准备时失去安全姿态则停止，不转入空翻。
 起翻和从 `STAND` 回步态时要求新鲜反馈、摇杆中立、投影重力 Z ≤ −0.94、机身角速度模长与所有关节速度绝对值 ≤ 1 rad/s、关节与标称站姿误差 ≤ 0.20 rad。
 
-执行中逐帧核对后端发送，漏帧或超过两个策略周期（50 Hz 下 40 ms）仍未发出下一帧则故障停止。每个方向严格执行配置中的 `frame_count` 个动作帧，并要求与 ONNX 的 `source_motion_frames` 元数据一致，不再使用额外执行帧。动作末帧首次成功交给电机后，FSM 进入与 `IDLE -> STAND` 相同的 1 kHz 平滑插值路径，目标为默认站姿并沿用相同的三次平滑曲线与站立 Kp/Kd；恢复时长取共享 `stand_duration` 的 20%，即比普通站起缩短 80%。插值完成后不进入站姿保持，立即切回空翻请求前记录的 `TROT` 或 `RUN`。恢复插值期间若确认机器人翻倒，则立即进入故障停止。
+执行中逐帧核对后端发送，漏帧或超过两个策略周期（50 Hz 下 40 ms）仍未发出下一帧则故障停止。每个方向严格执行配置中的 `frame_count` 个动作帧，不再使用额外执行帧；运行时忽略 ONNX 的嵌入元数据、哈希和导出来源。动作末帧首次成功交给电机后，FSM 进入与 `IDLE -> STAND` 相同的 1 kHz 平滑插值路径，目标为默认站姿并沿用相同的三次平滑曲线与站立 Kp/Kd；恢复时长取共享 `stand_duration` 的 20%，即比普通站起缩短 80%。插值完成后不进入站姿保持，立即切回空翻请求前记录的 `TROT` 或 `RUN`。恢复插值期间若确认机器人翻倒，则立即进入故障停止。
 
 空翻执行期间：
 
@@ -205,4 +205,3 @@ FSM 不直接访问 ROS、硬件或策略 runner，只产生状态和动作请�
 - 部署层输入和输出消费：[quadruped_deploy_node.cpp](../src/quadruped_deploy/src/quadruped_deploy_node.cpp)
 - FSM 单元测试：[control_state_machine_test.cpp](../src/quadruped_fsm/test/control_state_machine_test.cpp)
 - 部署集成测试：[deploy_fsm_integration_test.cpp](../src/quadruped_deploy/test/deploy_fsm_integration_test.cpp)
-
