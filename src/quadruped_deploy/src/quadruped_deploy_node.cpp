@@ -63,6 +63,8 @@ static_assert(kObsActionSize == quadruped_policy::kActionSize,
 static_assert(kObsJointCount == kCommandJointCount,
               "observation log joint width must match the command contract");
 
+constexpr double kFlipRecoveryDurationScale = 0.20;
+
 constexpr std::uint64_t packState(const ControlState state, const std::uint64_t generation) noexcept
 {
     return (generation << 8U) | static_cast<std::uint8_t>(state);
@@ -1345,7 +1347,8 @@ private:
                     : config_.sit_angles;
             const double duration =
                 output.pose_target == quadruped_fsm::PoseTarget::STAND
-                    ? config_.stand_duration
+                    ? config_.stand_duration *
+                          (output.flip_motion_finished ? kFlipRecoveryDurationScale : 1.0)
                     : config_.sit_duration;
             bool started = false;
             {
