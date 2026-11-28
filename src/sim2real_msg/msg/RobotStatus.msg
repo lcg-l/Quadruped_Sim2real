@@ -1,0 +1,11 @@
+builtin_interfaces/Time stamp
+uint8 state
+string state_name
+uint64 generation
+bool motor_feedback_healthy
+bool imu_healthy
+bool joystick_fresh
+bool actuation_permitted
+bool locomotion_ready
+bool run_ready
+bool flip_ready

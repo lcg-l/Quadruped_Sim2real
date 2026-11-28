@@ -155,7 +155,7 @@ RUN -- BACK --> SIT_TRANSITION -- 插值完成 --> IDLE -- stop_and_flush --> �
 当前 `ri_4530` 使用 `./scripts/deploy.sh cpu` 启动时默认加载 `HANDSTAND` 模型，但不会自动进入该状态。
 可加 `handstand_enabled:=false` 手动关闭。默认值 `auto` 仅在 CPU 后端采用机器人配置中的开关；
 NPU 默认关闭，且不支持显式启用。开启时要求所选机器人提供 `policy/handstand/{config.yaml,policy.onnx}`。
-机器人已进入 `TROT` 或 `RUN` 时，**先按住 LT，再按 LB**（不按 RT）进入后腿支撑。进入要求连续 0.5 s 的新鲜反馈、近水平且低角速度的机身、靠近标称站姿的低速关节及中立摇杆。
+机器人已进入 `TROT` 或 `RUN` 时，按下 **LT+RT+LB** 进入后腿支撑。进入要求连续 0.5 s 的新鲜反馈、近水平且低角速度的机身、靠近标称站姿的低速关节及中立摇杆。
 松开 LB 后再次按下，若原策略可用且没有触发保护，直接切回原 `TROT` 或 `RUN`，不等待姿态恢复；长按不重复触发。原策略不可用则走原有停机流程。
 进入和退出均重置策略历史，交接期间短暂保持上一有效关节目标；目标更新超时或确认翻倒按故障停止，`HOME/Center`、`BACK` 与硬件故障优先。
 手柄掉线或策略许可丢失时不继续直立；能受控趴下时走停止流程，否则锁存故障并停止输出。
@@ -175,7 +175,7 @@ NPU 默认关闭，且不支持显式启用。开启时要求所选机器人提�
 | 2 | `BACK` 上升沿 | `NORMAL_STOP_REQUEST` | 正常趴下收尾；不要求 LT/RT。 |
 | 3 | `LT+RT+START` | `START_REQUEST` | `IDLE` 中站立；`RUN` 中为自定义动作 3 插桩。 |
 | 4 | `LT+RT+RB` | `RB_REQUEST` | `RUN` 中为自定义动作 2 插桩。 |
-| 5 | `LT+LB`（不按 RT） / `LB` | `HANDSTAND_TOGGLE` / `LB_REQUEST` | 进入或退出后腿支撑 / 切换 `TROT` 与 `RUN`，或从 `STAND` 回原步态。 |
+| 5 | `LT+RT+LB` / `LB` | `HANDSTAND_TOGGLE` / `LB_REQUEST` | 进入或退出后腿支撑 / 切换 `TROT` 与 `RUN`，或从 `STAND` 回原步态。 |
 | 6 | `LT+RT+A/B/X/Y` | 方向空翻事件 | 从 `STAND`、`TROT` 或 `RUN` 请求对应 FLIP。 |
 
 `START`、`RB` 和 `LB` 都要求释放后才能再次触发，防止长按跨越状态边界时重复解释为新的动作。

@@ -12,6 +12,7 @@
 6. [策略与模型部署](policy_deployment.md)
 7. [运行时诊断](runtime_diagnostics.md)
 8. [systemd 服务管理](service_manager.md)
+9. [小程序蓝牙控制](ble.md)
 
 旧的 Stage_Wise 预录轨迹资料位于 [归档说明](archive/stage_wise_flips.md)，不适用于当前默认部署链路。
 

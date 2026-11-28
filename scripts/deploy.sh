@@ -11,6 +11,7 @@ Usage: ./scripts/deploy.sh [cpu|npu] [launch arguments...]
 Examples:
   ./scripts/deploy.sh cpu      # use CPU/ONNX Runtime
   ./scripts/deploy.sh npu      # use NPU/RKNN
+  ./scripts/deploy.sh cpu control_input:=ble  # use the mini-program BLE controller
 EOF
   exit 0
 fi

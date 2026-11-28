@@ -52,6 +52,7 @@ def make_launch(mode):
             'obs_logging_enabled': 'true',
             'obs_logging_save_path': os.path.expanduser('~/sim2real_logs'),
             'obs_logging_max_storage_gb': '0.5',
+            'control_input': 'physical',
         })
     elif mode == 'feedback':
         defaults.update(print_rate_hz='2.0', query_rate_hz='50.0', startup_timeout_s='3.0', once='false')
@@ -86,6 +87,9 @@ def make_launch(mode):
             values['policy_backend'] = values['policy_backend'].lower()
             if values['policy_backend'] not in ('cpu', 'npu'):
                 raise ValueError('policy_backend must be cpu or npu: ' + values['policy_backend'])
+            values['control_input'] = values['control_input'].lower()
+            if values['control_input'] not in ('physical', 'ble'):
+                raise ValueError('control_input must be physical or ble: ' + values['control_input'])
         devices = load_parameters(values['devices_config_path'])
         if mode == 'deploy':
             profile = read_yaml(values['policy_config_path'])
@@ -126,7 +130,7 @@ def make_launch(mode):
                         reason=f'{executable} exited'))])))
             actions.append(process)
 
-        if mode in ('deploy', 'joy'):
+        if mode == 'joy' or (mode == 'deploy' and values['control_input'] == 'physical'):
             joy = load_parameters(values['joy_config_path'])
             node('quadruped_deploy', 'joystick_adapter.py', {**joy, **devices}, name='joy_teleop')
         if mode == 'deploy':

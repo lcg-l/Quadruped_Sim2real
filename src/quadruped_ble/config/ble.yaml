@@ -1,0 +1,12 @@
+quadruped_ble:
+  ros__parameters:
+    adapter: hci0
+    device_name: QD_88888888
+    publish_rate_hz: 20.0
+    stick_timeout_sec: 0.25
+    pulse_duration_sec: 0.20
+    link_timeout_sec: 2.0
+    status_timeout_sec: 0.5
+    voice_enabled: true
+    device_name_file: /var/lib/quadruped_ble/device_name.conf
+    control_token_file: /var/lib/quadruped_ble/control_token
