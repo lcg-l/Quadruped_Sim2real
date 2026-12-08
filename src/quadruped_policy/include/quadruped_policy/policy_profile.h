@@ -46,6 +46,7 @@ struct PolicyProfile
     float ang_max{1.0F};
     float phase_period_seconds{0.0F};
     float moving_command_threshold{0.0F};
+    bool phase_always_active{false};
 
     bool validate(std::string* error = nullptr) const;
 

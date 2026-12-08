@@ -13,7 +13,7 @@ FFE0/FFE1/FFE2 UUID，但机器人接口已经改为当前四足部署工程，�
                                                     +----------------+
 ```
 
-蓝牙节点不访问关节、串口、CAN 或电机后端。所有站起、趴下、步态、空翻和急停请求都转换为
+蓝牙节点不访问关节、串口、CAN 或电机后端。所有站起、趴下、打滚、空翻和急停请求都转换为
 `sim2real_msg/Joy`，由现有 `JoystickInterpreter`、FSM 和安全门处理。
 
 ## 2. 输入源互斥
@@ -58,8 +58,8 @@ FFE1/FFE2 要求 BlueZ 加密链路，小程序设备必须先完成系统 BLE �
 | `LT+RT+start`、`ST:standing`、`ST:start` | 请求站起并进入 TROT |
 | `BACK`、`ST:sit`、`ST:stop` | 正常趴下并停机 |
 | `center`、`M_protect` | 操作员急停，最终锁存 `FAULT_STOP` |
-| `LB` | TROT/RUN 切换 |
-| `GAIT ON/OFF` | 请求 RUN/TROT；只在当前已经是 TROT/RUN 时接受 |
+| `LB` | 在 TROT 中请求左打滚 |
+| `RB` | 在 TROT 中请求右打滚 |
 | `LT+RT+LB`、`HANDSTAND` | 后腿支撑切换 |
 | `LT+RT+RB` | INVERTED 切换 |
 | `LT+RT+Y/B/X/A` | 前/右/左/后空翻 |
@@ -79,14 +79,13 @@ FFE1/FFE2 要求 BlueZ 加密链路，小程序设备必须先完成系统 BLE �
 ```text
 state:TROT
 fsm:4
-GAIT OFF
 mp:ON
 health:motor=1:imu=1:input=1:actuation=1
 IP:192.168.1.20
 ```
 
 `ACK:` 只表示命令已解析并转成输入，不代表动作完成；实际结果以 `state:` 为准。
-部署状态超过 0.5 秒未更新时回传 `state:UNAVAILABLE`，并拒绝依赖状态的步态切换。
+部署状态超过 0.5 秒未更新时回传 `state:UNAVAILABLE`。
 
 ## 6. 构建与运行
 
@@ -111,5 +110,5 @@ systemd 安装：
 ## 7. 目标板验收
 
 实机前至少验证：BlueZ 广播与断连恢复、FFE1/FFE2 收发、1 秒链路超时、部署节点 0.20 秒
-输入超时、站起/趴下、急停锁存、四方向空翻 gate、WiFi 切换后远程管理恢复，以及物理急停。
+输入超时、站起/趴下、左右打滚 gate、急停锁存、四方向空翻 gate、WiFi 切换后远程管理恢复，以及物理急停。
 语音 WAV 的来源和再分发授权尚未在原蓝牙包中记录，对外发布前必须补齐来源清单。

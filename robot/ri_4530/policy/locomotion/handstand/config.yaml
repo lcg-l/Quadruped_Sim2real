@@ -19,3 +19,4 @@ default_joint_position: [0.0, 0.9, -1.8, 0.0, 0.9, -1.8, 0.0, 0.9, -1.8, 0.0, 0.
 action_scale: [0.25, 0.5, 0.5, 0.25, 0.5, 0.5, 0.25, 0.5, 0.5, 0.25, 0.5, 0.5]
 phase_period_seconds: 0.5
 moving_command_threshold: 0.0
+phase_always_active: true

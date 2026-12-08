@@ -29,7 +29,7 @@ public:
     FsmOutput handle(ControlEvent event, const FsmInput& input = FsmInput{}) noexcept;
 
     /**
-     * @brief	推进动作及健康状态切换。普通启动进入 TROT，空翻末帧发送后插值回站姿并恢复空翻前步态。
+     * @brief	推进动作及健康状态切换。普通启动进入 TROT，有限动作完成后统一返回 TROT。
      * @param[in]	input 同一控制时刻的输入快照。
      * @return	本次状态切换和动作请求。
      */
@@ -46,10 +46,12 @@ private:
     FsmOutput stopToFault() noexcept;
     FsmOutput sitForJoystickLoss() noexcept;
     FsmOutput requestFlip(FlipMotion motion, const FsmInput& input) noexcept;
+    FsmOutput requestRoll(ControlState roll_state, const FsmInput& input) noexcept;
     FsmOutput updateFlip(const FsmInput& input) noexcept;
+    FsmOutput updateRoll(const FsmInput& input) noexcept;
     bool inFlipStance() const noexcept;
     FsmOutput beginNormalStop(const FsmInput& input) noexcept;
-    FsmOutput beginEmergencyStop(const FsmInput& input) noexcept;
+    FsmOutput beginEmergencyStop() noexcept;
     bool shouldFault(const FsmInput& input) const noexcept;
     bool shouldSitForJoystickLoss(const FsmInput& input) const noexcept;
     bool poweredTransitionPermitted(const FsmInput& input) const noexcept;
@@ -57,15 +59,11 @@ private:
     StateMachineConfig config_{};
     ControlState state_{ControlState::PRONE_DISABLED};
     std::uint64_t generation_{1U};
-    bool sit_after_flip_{false};
     bool return_after_flip_interpolation_{false};
     bool stop_after_sit_{false};
     ControlState flip_return_state_{ControlState::PRONE_DISABLED};
     FlipMotion pending_flip_{FlipMotion::NONE};
     double pending_flip_deadline_{0.0};
-    ControlState get_up_return_state_{ControlState::RL_ACTIVE};
-    ControlState handstand_return_state_{ControlState::RL_ACTIVE};
-    ControlState inverted_return_state_{ControlState::RL_ACTIVE};
 };
 
 }  // 命名空间结束：quadruped_fsm

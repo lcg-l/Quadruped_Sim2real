@@ -339,13 +339,6 @@ class GattServer:
             self.notify("ACK:" + command.wire)
             self._play_action(command.payload)
             return
-        if command.kind == CommandKind.GAIT:
-            if self.bridge.request_gait(command.payload):
-                self.notify(command.wire)
-                self.audio.play("gait_on" if command.payload == "RUN" else "gait_off")
-            else:
-                self.notify("ERR:" + command.wire + ":STATE")
-            return
         if command.kind == CommandKind.SOUND:
             enabled = command.payload == "ON"
             self.audio.set_prompts(enabled)
@@ -410,7 +403,6 @@ class GattServer:
         wires = {
             "state": "state:" + status.state_name,
             "fsm": "fsm:" + str(status.state),
-            "gait": "GAIT " + ("ON" if status.state_name == "RUN" else "OFF"),
             "motor": "mp:" + ("ON" if status.state_name not in ("IDLE", "FAULT_STOP") else "OFF"),
             "health": "health:motor={}:imu={}:input={}:actuation={}".format(
                 int(status.motor_feedback_healthy),

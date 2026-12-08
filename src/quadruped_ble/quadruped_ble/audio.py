@@ -17,8 +17,6 @@ _PROMPTS = {
     "ble_disconnected": "ble_disconnected.wav",
     "stand": "auto_stand.wav",
     "sit": "squat.wav",
-    "gait_on": "walk_mode.wav",
-    "gait_off": "stand_mode.wav",
     "sound_on": "sound_on.wav",
     "sound_off": "sound_off.wav",
     "wifi_changed": "wifi_changed.wav",

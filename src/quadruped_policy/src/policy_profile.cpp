@@ -107,6 +107,7 @@ const std::unordered_set<std::string>& recognizedFields()
         "ang_max",
         "phase_period_seconds",
         "moving_command_threshold",
+        "phase_always_active",
     };
     return fields;
 }
@@ -327,6 +328,22 @@ bool parseFloatArray(const RawField& field,
     return true;
 }
 
+bool parseBool(const std::string& value, bool& result, std::string& error,
+               const std::string& key)
+{
+    const std::string normalized = stripQuotes(value);
+    if (normalized == "true") {
+        result = true;
+        return true;
+    }
+    if (normalized == "false") {
+        result = false;
+        return true;
+    }
+    error = "policy config field " + key + " must be true or false";
+    return false;
+}
+
 HistoryOrder parseHistoryOrder(const std::string& value) noexcept
 {
     if (value == "frame_major_oldest_first") {
@@ -508,6 +525,21 @@ bool PolicyProfile::load(const std::string& path,
         return false;
     }
 
+    const auto joint_order_field = fields.find("joint_order");
+    if (joint_order_field != fields.end()) {
+        std::vector<std::string> joint_order;
+        if (!parseList(joint_order_field->second, joint_order, parse_error,
+                       "joint_order")) {
+            setError(error, parse_error);
+            return false;
+        }
+        if (joint_order.size() != candidate.joint_order.size()) {
+            setError(error, "policy config field joint_order must contain 12 values");
+            return false;
+        }
+        std::copy(joint_order.begin(), joint_order.end(), candidate.joint_order.begin());
+    }
+
     const auto default_position_field = fields.find("default_joint_position");
     if (default_position_field != fields.end() &&
         !parseFloatArray(default_position_field->second,
@@ -538,6 +570,12 @@ bool PolicyProfile::load(const std::string& path,
         !require("moving_command_threshold") ||
         !parseFloat(field->scalar, candidate.moving_command_threshold,
                     parse_error, "moving_command_threshold")) {
+        setError(error, parse_error);
+        return false;
+    }
+    if (!require("phase_always_active") ||
+        !parseBool(field->scalar, candidate.phase_always_active, parse_error,
+                   "phase_always_active")) {
         setError(error, parse_error);
         return false;
     }

@@ -1,0 +1,46 @@
+policy_name: ri4438_ground_roll_supermimic
+contract_version: 1
+
+input_name: obs_history
+output_name: actions
+input_shape: [1, 235]
+output_shape: [1, 12]
+
+single_observation_size: 47
+history_length: 5
+action_size: 12
+history_order: frame_major_oldest_first
+observation_terms:
+  - base_ang_vel
+  - projected_gravity
+  - joint_pos_rel
+  - joint_vel
+  - last_action
+  - command
+  - phase
+joint_order:
+  - FL_hip_joint
+  - FL_thigh_joint
+  - FL_calf_joint
+  - FR_hip_joint
+  - FR_thigh_joint
+  - FR_calf_joint
+  - RL_hip_joint
+  - RL_thigh_joint
+  - RL_calf_joint
+  - RR_hip_joint
+  - RR_thigh_joint
+  - RR_calf_joint
+
+vel_x_min: 0.0
+vel_x_max: 0.0
+vel_y_min: 0.0
+vel_y_max: 0.0
+ang_min: 0.0
+ang_max: 0.0
+phase_period_seconds: 6.0
+moving_command_threshold: 0.0
+phase_always_active: true
+
+default_joint_position: [0.0, 0.9, -1.8, 0.0, 0.9, -1.8, 0.0, 0.9, -1.8, 0.0, 0.9, -1.8]
+action_scale: [0.25, 0.5, 0.5, 0.25, 0.5, 0.5, 0.25, 0.5, 0.5, 0.25, 0.5, 0.5]

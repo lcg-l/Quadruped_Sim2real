@@ -19,7 +19,7 @@ class RobotConfigPaths:
     hardware: Path
     software: Path
     trot_policy: Path
-    run_policy: Path
+    roll_policy: Path
     flip_policy: Path
 
 
@@ -154,7 +154,7 @@ def resolve_robot_paths(
         hardware=profile / 'hardware' / 'config.yaml',
         software=profile / 'software' / 'config.yaml',
         trot_policy=profile / 'policy' / 'locomotion' / 'trot' / 'config.yaml',
-        run_policy=profile / 'policy' / 'locomotion' / 'run' / 'config.yaml',
+        roll_policy=profile / 'policy' / 'rolls' / 'config.yaml',
         flip_policy=profile / 'policy' / 'flips' / 'config.yaml',
     )
     if not paths.hardware.is_file():

@@ -15,8 +15,9 @@ Humble/ament 接口，运行 1 kHz 电机目标循环、50 Hz SuperMimic 策略�
 `default_joint + action * [0.25, 0.5, 0.5] x 4`。模型和 metadata 路径由
 `deploy_ri_4530.launch.py` 注入；源码入口可用 `./scripts/deploy.sh cpu` 或
 `./scripts/deploy.sh npu` 选择 `policy.onnx` 或 `policy.rknn`。模型不存在、
-形状错误或 metadata 不匹配时节点仍可启动到非 RL 状态，`START` 不会开始站立；`LB`、`RB` 和
-`START` 在 `RUN` 中的自定义动作插桩仍保持当前状态。
+形状错误或 metadata 不匹配时节点仍可启动到非 RL 状态，`START` 不会开始站立。左右打滚模型
+位于 `robot/<robot_name>/policy/rolls/{left,right}.onnx`，普通 `LB`、`RB` 在 `TROT` 中分别触发
+左打滚和右打滚；两个模型固定使用 CPU ONNX Runtime，不受 TROT 的 CPU/NPU 后端选择影响。
 
 Flip 是独立策略，不使用上述 235 维合同。其运行模型为
 Flip tracking 策略按方向放在
@@ -24,7 +25,10 @@ Flip tracking 策略按方向放在
 `backflip.onnx`、`frontflip.onnx`、`leftflip.onnx`、`rightflip.onnx`。
 输入为 `float32 [1,69]`，输出为 `float32 [1,12]`，参考轨迹从 ONNX 内嵌输出读取，
 运行频率为 50 Hz。`npz/` 目录中的文件是训练源，不是运行时输入。
-RUN 模式中的方向请求为：`Y` 前空翻、`X` 左空翻、`B` 右空翻、`A` 后空翻。
+TROT 模式中的方向请求为：`Y` 前空翻、`X` 左空翻、`B` 右空翻、`A` 后空翻。
+所有动作只能从 TROT 进入。空翻、打滚和起身执行期间忽略动作切换按键；HANDSTAND 和
+INVERTED 只接受各自组合键切回 TROT。所有带电状态均接受 BACK 进入受控趴下，Center/HOME
+始终进入故障停止流程。
 Flip 的时序、张量形状、动作缩放、Kp/Kd 和力矩上限由同目录的 `config.yaml`、参考数据和
 实际模型接口共同决定。运行时不校验 Flip ONNX 的嵌入元数据、哈希或导出来源，只要求必需输入、
 动作和参考输出的名称、类型与形状可执行；部署节点不再维护第二份 Flip 数值参数。启用观测日志时，
@@ -41,7 +45,7 @@ Flip 的时序、张量形状、动作缩放、Kp/Kd 和力矩上限由同目录
 - 共享关节顺序与安全参数：`config/hardware.yaml`
 - 型号专用电机与 PD 参数：`robot/<robot_name>/hardware/config.yaml`
 - 型号专用姿态、关节限位与循环频率：`robot/<robot_name>/software/config.yaml`
-- SuperMimic profile 与模型：`robot/<robot_name>/policy/locomotion/`
+- SuperMimic profile 与模型：`robot/<robot_name>/policy/locomotion/`、`robot/<robot_name>/policy/rolls/`
 - Flip 模型与参考：`robot/<robot_name>/policy/flips/`
 
 `/cmd_vel` 是 ROS 命令发布器的兼容回退；默认优先使用 `/joy_msg` 的直接摇杆值。
@@ -66,7 +70,9 @@ Flip 的时序、张量形状、动作缩放、Kp/Kd 和力矩上限由同目录
 目标环境为 Ubuntu 22.04 / ROS 2 Humble，使用原生 ament/colcon 构建：
 
 ```bash
-./scripts/build.sh --test
+./scripts/build.sh
+PYTHONPATH=src/quadruped_config:src/quadruped_ble \
+  python3 -m pytest -q src/quadruped_config/test src/quadruped_ble/test
 source install/setup.bash
 ros2 launch quadruped_deploy deploy_ri_4530.launch.py --show-args
 ```

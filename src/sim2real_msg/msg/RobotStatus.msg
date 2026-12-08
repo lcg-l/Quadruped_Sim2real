@@ -7,5 +7,6 @@ bool imu_healthy
 bool joystick_fresh
 bool actuation_permitted
 bool locomotion_ready
-bool run_ready
+bool roll_left_ready
+bool roll_right_ready
 bool flip_ready

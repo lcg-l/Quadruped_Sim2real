@@ -16,8 +16,8 @@ from quadruped_ble.protocol import CommandKind, parse_command
         (b"LT+RT+B", CommandKind.ACTION, "flip_right"),
         (b"LT+RT+X", CommandKind.ACTION, "flip_left"),
         (b"LT+RT+A", CommandKind.ACTION, "flip_back"),
-        (b"GAIT ON", CommandKind.GAIT, "RUN"),
-        (b"GAIT OFF", CommandKind.GAIT, "TROT"),
+        (b"LB", CommandKind.ACTION, "roll_left"),
+        (b"RB", CommandKind.ACTION, "roll_right"),
         (b"rename HT_12345678", CommandKind.RENAME, "QD_12345678"),
     ],
 )
@@ -33,8 +33,8 @@ def test_stick_is_clamped_and_normalized():
     assert command.payload == "X:1.80,Y:-1.80,Z:1.50"
 
 
-def test_removed_humanoid_commands_are_rejected():
-    for wire in (b"neck0", b"locate_face ON", b"PULL ON", b"M_resetzero", b"POL:amp", b"MP ON", b"MP OFF", b"LT ON", b"LT OFF"):
+def test_removed_commands_are_rejected():
+    for wire in (b"neck0", b"locate_face ON", b"PULL ON", b"M_resetzero", b"POL:amp", b"MP ON", b"MP OFF", b"LT ON", b"LT OFF", b"GAIT ON", b"GAIT OFF"):
         assert parse_command(wire).kind == CommandKind.UNKNOWN
 
 

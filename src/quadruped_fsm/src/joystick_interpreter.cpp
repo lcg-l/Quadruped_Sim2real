@@ -87,27 +87,31 @@ ControlEvent JoystickInterpreter::update(const JoystickSnapshot& snapshot) noexc
         return ControlEvent::NORMAL_STOP_REQUEST;
     }
 
-    // 起立、RB 和翻转动作使用 LT+RT 组合键；locomotion 模式切换的 LB
-    // 需要单独可用，否则运行中无法在 trot 与 run 之间切换。
+    // 起立与翻转动作使用 LT+RT 组合键；普通 LB/RB 分别请求左右打滚。
     if (snapshot.start_pressed && snapshot.lt_pressed && snapshot.rt_pressed &&
         !suppress_start_) {
         suppress_start_ = true;
         return ControlEvent::START_REQUEST;
     }
-    if (snapshot.rb_pressed && snapshot.lt_pressed && snapshot.rt_pressed &&
-        !suppress_rb_) {
-        suppress_rb_ = true;
-        return config_.inverted_enabled ? ControlEvent::INVERTED_TOGGLE : ControlEvent::RB_REQUEST;
-    }
     if (snapshot.lb_pressed && !lb_latch_ && !suppress_lb_) {
         lb_latch_ = true;
-        if (config_.handstand_enabled && snapshot.lt_pressed && snapshot.rt_pressed) {
+        if (snapshot.lt_pressed && snapshot.rt_pressed) {
             return ControlEvent::HANDSTAND_TOGGLE;
         }
         return ControlEvent::LB_REQUEST;
     }
+    if (snapshot.rb_pressed && !rb_latch_ && !suppress_rb_) {
+        rb_latch_ = true;
+        if (snapshot.lt_pressed && snapshot.rt_pressed) {
+            return ControlEvent::INVERTED_TOGGLE;
+        }
+        return ControlEvent::RB_REQUEST;
+    }
     if (!snapshot.lb_pressed) {
         lb_latch_ = false;
+    }
+    if (!snapshot.rb_pressed) {
+        rb_latch_ = false;
     }
     if (!snapshot.lt_pressed || !snapshot.rt_pressed) {
         return ControlEvent::NONE;
@@ -167,6 +171,7 @@ void JoystickInterpreter::synchronize(const JoystickSnapshot& snapshot) noexcept
     previous_ = snapshot;
     previous_.back_pressed = false;  // Back 与 Home 一样可立即使用。
     lb_latch_ = snapshot.lb_pressed;
+    rb_latch_ = snapshot.rb_pressed;
     suppress_start_ = snapshot.start_pressed;
     suppress_rb_ = snapshot.rb_pressed;
     suppress_lb_ = snapshot.lb_pressed;
@@ -175,7 +180,7 @@ void JoystickInterpreter::synchronize(const JoystickSnapshot& snapshot) noexcept
 void JoystickInterpreter::reset() noexcept
 {
     previous_ = JoystickSnapshot{};
-    lb_latch_ = false;
+    lb_latch_ = rb_latch_ = false;
     suppress_start_ = suppress_rb_ = suppress_lb_ = false;
 }
 

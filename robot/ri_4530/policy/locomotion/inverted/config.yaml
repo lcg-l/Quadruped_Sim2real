@@ -27,3 +27,4 @@ ang_min: -0.6
 ang_max: 0.6
 phase_period_seconds: 0.6
 moving_command_threshold: 0.1
+phase_always_active: false

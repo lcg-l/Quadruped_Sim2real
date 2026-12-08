@@ -21,11 +21,11 @@ enum class ControlState : std::uint8_t
     LYING_DOWN = 5U,
     FAULT_STOP = 6U,
     FLIP_ACTIVE = 7U,
-    FAULT_SITTING = 8U,
-    RUN_ACTIVE = 9U,
     GET_UP_ACTIVE = 10U,
     HANDSTAND_ACTIVE = 11U,
     INVERTED_ACTIVE = 12U,
+    ROLL_LEFT_ACTIVE = 13U,
+    ROLL_RIGHT_ACTIVE = 14U,
 };
 
 /**
@@ -35,9 +35,9 @@ enum class ControlState : std::uint8_t
  */
 constexpr bool usesPolicy(const ControlState state) noexcept
 {
-    return state == ControlState::RL_ACTIVE || state == ControlState::RUN_ACTIVE ||
-           state == ControlState::GET_UP_ACTIVE || state == ControlState::HANDSTAND_ACTIVE ||
-           state == ControlState::INVERTED_ACTIVE;
+    return state == ControlState::RL_ACTIVE || state == ControlState::GET_UP_ACTIVE ||
+           state == ControlState::HANDSTAND_ACTIVE || state == ControlState::INVERTED_ACTIVE ||
+           state == ControlState::ROLL_LEFT_ACTIVE || state == ControlState::ROLL_RIGHT_ACTIVE;
 }
 
 enum class ControlEvent : std::uint8_t
@@ -131,9 +131,12 @@ struct FsmInput
     double monotonic_seconds{0.0};
     double flip_final_sent_at{0.0};
     bool flip_execution_expired{false};
-    // 默认 trot 策略负责站起及 RL_ACTIVE；run 策略只在切换到 RUN_ACTIVE 后要求可用。
     bool trot_permitted{true};
-    bool run_permitted{true};
+    bool roll_left_permitted{false};
+    bool roll_right_permitted{false};
+    bool roll_start_permitted{false};
+    double roll_final_sent_at{0.0};
+    bool roll_execution_expired{false};
     bool get_up_permitted{false};
     bool handstand_permitted{false};
     bool handstand_entry_ready{false};
@@ -141,8 +144,6 @@ struct FsmInput
     bool inverted_entry_ready{false};
     bool robot_fallen{false};
     bool robot_upright{false};
-    // HOME 锁存故障后，仅在该条件成立时尝试受控坐下；否则立即停止。
-    bool controlled_stop_permitted{true};
 };
 
 // 输出标志通常表示交给部署协调器的边沿或动作请求；accept_policy_action 和 zero_velocity 则是持续状态门控。

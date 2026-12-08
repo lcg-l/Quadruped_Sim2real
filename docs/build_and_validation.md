@@ -29,7 +29,6 @@ source install/setup.bash
 
 ```bash
 ./scripts/build.sh --dry-run
-./scripts/build.sh --test
 ./scripts/build.sh --build-type Debug
 ./scripts/build.sh --cmake-arg -DQUADRUPED_POLICY_USE_RKNN=OFF
 
@@ -38,7 +37,12 @@ source install/setup.bash
   --cmake-arg -DQUADRUPED_POLICY_USE_ONNXRUNTIME=OFF
 ```
 
-`--test` 会在构建后运行 `colcon test` 和 `colcon test-result --verbose`。
+当前仓库的 Python 测试未注册到 colcon。构建后从仓库根目录运行：
+
+```bash
+PYTHONPATH=src/quadruped_config:src/quadruped_ble \
+  python3 -m pytest -q src/quadruped_config/test src/quadruped_ble/test
+```
 
 ## 3. Launch 检查
 

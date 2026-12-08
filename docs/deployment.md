@@ -19,7 +19,9 @@ ls -l /dev/serial/by-id/
 
 ```bash
 rosdep install --from-paths src --ignore-src --rosdistro humble -r -y
-./scripts/build.sh --test
+./scripts/build.sh
+PYTHONPATH=src/quadruped_config:src/quadruped_ble \
+  python3 -m pytest -q src/quadruped_config/test src/quadruped_ble/test
 source install/setup.bash
 ```
 

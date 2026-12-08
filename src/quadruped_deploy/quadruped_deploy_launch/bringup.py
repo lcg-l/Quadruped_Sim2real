@@ -20,7 +20,7 @@ def make_launch(mode):
         'config_root': PathJoinSubstitution([FindPackageShare('quadruped_deploy'), 'config']),
         'robot_root': PathJoinSubstitution([FindPackageShare('quadruped_deploy'), 'robot', 'ri_4530']),
         'policy_name': 'trot_supermimic',
-        'run_policy_name': 'run_supermimic',
+        'roll_policy_name': 'ri4438_ground_roll_supermimic',
         'get_up_policy_name': 'get_up_supermimic',
         'inverted_policy_name': 'inverted_supermimic',
         # The embedded SDK cannot report the motor model yet, so selection is
@@ -38,12 +38,13 @@ def make_launch(mode):
     if mode == 'deploy':
         defaults.update({
             'policy_config_path': PathJoinSubstitution([robot_root, 'policy', 'locomotion', 'config.yaml']),
-            'run_policy_config_path': '',
+            'roll_policy_config_path': '',
             'get_up_policy_config_path': '',
             'inverted_policy_config_path': '',
             'policy_backend': 'npu',
             'policy_model_path': '',
-            "run_policy_model_path": "",
+            'roll_left_policy_model_path': '',
+            'roll_right_policy_model_path': '',
             "get_up_policy_model_path": "",
             "inverted_policy_model_path": "",
             'handstand_enabled': 'auto',
@@ -68,7 +69,8 @@ def make_launch(mode):
         if mode == 'deploy':
             values['software_config_path'] = str(robot_paths.software)
             values['policy_config_path'] = str(robot_paths.root / 'policy' / 'locomotion' / 'trot' / 'config.yaml')
-            values['run_policy_config_path'] = str(robot_paths.root / 'policy' / 'locomotion' / 'run' / 'config.yaml')
+            if values['roll_policy_config_path'] == '':
+                values['roll_policy_config_path'] = str(robot_paths.roll_policy)
             values['get_up_policy_config_path'] = str(robot_paths.root / 'policy' / 'get_up' / 'config.yaml')
             values['inverted_policy_config_path'] = str(robot_paths.root / 'policy' / 'locomotion' / 'inverted' / 'config.yaml')
             values['flip_policy_dir'] = str(robot_paths.flip_policy.parent)
@@ -76,7 +78,12 @@ def make_launch(mode):
             values['policy_model_path'] = values['policy_model_path'] or str(
                 robot_paths.root / 'policy' / 'locomotion' / 'trot' /
                 ('policy.onnx' if values['policy_backend'].lower() == 'cpu' else 'policy.rknn'))
-            values['run_policy_model_path'] = str(robot_paths.root / 'policy' / 'locomotion' / 'run' / ('policy.onnx' if values['policy_backend'].lower() == 'cpu' else 'policy.rknn'))
+            if values['roll_left_policy_model_path'] == '':
+                values['roll_left_policy_model_path'] = str(
+                    robot_paths.root / 'policy' / 'rolls' / 'left.onnx')
+            if values['roll_right_policy_model_path'] == '':
+                values['roll_right_policy_model_path'] = str(
+                    robot_paths.root / 'policy' / 'rolls' / 'right.onnx')
             values['get_up_policy_model_path'] = str(robot_paths.root / 'policy' / 'get_up' / ('policy.onnx' if values['policy_backend'].lower() == 'cpu' else 'policy.rknn'))
             values['inverted_policy_model_path'] = str(robot_paths.root / 'policy' / 'locomotion' / 'inverted' / 'policy.onnx')
             values['flip_policy_model_path'] = str(robot_paths.root / 'policy' / 'flips' / 'backflip.onnx')
@@ -98,11 +105,11 @@ def make_launch(mode):
                     f"policy_name {values['policy_name']!r} does not match robot profile "
                     f"{profile.get('policy_name')!r}"
                 )
-            run_profile = read_yaml(values['run_policy_config_path'])
-            if run_profile.get('policy_name') != values['run_policy_name']:
+            roll_profile = read_yaml(values['roll_policy_config_path'])
+            if roll_profile['policy_name'] != values['roll_policy_name']:
                 raise ValueError(
-                    f"run_policy_name {values['run_policy_name']!r} does not match robot profile "
-                    f"{run_profile.get('policy_name')!r}"
+                    f"roll_policy_name {values['roll_policy_name']!r} does not match robot profile "
+                    f"{roll_profile['policy_name']!r}"
                 )
             get_up_profile = read_yaml(values['get_up_policy_config_path'])
             if get_up_profile.get('policy_name') != values['get_up_policy_name']:
@@ -140,9 +147,9 @@ def make_launch(mode):
                       values['hardware_config_path'],
                       values['software_config_path'],
                       values['joy_config_path'])}
-            for key in ('policy_name', 'run_policy_name', 'get_up_policy_name', 'inverted_policy_name', 'policy_backend', 'policy_config_path',
-                        'run_policy_config_path', 'get_up_policy_config_path', 'inverted_policy_config_path', 'policy_model_path',
-                        'run_policy_model_path', 'get_up_policy_model_path', 'inverted_policy_model_path', 'flip_policy_dir', 'flip_policy_model_path', 'flip_reference_path'):
+            for key in ('policy_name', 'roll_policy_name', 'get_up_policy_name', 'inverted_policy_name', 'policy_backend', 'policy_config_path',
+                        'roll_policy_config_path', 'get_up_policy_config_path', 'inverted_policy_config_path', 'policy_model_path',
+                        'roll_left_policy_model_path', 'roll_right_policy_model_path', 'get_up_policy_model_path', 'inverted_policy_model_path', 'flip_policy_dir', 'flip_policy_model_path', 'flip_reference_path'):
                 params[key] = values[key]
             params['inverted_enabled'] = values['policy_backend'] == 'cpu'
             params['flip_policy_config_path'] = values['flip_policy_config_path']

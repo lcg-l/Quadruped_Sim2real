@@ -30,7 +30,6 @@ class CommandKind(str, Enum):
     HANDSHAKE = "handshake"
     STICK = "stick"
     ACTION = "action"
-    GAIT = "gait"
     SOUND = "sound"
     VOLUME = "volume"
     WIFI = "wifi"
@@ -103,7 +102,8 @@ def parse_command(data: bytes) -> Command:
         "M_PROTECT": "estop",
         "CENTER": "estop",
         "LT+RT+B": "flip_right",
-        "LB": "gait_toggle",
+        "LB": "roll_left",
+        "RB": "roll_right",
         "LT+RT+LB": "handstand",
         "LT+RT+Y": "flip_front",
         "LT+RT+X": "flip_left",
@@ -117,10 +117,6 @@ def parse_command(data: bytes) -> Command:
     }
     if upper in action_aliases:
         return Command(CommandKind.ACTION, action_aliases[upper], normalized)
-    if upper == "GAIT ON":
-        return Command(CommandKind.GAIT, "RUN", "GAIT ON")
-    if upper == "GAIT OFF":
-        return Command(CommandKind.GAIT, "TROT", "GAIT OFF")
     if upper in ("SOUND ON", "SOUND OFF"):
         return Command(CommandKind.SOUND, upper.rsplit(" ", 1)[1], normalized)
     volume = _VOLUME_RE.fullmatch(normalized)

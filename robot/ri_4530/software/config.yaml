@@ -24,12 +24,3 @@ rl_hz: 50.0
 stand_duration: 2.0
 sit_duration: 2.0
 handstand_enabled: true
-
-# run 降速切回 trot 前，要求 Yesense 导航水平速度与 IMU 角速度连续满足
-# 以下静止阈值。速度消息缺失或过期时保持 run；实机记录减速日志后再调整。
-run_stop:
-  horizontal_velocity_threshold: 0.10
-  joint_velocity_threshold: 0.50
-  angular_velocity_threshold: 0.25
-  velocity_timeout: 0.20
-  stable_seconds: 0.30

@@ -17,8 +17,6 @@
 | `auto_stand.wav` | 自动站立 | `LT+RT+start` |
 | `motor_on.wav` | 电机电源已开启 | `MP ON` |
 | `motor_off.wav` | 电机电源已关闭 | `MP OFF` |
-| `walk_mode.wav` | 行走模式 | `GAIT ON` |
-| `stand_mode.wav` | 站立模式 | `GAIT OFF` |
 | `pull_on.wav` | 拖拽模式已开启 | `PULL ON` |
 | `pull_off.wav` | 拖拽模式已关闭 | `PULL OFF` |
 | `sprint_on.wav` | 疾跑模式已开启 | `LT ON` |

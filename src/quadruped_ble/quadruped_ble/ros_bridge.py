@@ -20,7 +20,8 @@ _PULSE_FIELDS = {
     "stand": ("lt", "rt", "start"),
     "sit": ("back",),
     "estop": ("center",),
-    "gait_toggle": ("lb",),
+    "roll_left": ("lb",),
+    "roll_right": ("rb",),
     "handstand": ("lt", "rt", "lb"),
     "inverted": ("lt", "rt", "rb"),
     "flip_front": ("lt", "rt", "y"),
@@ -154,19 +155,6 @@ class QuadrupedBleBridge(Node):
         with self._lock:
             self._pulse_fields = fields
             self._pulse_until = time.monotonic() + self._pulse_duration
-
-    def request_gait(self, target: str) -> bool:
-        """请求 TROT/RUN 切换。
-
-        :param target: `TROT` 或 `RUN`。
-        :return: 已在目标状态或已发出切换脉冲时返回 True。
-        """
-        status = self.status_snapshot()
-        if status is None or status.state_name not in ("TROT", "RUN"):
-            return False
-        if status.state_name != target:
-            self.pulse("gait_toggle")
-        return True
 
     def status_snapshot(self) -> RobotStatus | None:
         """返回最近一次部署状态。

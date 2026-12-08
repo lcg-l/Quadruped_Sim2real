@@ -36,10 +36,12 @@ void setError(std::string* error, const char* message)
 
 ObservationBuilder::ObservationBuilder(float phase_period_seconds,
                                        float moving_command_threshold,
-                                       JointArray default_joint_position)
+                                       JointArray default_joint_position,
+                                       const bool phase_always_active)
     : phase_period_seconds_(phase_period_seconds),
       moving_command_threshold_(moving_command_threshold),
-      default_joint_position_(default_joint_position)
+      default_joint_position_(default_joint_position),
+      phase_always_active_(phase_always_active)
 {
     if (!std::isfinite(static_cast<double>(phase_period_seconds_)) ||
         phase_period_seconds_ <= 0.0F) {
@@ -83,7 +85,7 @@ bool ObservationBuilder::tryBuild(const ObservationInput& input,
         std::fabs(input.command[2]);
     float phase_sin = 0.0F;
     float phase_cos = 0.0F;
-    if (command_magnitude > moving_command_threshold_) {
+    if (phase_always_active_ || command_magnitude > moving_command_threshold_) {
         // 使用 fmod 而不是整数步计数，使回放调用者可传入测得的已运行时间；同时将负回放时间归一化到 [0, period)。
         double phase_time =
             std::fmod(input.policy_time,

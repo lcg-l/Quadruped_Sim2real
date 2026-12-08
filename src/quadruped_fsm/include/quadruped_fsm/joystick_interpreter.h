@@ -33,6 +33,7 @@ private:
     JoystickConfig config_{};
     JoystickSnapshot previous_{};
     bool lb_latch_{false};
+    bool rb_latch_{false};
     bool suppress_start_{false};
     bool suppress_rb_{false};
     bool suppress_lb_{false};

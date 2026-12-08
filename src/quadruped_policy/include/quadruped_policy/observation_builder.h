@@ -12,10 +12,19 @@ namespace quadruped_policy
 class ObservationBuilder
 {
 public:
+    /**
+     * @brief	创建 SuperMimic 单帧观测构造器。
+     * @param[in]	phase_period_seconds 相位周期，单位为秒。
+     * @param[in]	moving_command_threshold 启用相位的移动指令阈值。
+     * @param[in]	default_joint_position 计算相对关节角使用的标称姿态。
+     * @param[in]	phase_always_active 是否忽略移动指令并持续推进相位。
+     * @return	构造完成的观测构造器。
+     */
     explicit ObservationBuilder(
         float phase_period_seconds = kPhasePeriodSeconds,
         float moving_command_threshold = kMovingCommandThreshold,
-        JointArray default_joint_position = kDefaultJointPosition);
+        JointArray default_joint_position = kDefaultJointPosition,
+        bool phase_always_active = false);
 
     ObservationFrame build(const ObservationInput& input) const;
 
@@ -38,6 +47,7 @@ private:
     float phase_period_seconds_;
     float moving_command_threshold_;
     JointArray default_joint_position_;
+    bool phase_always_active_{false};
 };
 
 }  // 命名空间结束：quadruped_policy

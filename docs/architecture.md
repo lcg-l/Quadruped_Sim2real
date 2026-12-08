@@ -13,7 +13,8 @@
 | `config/` | 所有机器人共享的设备、关节、安全和手柄配置 |
 | `robot/<robot>/hardware/` | 电机类型、CAN 拓扑、PD 参数 |
 | `robot/<robot>/software/` | 零位、坐姿、关节限位和循环频率 |
-| `robot/<robot>/policy/locomotion/` | trot/run SuperMimic profile 和模型 |
+| `robot/<robot>/policy/locomotion/` | TROT、起身和姿态类 SuperMimic profile 与模型 |
+| `robot/<robot>/policy/rolls/` | 左右打滚 SuperMimic profile 和 CPU ONNX 模型 |
 | `robot/<robot>/policy/flips/` | Flip Tracking profile、模型和参考数据 |
 | `src/quadruped_deploy/` | 主部署节点、launch、手柄适配和观测日志 |
 | `src/quadruped_fsm/` | 与 ROS/硬件无关的状态机和姿态插值 |
@@ -33,7 +34,8 @@ Yesense IMU ─────┐
                  ├─> quadruped_deploy_node ──> RobotBackend ──> UART/CAN ──> 12 个电机
 手柄适配器 ──────┤             │                     ▲
 /cmd_vel ────────┘             ├─> SuperMimic CPU/NPU    │
-                               ├─> Flip ONNX         │
+                               ├─> Roll ONNX CPU          │
+                               ├─> Flip ONNX              │
                                └─> 安全监视           └─ 电机反馈
 ```
 
@@ -57,7 +59,7 @@ Yesense IMU ─────┐
 
 ## 6. 策略接口
 
-SuperMimic 使用单帧 47 维观测，按 oldest-first 拼接 5 帧得到 `[1,235]` 输入，网络输出为 `[1,12]` 动作。关节顺序固定为 `FL、FR、RL、RR`，每条腿为 `hip、thigh、calf`。
+TROT 与打滚 SuperMimic 使用单帧 47 维观测，按 oldest-first 拼接 5 帧得到 `[1,235]` 输入，网络输出为 `[1,12]` 动作。关节顺序固定为 `FL、FR、RL、RR`，每条腿为 `hip、thigh、calf`。左右打滚始终通过 CPU ONNX Runtime 推理。
 
 Flip Tracking 是独立策略，输入为 `[1,69]`，输出为 `[1,12]`，后空翻当前参考 CSV 包含 121 帧，运行频率为 `50 Hz`。它不复用 SuperMimic 的 235 维输入合同。
 
