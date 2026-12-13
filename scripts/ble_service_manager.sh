@@ -41,10 +41,10 @@ install_service() {
     exit 1
   fi
   [[ -f "$DEPLOY_UNIT_PATH" ]] || {
-    echo "ERROR: 请先使用 ./scripts/service_manager.sh install -cpu|npu --ble 安装部署服务" >&2
+    echo "ERROR: 请先使用 ./scripts/service_manager.sh install --ble 安装部署服务" >&2
     exit 1
   }
-  grep -Eq '^ExecStart=.*deploy\.sh (cpu|npu) control_input:=ble$' "$DEPLOY_UNIT_PATH" || {
+  grep -Eq '^ExecStart=.*deploy\.sh npu control_input:=ble$' "$DEPLOY_UNIT_PATH" || {
     echo "ERROR: quadruped-deploy.service 未配置 control_input:=ble" >&2
     exit 1
   }

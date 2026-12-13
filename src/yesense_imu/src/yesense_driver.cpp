@@ -15,7 +15,9 @@ YesenseDriver::YesenseDriver(const rclcpp::Node::SharedPtr& nh)
     , nh_private_(nh)
     , port_("/dev/ttyS7")
     , baudrate_(460800)
-    , buffer_size_(4096)
+    , publish_auxiliary_topics_(false)
+    , buffer_size_(65536)
+    , dropped_serial_bytes_(0U)
     , wait_response_flag_(false)
     , check_respose_flag_(false)
     , error_respose_cnt_(0)
@@ -33,6 +35,8 @@ YesenseDriver::YesenseDriver(const rclcpp::Node::SharedPtr& nh)
 	quadruped_common::param<double>(nh_private_, "linear_acceleration_stddev", linear_acceleration_stddev_, 0.0);
 	quadruped_common::param<double>(nh_private_, "angular_velocity_stddev", angular_velocity_stddev_, 0.0);
 	quadruped_common::param<double>(nh_private_, "orientation_stddev", orientation_stddev_, 0.0);
+    quadruped_common::param<bool>(nh_private_, "publish_auxiliary_topics",
+                                  publish_auxiliary_topics_, false);
 
     // 保留的代码示例（当前未启用）：
     // sensor_msgs::msg::Imu g_imu;
@@ -120,6 +124,7 @@ YesenseDriver::~YesenseDriver()
 {
     RCLCPP_INFO(rclcpp::get_logger("yesense_imu"), "Close yesense device.");
     configured_ = false;
+    buffer_condition_.notify_all();
     if (deseralize_thread_.joinable()) deseralize_thread_.join();
     if (serial_.isOpen()) serial_.close();
     data_buffer_ptr_.reset();
@@ -129,7 +134,7 @@ void YesenseDriver::run()
 {
     try
     {
-        rclcpp::WallRate rate(100000);
+        rclcpp::WallRate rate(2000);
 
         while(rclcpp::ok())
         {
@@ -140,13 +145,26 @@ void YesenseDriver::run()
                 // 保留的代码示例（当前未启用）：
                 // RCLCPP_INFO(rclcpp::get_logger("yesense_imu"), "Read data size: %ld",data_.length());
 
+                std::size_t dropped = 0U;
                 {
                     boost::mutex::scoped_lock lock(m_mutex_);
-
-                    for(int i=0;i<data_.length();i++)
-                    {
-                        data_buffer_ptr_->push_back(data_[i]);
+                    const std::size_t free_space =
+                        data_buffer_ptr_->capacity() - data_buffer_ptr_->size();
+                    const std::size_t accepted =
+                        std::min(free_space, data_.size());
+                    for (std::size_t index = 0U; index < accepted; ++index) {
+                        data_buffer_ptr_->push_back(data_[index]);
                     }
+                    dropped = data_.size() - accepted;
+                    dropped_serial_bytes_ += dropped;
+                }
+                buffer_condition_.notify_one();
+                if (dropped > 0U) {
+                    RCLCPP_ERROR_THROTTLE(
+                        nh_->get_logger(), *nh_->get_clock(), 1000,
+                        "IMU receive buffer overflow: dropped %zu bytes, total=%llu",
+                        dropped,
+                        static_cast<unsigned long long>(dropped_serial_bytes_));
                 }
 
             }
@@ -1326,28 +1344,36 @@ void YesenseDriver::_spin()
 
 void YesenseDriver::spin()
 {
-    rclcpp::WallRate rate(100000);
-
     uint8_t data = 0x00;
     uint8_t prev_data = 0x00;
 
     uint16_t tid = 0x00;
     uint16_t prev_tid = 0x00;
+    std::uint64_t lost_frame_count = 0U;
 
     uint32_t gps_header_sum;
 
     while(rclcpp::ok() && configured_.load())
     {
-        while(!data_buffer_ptr_->empty())
+        std::string batch;
+        {
+            boost::unique_lock<boost::mutex> lock(m_mutex_);
+            while (data_buffer_ptr_->empty() && rclcpp::ok() &&
+                   configured_.load()) {
+                buffer_condition_.wait(lock);
+            }
+            batch.reserve(data_buffer_ptr_->size());
+            while (!data_buffer_ptr_->empty()) {
+                batch.push_back(data_buffer_ptr_->front());
+                data_buffer_ptr_->pop_front();
+            }
+        }
+        for (const char byte : batch)
         {
             // 保留的代码示例（当前未启用）：
             // RCLCPP_INFO(rclcpp::get_logger("yesense_imu"), "Buffer remain size: %d",data_buffer_ptr_->size());
 
-            {
-                boost::mutex::scoped_lock lock(m_mutex_);
-                data = uint8_t(data_buffer_ptr_->front());
-                data_buffer_ptr_->pop_front();
-            }
+            data = static_cast<uint8_t>(byte);
 
             if (mode_ == MODE_MESSAGE)            /* 正在接收消息数据。 */
             {
@@ -1475,9 +1501,16 @@ void YesenseDriver::spin()
 
                 tid |= ((uint16_t)data) << 8;
 
-                if(prev_tid != 0 && tid > prev_tid && prev_tid != tid - 1)
+                const uint16_t expected_tid = static_cast<uint16_t>(prev_tid + 1U);
+                if(prev_tid != 0 && tid != expected_tid)
                 {
-                    RCLCPP_INFO(rclcpp::get_logger("yesense_imu"), "Frame losed: prev_TID: %d, cur_TID: %d", prev_tid, tid);
+                    const uint16_t lost = static_cast<uint16_t>(tid - expected_tid);
+                    lost_frame_count += lost;
+                    RCLCPP_WARN_THROTTLE(
+                        nh_->get_logger(), *nh_->get_clock(), 1000,
+                        "IMU frame loss: prev_TID=%u cur_TID=%u lost=%u total=%llu",
+                        prev_tid, tid, lost,
+                        static_cast<unsigned long long>(lost_frame_count));
                 }
 
                 prev_tid = tid;
@@ -1654,7 +1687,6 @@ void YesenseDriver::spin()
             }
         }
 
-        rate.sleep();
     }
 }
 
@@ -1810,6 +1842,9 @@ void YesenseDriver::publish_imu(const protocol_info_t &imu_data, const bool velo
         velocity.v_u = -imu_data.vel_d;
         imu_velocity_pub_->publish(velocity);
     }
+    if (!publish_auxiliary_topics_) {
+        return;
+    }
 
     // 更新 IMU 姿态。
     geometry_msgs::msg::PoseStamped pose;
@@ -1953,6 +1988,12 @@ void YesenseDriver::publish_imu(const protocol_info_t &imu_data, const bool velo
     paths.header.frame_id = frame_id_;
     paths.header.stamp = quadruped_common::system_now();
     paths.poses.push_back(pose);
+    constexpr std::size_t kMaximumPathLength = 1000U;
+    if (paths.poses.size() > kMaximumPathLength) {
+        paths.poses.erase(paths.poses.begin(),
+                         paths.poses.begin() +
+                             (paths.poses.size() - kMaximumPathLength));
+    }
     imu_path_pub_->publish(paths);
 }
 

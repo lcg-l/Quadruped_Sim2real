@@ -5,7 +5,6 @@
 #include <cctype>
 #include <cmath>
 #include <cstring>
-#include <filesystem>
 #include <fstream>
 #include <limits>
 #include <mutex>
@@ -15,10 +14,6 @@
 
 #if defined(QUADRUPED_POLICY_USE_RKNN) && QUADRUPED_POLICY_USE_RKNN
 #include <rknn_api.h>
-#endif
-
-#if defined(QUADRUPED_POLICY_USE_ONNXRUNTIME) && QUADRUPED_POLICY_USE_ONNXRUNTIME
-#include <onnxruntime_cxx_api.h>
 #endif
 
 namespace quadruped_policy
@@ -400,8 +395,7 @@ public:
         error = backend_ == "npu"
                     ? "RKNN backend is unavailable in this build; enable "
                       "QUADRUPED_POLICY_USE_RKNN"
-                    : "CPU ONNX backend is unavailable in this build; install "
-                      "ONNX Runtime and enable QUADRUPED_POLICY_USE_ONNXRUNTIME";
+                    : "unsupported policy backend: " + backend_;
         return false;
     }
 
@@ -418,183 +412,6 @@ public:
 private:
     std::string backend_;
 };
-
-#if defined(QUADRUPED_POLICY_USE_ONNXRUNTIME) && QUADRUPED_POLICY_USE_ONNXRUNTIME
-
-TensorType onnxTensorType(const ONNXTensorElementDataType type)
-{
-    return type == ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT
-               ? TensorType::Float32
-               : TensorType::Unknown;
-}
-
-bool readOnnxTensorInfo(const Ort::Session& session,
-                        const std::size_t index,
-                        const bool input,
-                        TensorInfo& info,
-                        std::string& error)
-{
-    Ort::AllocatorWithDefaultOptions allocator;
-    const auto name = input ? session.GetInputNameAllocated(index, allocator)
-                            : session.GetOutputNameAllocated(index, allocator);
-    if (!name) {
-        error = "ONNX Runtime returned an empty tensor name";
-        return false;
-    }
-    info.name = name.get();
-
-    const auto type_info = input ? session.GetInputTypeInfo(index)
-                                 : session.GetOutputTypeInfo(index);
-    const auto tensor_info = type_info.GetTensorTypeAndShapeInfo();
-    info.type = onnxTensorType(tensor_info.GetElementType());
-    if (info.type == TensorType::Unknown) {
-        error = "ONNX policy tensors must use float32";
-        return false;
-    }
-    const auto shape = tensor_info.GetShape();
-    info.dimensions.reserve(shape.size());
-    std::uint64_t element_count = 1U;
-    for (std::size_t axis = 0U; axis < shape.size(); ++axis) {
-        const auto dimension = shape[axis];
-        const std::int64_t resolved_dimension =
-            dimension == -1 && axis == 0U ? 1 : dimension;
-        if (resolved_dimension <= 0 ||
-            static_cast<std::uint64_t>(resolved_dimension) >
-                std::numeric_limits<std::uint32_t>::max()) {
-            error = "ONNX policy tensors must have fixed positive dimensions";
-            return false;
-        }
-        info.dimensions.push_back(static_cast<std::uint32_t>(resolved_dimension));
-        element_count *= static_cast<std::uint64_t>(resolved_dimension);
-    }
-    if (element_count > std::numeric_limits<std::uint32_t>::max()) {
-        error = "ONNX policy tensor is too large";
-        return false;
-    }
-    info.element_count = static_cast<std::uint32_t>(element_count);
-    info.byte_size = info.element_count * sizeof(float);
-    return true;
-}
-
-class CpuOnnxBackend final : public IPolicyBackend
-{
-public:
-    CpuOnnxBackend()
-        : env_(ORT_LOGGING_LEVEL_WARNING, "quadruped_policy")
-    {
-        session_options_.SetExecutionMode(ORT_SEQUENTIAL);
-        session_options_.SetIntraOpNumThreads(1);
-        session_options_.SetInterOpNumThreads(1);
-        session_options_.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
-    }
-
-    bool load(const std::string& model_path,
-              ModelTensorContract& contract,
-              std::string& error) override
-    {
-        std::lock_guard<std::mutex> lock(mutex_);
-        unloadUnlocked();
-        if (model_path.empty()) {
-            error = "CPU ONNX model path is empty";
-            return false;
-        }
-        if (std::filesystem::path(model_path).extension() != ".onnx") {
-            error = "CPU backend requires an .onnx model: " + model_path;
-            return false;
-        }
-        try {
-            session_ = std::make_unique<Ort::Session>(env_, model_path.c_str(),
-                                                       session_options_);
-            const std::size_t input_count = session_->GetInputCount();
-            const std::size_t output_count = session_->GetOutputCount();
-            contract.input_count = static_cast<std::uint32_t>(input_count);
-            contract.output_count = static_cast<std::uint32_t>(output_count);
-            if (input_count != 1U || output_count != 1U) {
-                error = "CPU ONNX policy must expose exactly one input and one output";
-                unloadUnlocked();
-                return false;
-            }
-            if (!readOnnxTensorInfo(*session_, 0U, true, contract.input, error) ||
-                !readOnnxTensorInfo(*session_, 0U, false, contract.output, error)) {
-                unloadUnlocked();
-                return false;
-            }
-            input_name_ = contract.input.name;
-            output_name_ = contract.output.name;
-            return true;
-        } catch (const Ort::Exception& exception) {
-            error = "ONNX Runtime failed to load model: " +
-                    std::string(exception.what());
-            unloadUnlocked();
-            return false;
-        }
-    }
-
-    bool infer(const PolicyInput& input,
-               Action& action,
-               std::string& error) override
-    {
-        std::lock_guard<std::mutex> lock(mutex_);
-        if (!session_) {
-            error = "CPU ONNX backend is not loaded";
-            return false;
-        }
-        try {
-            const std::array<std::int64_t, 2U> shape = {
-                1, static_cast<std::int64_t>(input.size())};
-            Ort::MemoryInfo memory_info = Ort::MemoryInfo::CreateCpu(
-                OrtArenaAllocator, OrtMemTypeDefault);
-            Ort::Value input_tensor = Ort::Value::CreateTensor<float>(
-                memory_info, const_cast<float*>(input.data()), input.size(),
-                shape.data(), shape.size());
-            const char* input_name = input_name_.c_str();
-            const char* output_name = output_name_.c_str();
-            auto outputs = session_->Run(Ort::RunOptions{nullptr}, &input_name,
-                                         &input_tensor, 1U, &output_name, 1U);
-            if (outputs.size() != 1U || !outputs[0].IsTensor()) {
-                error = "CPU ONNX inference did not return one tensor";
-                return false;
-            }
-            const auto tensor_info = outputs[0].GetTensorTypeAndShapeInfo();
-            if (tensor_info.GetElementType() != ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT ||
-                tensor_info.GetElementCount() != kActionSize) {
-                error = "CPU ONNX output must be float32 with 12 values";
-                return false;
-            }
-            const float* output = outputs[0].GetTensorData<float>();
-            std::copy(output, output + action.size(), action.begin());
-            return true;
-        } catch (const Ort::Exception& exception) {
-            error = "CPU ONNX inference failed: " + std::string(exception.what());
-            return false;
-        }
-    }
-
-    void unload() noexcept override
-    {
-        std::lock_guard<std::mutex> lock(mutex_);
-        unloadUnlocked();
-    }
-
-    const char* name() const noexcept override { return "cpu"; }
-
-private:
-    void unloadUnlocked() noexcept
-    {
-        session_.reset();
-        input_name_.clear();
-        output_name_.clear();
-    }
-
-    Ort::Env env_;
-    Ort::SessionOptions session_options_;
-    std::unique_ptr<Ort::Session> session_;
-    std::string input_name_;
-    std::string output_name_;
-    std::mutex mutex_;
-};
-
-#endif
 
 }  // 命名空间结束。
 
@@ -614,13 +431,6 @@ std::unique_ptr<IPolicyBackend> makePolicyBackend(const std::string& backend)
         return std::make_unique<RknnBackend>();
 #else
         return std::make_unique<DisabledBackend>("npu");
-#endif
-    }
-    if (backend == "cpu") {
-#if defined(QUADRUPED_POLICY_USE_ONNXRUNTIME) && QUADRUPED_POLICY_USE_ONNXRUNTIME
-        return std::make_unique<CpuOnnxBackend>();
-#else
-        return std::make_unique<DisabledBackend>("cpu");
 #endif
     }
     return std::make_unique<DisabledBackend>(backend);

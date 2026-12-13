@@ -91,8 +91,8 @@ public:
     VisionPolicyRunner& operator=(VisionPolicyRunner&&) noexcept;
 
     /**
-     * @brief	加载并校验 PROOF 深度视觉 ONNX 策略。
-     * @param[in]	model_path 合并版五输入 ONNX 路径。
+     * @brief	加载并校验 PROOF 深度视觉 RKNN 策略。
+     * @param[in]	model_path 合并版五输入 RKNN 路径。
      * @param[in]	metadata_path 导出 policy.json 路径。
      * @param[in]	expected_source_robot 元数据中要求的训练机器人名称。
      * @param[in]	joint_names 部署侧关节顺序。
@@ -133,7 +133,7 @@ public:
                   std::string* error = nullptr);
 
     /**
-     * @brief	检查视觉 ONNX runner 是否已加载。
+     * @brief	检查视觉 RKNN runner 是否已加载。
      * @retval	true runner 可执行推理。
      * @retval	false runner 尚未就绪。
      */

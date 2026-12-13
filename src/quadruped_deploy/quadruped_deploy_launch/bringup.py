@@ -70,7 +70,6 @@ def make_launch(mode):
             "inverted_policy_model_path": "",
             'handstand_enabled': 'auto',
             'front_flip_enabled': 'true',
-            'onnx_flips_enabled': 'true',
             'obs_logging_enabled': 'true',
             'obs_logging_save_path': os.path.expanduser('~/sim2real_logs'),
             'obs_logging_max_storage_gb': '0.5',
@@ -106,27 +105,26 @@ def make_launch(mode):
             values['flip_policy_dir'] = str(robot_paths.flip_policy.parent)
             values['flip_policy_config_path'] = str(robot_paths.flip_policy)
             values['policy_model_path'] = values['policy_model_path'] or str(
-                robot_paths.root / 'policy' / 'locomotion' / 'trot' /
-                ('policy.onnx' if values['policy_backend'].lower() == 'cpu' else 'policy.rknn'))
+                robot_paths.root / 'policy' / 'locomotion' / 'trot' / 'policy.rknn')
             if values['roll_left_policy_model_path'] == '':
                 values['roll_left_policy_model_path'] = str(
-                    robot_paths.root / 'policy' / 'rolls' / 'left.onnx')
+                    robot_paths.root / 'policy' / 'rolls' / 'left.rknn')
             if values['roll_right_policy_model_path'] == '':
                 values['roll_right_policy_model_path'] = str(
-                    robot_paths.root / 'policy' / 'rolls' / 'right.onnx')
-            values['get_up_policy_model_path'] = str(robot_paths.root / 'policy' / 'get_up' / ('policy.onnx' if values['policy_backend'].lower() == 'cpu' else 'policy.rknn'))
-            values['inverted_policy_model_path'] = str(robot_paths.root / 'policy' / 'locomotion' / 'inverted' / 'policy.onnx')
-            values['flip_policy_model_path'] = str(robot_paths.root / 'policy' / 'flips' / 'backflip.onnx')
-            values['flip_reference_path'] = ''
+                    robot_paths.root / 'policy' / 'rolls' / 'right.rknn')
+            values['get_up_policy_model_path'] = str(robot_paths.root / 'policy' / 'get_up' / 'policy.rknn')
+            values['inverted_policy_model_path'] = str(robot_paths.root / 'policy' / 'locomotion' / 'inverted' / 'policy.rknn')
+            values['flip_policy_model_path'] = str(robot_paths.root / 'policy' / 'flips' / 'backflip.rknn')
+            values['flip_reference_path'] = str(robot_paths.root / 'policy' / 'flips' / 'backflip_reference.csv')
             vision_dir = robot_paths.root / 'policy' / 'locomotion' / 'vision'
-            values['vision_policy_model_path'] = str(vision_dir / 'policy.onnx')
+            values['vision_policy_model_path'] = str(vision_dir / 'policy.rknn')
             values['vision_policy_metadata_path'] = str(vision_dir / 'policy.json')
         values['config_root'] = str(Path(values['config_root']))
         values['robot_root'] = str(Path(values['robot_root']))
         if mode == 'deploy':
             values['policy_backend'] = values['policy_backend'].lower()
-            if values['policy_backend'] not in ('cpu', 'npu'):
-                raise ValueError('policy_backend must be cpu or npu: ' + values['policy_backend'])
+            if values['policy_backend'] != 'npu':
+                raise ValueError('policy_backend only supports npu: ' + values['policy_backend'])
             values['control_input'] = values['control_input'].lower()
             if values['control_input'] not in ('physical', 'ble'):
                 raise ValueError('control_input must be physical or ble: ' + values['control_input'])
@@ -186,7 +184,7 @@ def make_launch(mode):
                     raise ValueError(
                         'D435i detected but ROS 2 package realsense2_camera is not installed'
                     ) from exception
-                actions.append(LogInfo(msg='D435i detected: using the CPU visual locomotion policy; other policies keep their configured backend'))
+                actions.append(LogInfo(msg='D435i detected: using the RKNN NPU visual locomotion policy'))
                 actions.append(IncludeLaunchDescription(
                     PythonLaunchDescriptionSource(
                         str(Path(realsense_share) / 'launch' / 'rs_launch.py')),
@@ -215,7 +213,7 @@ def make_launch(mode):
                         'roll_policy_config_path', 'get_up_policy_config_path', 'inverted_policy_config_path', 'policy_model_path',
                         'roll_left_policy_model_path', 'roll_right_policy_model_path', 'get_up_policy_model_path', 'inverted_policy_model_path', 'flip_policy_dir', 'flip_policy_model_path', 'flip_reference_path'):
                 params[key] = values[key]
-            params['inverted_enabled'] = values['policy_backend'] == 'cpu'
+            params['inverted_enabled'] = True
             params['flip_policy_config_path'] = values['flip_policy_config_path']
             params.update({
                 'vision_policy.enabled': values['vision_policy_enabled'],
@@ -225,21 +223,18 @@ def make_launch(mode):
                 'vision_policy.depth_topic': values['vision_depth_topic'],
                 'vision_policy.depth_timeout_sec': float(values['vision_depth_timeout_sec']),
                 'front_flip_enabled': boolean(values['front_flip_enabled']),
-                'onnx_flips_enabled': boolean(values['onnx_flips_enabled']),
                 'obs_logging.enabled': boolean(values['obs_logging_enabled']),
                 'obs_logging.save_path': values['obs_logging_save_path'],
                 'obs_logging.max_storage_gb': float(values['obs_logging_max_storage_gb']),
             })
             if values['handstand_enabled'] == 'auto':
-                params['handstand_enabled'] = values['policy_backend'] == 'cpu'
+                params['handstand_enabled'] = True
             else:
                 params['handstand_enabled'] = boolean(values['handstand_enabled'])
             if params['handstand_enabled']:
                 handstand_dir = robot_paths.root / 'policy' / 'locomotion' / 'handstand'
                 handstand_config = handstand_dir / 'config.yaml'
-                handstand_model = handstand_dir / 'policy.onnx'
-                if values['policy_backend'] != 'cpu':
-                    raise ValueError('handstand requires policy_backend:=cpu')
+                handstand_model = handstand_dir / 'policy.rknn'
                 if not handstand_config.is_file() or not handstand_model.is_file():
                     raise ValueError(f'handstand is not installed for {robot_paths.name}: {handstand_dir}')
                 params['handstand_policy_config_path'] = str(handstand_config)

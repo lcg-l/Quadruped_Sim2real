@@ -6,29 +6,23 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
   cat <<'EOF'
-Usage: ./scripts/deploy.sh [cpu|npu] [launch arguments...]
+Usage: ./scripts/deploy.sh [npu] [launch arguments...]
 
 Examples:
-  ./scripts/deploy.sh cpu      # use CPU/ONNX Runtime
-  ./scripts/deploy.sh npu      # use NPU/RKNN
-  ./scripts/deploy.sh cpu control_input:=ble  # use the mini-program BLE controller
+  ./scripts/deploy.sh          # use NPU/RKNN
+  ./scripts/deploy.sh npu      # explicit NPU/RKNN selection
+  ./scripts/deploy.sh control_input:=ble  # use the mini-program BLE controller
 EOF
   exit 0
 fi
 
-POLICY_BACKEND=""
+POLICY_BACKEND="npu"
 case "${1:-}" in
-  cpu|npu)
-    POLICY_BACKEND="$1"
+  npu)
     shift
     ;;
-  '')
-    echo "ERROR: explicitly choose a policy backend: cpu or npu." >&2
-    echo "Usage: $0 [cpu|npu] [launch arguments...]" >&2
-    exit 2
-    ;;
-  *)
-    echo "Usage: $0 [cpu|npu] [launch arguments...]" >&2
+  cpu)
+    echo "ERROR: CPU/ONNX inference has been removed; only NPU/RKNN is supported." >&2
     exit 2
     ;;
 esac

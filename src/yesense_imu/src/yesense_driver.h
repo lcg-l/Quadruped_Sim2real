@@ -1,8 +1,10 @@
 #include <quadruped_common/parameters.h>
 #include <quadruped_common/parameters.h>
+#include <cstdint>
 #include <serial/serial.h>
 #include <boost/circular_buffer.hpp>
 #include <boost/shared_array.hpp>
+#include <boost/thread/condition_variable.hpp>
 #include <boost/thread.hpp>
 #include <boost/thread/mutex.hpp>
 
@@ -181,13 +183,16 @@ private:
 	double linear_acceleration_stddev_;
 	double angular_velocity_stddev_;
 	double orientation_stddev_;
+    bool publish_auxiliary_topics_;
 
 
     // RingBuffer环形存储区，用于存储从串口中读出的数据
     std::string data_;
     boost::mutex m_mutex_;
+    boost::condition_variable buffer_condition_;
     const int buffer_size_;
     boost::shared_ptr<boost::circular_buffer<char> > data_buffer_ptr_;
+    std::uint64_t dropped_serial_bytes_;
 
     //检校码
     uint8_t ck1_;

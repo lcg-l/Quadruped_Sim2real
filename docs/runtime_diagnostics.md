@@ -81,17 +81,16 @@ IMU 应有稳定时间戳、四元数和角速度；电机反馈应覆盖 12 个
 
 ## 7. RL/FLIP 后端与周期诊断
 
-启动参数只切换 locomotion/RL 后端：
+所有部署策略统一使用 RKNN/NPU：
 
 ```text
-deploy.sh cpu: RL 使用 policy.onnx/CPU，FLIP 使用四方向 ONNX/CPU
-deploy.sh npu: RL 使用 policy.rknn/NPU，FLIP 使用四方向 ONNX/CPU
+deploy.sh: locomotion、姿态策略和 FLIP 均使用 RKNN/NPU
 ```
 
-IMU 始终由独立的 Yesense 节点发布。若 CPU 模式下 RL 行走抖动，先检查部署日志中的
+IMU 始终由独立的 Yesense 节点发布。若 RL 行走抖动，先检查部署日志中的
 `[Timing]` 行：locomotion 默认 `50 Hz`，每周期约 `20 ms`。重点比较：
 
-- `max_inference_ms`：RL 单次 CPU 推理最大耗时；接近或超过 `20 ms` 表示可能无法稳定跟上周期。
+- `max_inference_ms`：RL 单次 NPU 推理最大耗时；接近或超过 `20 ms` 表示可能无法稳定跟上周期。
 - `max_policy_period_ms`：RL 实际两次策略更新的最大间隔；明显超过 `20 ms` 表示发生周期延迟。
 - `max_imu_age_ms`：RL 使用的 IMU 数据年龄；升高表示策略使用了较旧的传感器样本。
 - `repeated_joint_samples`、`missing_joint_samples`：电机反馈是否重复或缺失。
@@ -103,9 +102,9 @@ ros2 topic hz /imu/data
 ros2 topic hz /qd_motor_state
 ```
 
-FLIP 不使用 RL 的 `policy.onnx`。FLIP 失败时应另外确认启动日志中的
+FLIP 使用独立 RKNN 和参考 CSV。FLIP 失败时应另外确认启动日志中的
 `[Flip] available tracking policies loaded`，并检查 `~/sim2real_logs/flip-*.csv` 中的
-`inference_ms` 和帧间 `monotonic_time`。这可以区分 FLIP ONNX 推理、参考轨迹或 IMU/反馈
+`inference_ms` 和帧间 `monotonic_time`。这可以区分 Flip RKNN 推理、参考轨迹或 IMU/反馈
 连续性问题。
 
 ## 8. 观测日志

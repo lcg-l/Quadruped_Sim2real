@@ -9,7 +9,7 @@ SERVICE_NAME="quadruped-deploy.service"
 UNIT_PATH="/etc/systemd/system/$SERVICE_NAME"
 UNIT_MARKER="# 由 service_manager.sh 自动管理,请勿手动修改！"
 FORCE=0
-POLICY_BACKEND=""
+POLICY_BACKEND="npu"
 CONTROL_INPUT="physical"
 
 if [[ -t 1 && -t 2 && -z "${NO_COLOR:-}" ]]; then
@@ -38,14 +38,11 @@ log_error() {
 
 usage() {
   cat <<EOF
-用法：$0 [--force] <命令> [后端]
-  或：$0 <命令> [后端] [--force]
+用法：$0 [--force] <命令>
+  或：$0 <命令> [--force]
 
 命令：
-  install -cpu|install cpu
-             安装 CPU 推理部署服务，但不会启动服务
-  install -npu|install npu
-             安装 NPU 推理部署服务，但不会启动服务
+  install    安装 NPU/RKNN 推理部署服务，但不会启动服务
   uninstall  停止、禁用并卸载部署服务
   status     检查服务安装、启用和运行状态
   start      启动已安装的部署服务
@@ -108,10 +105,7 @@ validate_install_inputs() {
   [[ -x "$SCRIPT_DIR/deploy.sh" ]] || die "deploy.sh 不存在或不可执行：$SCRIPT_DIR/deploy.sh"
   [[ -x "$SCRIPT_DIR/stop.sh" ]] || die "stop.sh 不存在或不可执行：$SCRIPT_DIR/stop.sh"
   [[ -f "$REPO_ROOT/install/setup.bash" ]] || die "缺少 $REPO_ROOT/install/setup.bash，请先构建工作区。"
-  case "${POLICY_BACKEND,,}" in
-    cpu|npu) POLICY_BACKEND="${POLICY_BACKEND,,}" ;;
-    *) die "安装 systemd 服务时必须显式指定后端：install -cpu 或 install -npu。" ;;
-  esac
+  [[ "$POLICY_BACKEND" == npu ]] || die "部署服务只支持 NPU/RKNN 后端。"
 
   local user
   user="$(service_user)"
@@ -186,7 +180,7 @@ service_is_active() {
 registered_policy_backend() {
   local exec_start
   exec_start="$(grep -E '^ExecStart=' "$UNIT_PATH" | head -n 1 || true)"
-  if [[ "$exec_start" =~ deploy\.sh[[:space:]]+(cpu|npu)([[:space:]]|$) ]]; then
+  if [[ "$exec_start" =~ deploy\.sh[[:space:]]+npu([[:space:]]|$) ]]; then
     printf '%s\n' "${BASH_REMATCH[1]}"
     return 0
   fi
@@ -284,13 +278,12 @@ main() {
         [[ -z "$command" ]] || { log_error "只能指定一个命令。"; usage >&2; exit 2; }
         command="$argument"
         ;;
-      -cpu|cpu)
-        [[ -z "$POLICY_BACKEND" ]] || { log_error "只能指定一个推理后端。"; usage >&2; exit 2; }
-        POLICY_BACKEND="cpu"
-        ;;
       -npu|npu)
-        [[ -z "$POLICY_BACKEND" ]] || { log_error "只能指定一个推理后端。"; usage >&2; exit 2; }
-        POLICY_BACKEND="npu"
+        log_warn "NPU 已是唯一且默认的推理后端，无需再指定。"
+        ;;
+      -cpu|cpu)
+        log_error "CPU/ONNX 推理已移除，只支持 NPU/RKNN。"
+        exit 2
         ;;
       *)
         log_error "未知参数或命令：$argument"
@@ -301,16 +294,6 @@ main() {
   done
 
   [[ -n "$command" ]] || { log_error "缺少命令。"; usage >&2; exit 2; }
-  if [[ "$command" == install && -z "$POLICY_BACKEND" ]]; then
-    log_error "install 必须显式指定后端：install -cpu 或 install -npu。"
-    usage >&2
-    exit 2
-  fi
-  if [[ "$command" != install && -n "$POLICY_BACKEND" ]]; then
-    log_error "只有 install 命令可以指定推理后端。"
-    usage >&2
-    exit 2
-  fi
   if [[ "$command" != install && "$CONTROL_INPUT" != physical ]]; then
     log_error "--ble 只能与 install 命令一起使用。"
     exit 2

@@ -86,10 +86,7 @@ SIM2REAL_POLICY_NAME  默认 trot_supermimic
 例如：
 
 ```bash
-SIM2REAL_ROBOT_NAME=ri_5036 ./scripts/deploy.sh npu
-
-# 使用 CPU 直接推理
-./scripts/deploy.sh cpu
+SIM2REAL_ROBOT_NAME=ri_5036 ./scripts/deploy.sh
 ```
 
 当前硬件脚本使用共享文件锁，反馈、调零和部署不能并行占用设备。

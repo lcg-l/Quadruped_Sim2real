@@ -17,7 +17,7 @@ public:
 
     /**
      * @brief	加入一个 50 Hz 观测步，返回当前帧在前的 HIM 输入。
-     * @param[in]	input 同步机身及关节观测、水平前后速度和世界竖轴转速指令、上一帧 ONNX 输出。
+     * @param[in]	input 同步机身及关节观测、水平前后速度和世界竖轴转速指令、上一帧策略输出。
      * @param[in]	default_position 训练契约中的关节默认位置。
      * @return	318 维历史，引用有效至对象销毁，内容随下一步更新。
      */

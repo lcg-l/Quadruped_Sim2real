@@ -24,7 +24,7 @@ docs/                            架构、部署、配置、模型和诊断文�
 ## 部署与停止
 
 ```bash
-./scripts/deploy.sh cpu
+./scripts/deploy.sh
 ./scripts/stop.sh
 ```
 
@@ -62,7 +62,7 @@ docs/                            架构、部署、配置、模型和诊断文�
 ## 自启服务
 
 ```bash
-./scripts/service_manager.sh install -cpu
+./scripts/service_manager.sh install
 ```
 
 ## 文档

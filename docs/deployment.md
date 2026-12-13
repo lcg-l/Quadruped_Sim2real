@@ -55,52 +55,38 @@ source install/setup.bash
 
 ## 4. 启动和操作
 
-策略推理后端可在启动入口选择：
+策略推理统一使用 RKNN/NPU：
 
 ```bash
-./scripts/deploy.sh npu   # 使用 policy.rknn
-./scripts/deploy.sh cpu   # 使用 policy.onnx，由 ONNX Runtime CPU 推理
+./scripts/deploy.sh       # 默认使用 policy.rknn
+./scripts/deploy.sh npu   # 兼容的显式写法
 ```
-
-CPU 方式要求构建时启用工作区的 `onnx_runtime` ROS 包；后端不会在加载失败时静默切换到另一种方式。
 
 ### D435i 视觉策略自动选择
 
 `deploy.launch.py` 默认使用 `vision_policy:=auto`：
 
 - Linux USB 设备中检测到 Intel RealSense D435i 时，启动 `realsense2_camera`，将 locomotion/RL
-  切换到 `robot/<robot>/policy/locomotion/vision/policy.onnx`，该模型独立使用 CPU ONNX Runtime；
-- 未检测到 D435i 时，不启动相机节点，继续使用启动参数指定的现有盲走模型；
+  切换到 `robot/<robot>/policy/locomotion/vision/policy.rknn`，由 NPU 推理；
+- 未检测到 D435i 时，不启动相机节点，继续使用盲走 RKNN 模型；
 - 视觉模式下只有收到新鲜的 `/camera/camera/depth/image_rect_raw` 后才允许进入 TROT；运行中深度流
   超时会触发停止保护。
 
 可显式覆盖自动选择：
 
 ```bash
-./scripts/deploy.sh npu vision_policy:=off  # 即使连接相机也使用盲走模型
-./scripts/deploy.sh cpu vision_policy:=on   # 要求相机和视觉模型必须可用
+./scripts/deploy.sh vision_policy:=off  # 即使连接相机也使用盲走模型
+./scripts/deploy.sh vision_policy:=on   # 要求相机和视觉 RKNN 必须可用
 ```
 
 视觉模型按元数据要求使用两帧约 `100 ms` 间隔的平面深度，预处理为 `2 x 23 x 44`。当前模型的
 名义相机外参是机身坐标前方 `0.174 m`、上方 `0.041 m`、下俯 `28°`；实机安装偏差应控制在训练
 随机化范围内。视觉模式还要求安装 ROS 2 包 `realsense2_camera`。
 
-启动命令中的 `cpu|npu` 仍控制起身、倒立等已有策略的后端，不会被视觉模型自动改写。
-
-这里的后端选择只作用于 locomotion/SuperMimic 策略：
-
-| 启动参数 | locomotion/RL | FLIP Tracking | IMU |
-| --- | --- | --- | --- |
-| `cpu` | `policy.onnx`，CPU/ONNX Runtime | 四方向 ONNX/CPU | 独立的 Yesense IMU 节点 |
-| `npu` | `policy.rknn`，NPU/RKNN | 四方向 ONNX/CPU | 独立的 Yesense IMU 节点 |
-
-因此，`./scripts/deploy.sh cpu` 不会把 FLIP 或 IMU 切换到 CPU。当前 FLIP 仍要求
-`quadruped_flip_policy` 编译并启用 RKNN；CPU ONNX 后端只替代 locomotion/RL 的推理。
-locomotion 和 FLIP 使用独立线程和独立策略状态，不能用 RL 的加载结果推断 FLIP 是否可用。
-
-locomotion 和 FLIP 默认均为 `50 Hz`。CPU 模式下每次 RL 推理需要在约 `20 ms` 周期内完成；
-如果推理耗时超过该周期，可能造成 RL 实际周期变长、动作更新不均匀和行走抖动。该现象
-不等同于 IMU 驱动本身切换或必然掉帧，应结合运行时 `[Timing]` 日志和 `/imu/data` 频率分别确认。
+Trot、视觉、起身、打滚、倒立、手倒立和四方向 Flip 均使用 RKNN/NPU。IMU 仍由独立的
+Yesense 节点发布。locomotion 和 Flip 使用独立线程和独立策略状态，不能用其中一个 runner
+的加载结果推断另一个是否可用。两类策略默认均为 `50 Hz`，应结合 `[Timing]` 日志和
+`/imu/data` 频率分别确认策略周期与传感器状态。
 
 启动后初始状态为 `IDLE`。状态流程、手柄组合、正常停止和故障停机规则见
 [FSM 状态机逻辑](fsm.md)。带动力运行前仍必须完成本文档后续的设备、模型和安全门槛检查。
@@ -120,7 +106,7 @@ locomotion 和 FLIP 默认均为 `50 Hz`。CPU 模式下每次 RL 推理需要�
 源码脚本默认使用 `ri_4530`。选择另一套已支持配置：
 
 ```bash
-SIM2REAL_ROBOT_NAME=ri_5036 ./scripts/deploy.sh npu
+SIM2REAL_ROBOT_NAME=ri_5036 ./scripts/deploy.sh
 ```
 
 型号专用硬件、软件、locomotion 和 Flip 文件必须成组使用。当前 launch 层只接受 `ri_4530` 和 `ri_5036`。
@@ -132,8 +118,7 @@ SIM2REAL_ROBOT_NAME=ri_5036 ./scripts/deploy.sh npu
 - IMU 坐标、姿态和健康状态正确。
 - 电机反馈、控制模式、PD 增益和力矩限制已验证。
 - RKNN Runtime、驱动和模型版本匹配。
-- 若使用 CPU locomotion，ONNX Runtime 已启用且实测 `max_inference_ms` 小于 50 Hz 的 20 ms 周期；
-  FLIP 仍需单独确认 RKNN 模型加载和运行时可用。
+- 所有 RKNN 模型均已成功加载，且实测 `max_inference_ms` 小于 50 Hz 的 20 ms 周期。
 - 软件 executor/RL gate 已由负责人明确开启。
 - 机器人处于支撑或受控测试条件，人员和障碍物已清离。
 

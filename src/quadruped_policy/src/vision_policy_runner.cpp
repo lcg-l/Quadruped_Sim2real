@@ -2,15 +2,18 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <limits>
 #include <mutex>
 #include <utility>
+#include <vector>
 
 #include <yaml-cpp/yaml.h>
 
-#if defined(QUADRUPED_POLICY_USE_ONNXRUNTIME) && QUADRUPED_POLICY_USE_ONNXRUNTIME
-#include <onnxruntime_cxx_api.h>
+#if defined(QUADRUPED_POLICY_USE_RKNN) && QUADRUPED_POLICY_USE_RKNN
+#include <rknn_api.h>
 #endif
 
 namespace quadruped_policy
@@ -40,6 +43,14 @@ bool finiteArray(const Array& values) noexcept
     return std::all_of(values.begin(), values.end(), [](const auto value) {
         return std::isfinite(static_cast<double>(value));
     });
+}
+
+bool finiteValues(const float* values, const std::size_t count) noexcept
+{
+    return values != nullptr &&
+        std::all_of(values, values + count, [](const float value) {
+            return std::isfinite(static_cast<double>(value));
+        });
 }
 
 bool validateVector(const YAML::Node& node, const std::size_t size,
@@ -126,41 +137,40 @@ bool validateMetadata(const std::string& path,
     return true;
 }
 
-#if defined(QUADRUPED_POLICY_USE_ONNXRUNTIME) && QUADRUPED_POLICY_USE_ONNXRUNTIME
+#if defined(QUADRUPED_POLICY_USE_RKNN) && QUADRUPED_POLICY_USE_RKNN
 
-bool validateTensor(const Ort::Session& session, const bool input,
-                    const std::size_t index, const char* expected_name,
-                    const std::vector<std::int64_t>& expected_shape,
+bool validateTensor(const rknn_tensor_attr& attribute,
+                    const char* expected_name,
+                    const std::vector<std::uint32_t>& expected_shape,
                     std::string& error)
 {
-    Ort::AllocatorWithDefaultOptions allocator;
-    const auto name = input ? session.GetInputNameAllocated(index, allocator)
-                            : session.GetOutputNameAllocated(index, allocator);
-    if (std::string(name.get()) != expected_name) {
-        error = std::string(input ? "vision input name mismatch: " :
-                                  "vision output name mismatch: ") + name.get();
+    const std::string name(attribute.name,
+                           strnlen(attribute.name, RKNN_MAX_NAME_LEN));
+    if (name != expected_name) {
+        error = "vision RKNN tensor name mismatch: expected " +
+            std::string(expected_name) + ", got " + name;
         return false;
     }
-    const auto type_info = input ? session.GetInputTypeInfo(index)
-                                 : session.GetOutputTypeInfo(index);
-    const auto tensor_info = type_info.GetTensorTypeAndShapeInfo();
-    if (tensor_info.GetElementType() != ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT) {
-        error = "vision policy tensors must use float32";
+    if (attribute.type != RKNN_TENSOR_FLOAT16 &&
+        attribute.type != RKNN_TENSOR_FLOAT32) {
+        error = "vision RKNN tensors must use float16 or float32";
         return false;
     }
-    const auto shape = tensor_info.GetShape();
-    if (shape.size() != expected_shape.size()) {
-        error = "vision policy tensor rank mismatch";
+    if (attribute.n_dims != expected_shape.size()) {
+        error = "vision RKNN tensor rank mismatch: " + name;
         return false;
     }
-    for (std::size_t axis = 0U; axis < shape.size(); ++axis) {
-        if (axis == 0U && shape[axis] == -1) {
-            continue;
-        }
-        if (shape[axis] != expected_shape[axis]) {
-            error = "vision policy tensor shape mismatch";
+    std::uint32_t element_count = 1U;
+    for (std::size_t axis = 0U; axis < expected_shape.size(); ++axis) {
+        if (attribute.dims[axis] != expected_shape[axis]) {
+            error = "vision RKNN tensor shape mismatch: " + name;
             return false;
         }
+        element_count *= expected_shape[axis];
+    }
+    if (attribute.n_elems != element_count) {
+        error = "vision RKNN tensor element count mismatch: " + name;
+        return false;
     }
     return true;
 }
@@ -237,19 +247,21 @@ bool buildVisionObservationFrame(const ObservationInput& input,
 class VisionPolicyRunner::Impl
 {
 public:
-#if defined(QUADRUPED_POLICY_USE_ONNXRUNTIME) && QUADRUPED_POLICY_USE_ONNXRUNTIME
-    Impl() : env(ORT_LOGGING_LEVEL_WARNING, "quadruped_vision_policy")
+    ~Impl()
     {
-        options.SetExecutionMode(ORT_SEQUENTIAL);
-        options.SetIntraOpNumThreads(1);
-        options.SetInterOpNumThreads(1);
-        options.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
+#if defined(QUADRUPED_POLICY_USE_RKNN) && QUADRUPED_POLICY_USE_RKNN
+        if (initialized) {
+            rknn_destroy(context);
+        }
+#endif
     }
 
-    Ort::Env env;
-    Ort::SessionOptions options;
-    std::unique_ptr<Ort::Session> session;
+#if defined(QUADRUPED_POLICY_USE_RKNN) && QUADRUPED_POLICY_USE_RKNN
+    rknn_context context{0};
+    bool initialized{false};
+    std::array<rknn_tensor_attr, 5U> input_attributes{};
 #endif
+    std::vector<std::uint8_t> model_data;
     std::array<float, kDeterSize> deter{};
     std::array<float, kStochSize> stoch{};
     std::array<float, kGateSize> gate{};
@@ -273,6 +285,14 @@ bool VisionPolicyRunner::load(
     std::lock_guard<std::mutex> lock(impl_->mutex);
     impl_->is_ready = false;
     impl_->last_error.clear();
+#if defined(QUADRUPED_POLICY_USE_RKNN) && QUADRUPED_POLICY_USE_RKNN
+    if (impl_->initialized) {
+        rknn_destroy(impl_->context);
+        impl_->context = 0;
+        impl_->initialized = false;
+    }
+#endif
+    impl_->model_data.clear();
     if (!std::filesystem::is_regular_file(model_path) ||
         !std::filesystem::is_regular_file(metadata_path)) {
         impl_->last_error = "vision policy model or metadata file is missing";
@@ -285,60 +305,91 @@ bool VisionPolicyRunner::load(
         setError(error, impl_->last_error);
         return false;
     }
-#if defined(QUADRUPED_POLICY_USE_ONNXRUNTIME) && QUADRUPED_POLICY_USE_ONNXRUNTIME
-    try {
-        impl_->session = std::make_unique<Ort::Session>(
-            impl_->env, model_path.c_str(), impl_->options);
-        if (impl_->session->GetInputCount() != 5U ||
-            impl_->session->GetOutputCount() != 6U) {
-            impl_->last_error =
-                "vision policy must expose five inputs and six outputs";
-            impl_->session.reset();
-            setError(error, impl_->last_error);
-            return false;
-        }
-        const std::array<const char*, 5U> input_names = {
-            "obs_history", "depth_image", "deter_in", "stoch_in",
-            "gate_open_in"};
-        const std::array<std::vector<std::int64_t>, 5U> input_shapes = {{
-            {1, static_cast<std::int64_t>(kVisionHistorySize)},
-            {1, static_cast<std::int64_t>(kVisionDepthFrames),
-                static_cast<std::int64_t>(kVisionDepthHeight),
-                static_cast<std::int64_t>(kVisionDepthWidth)},
-            {1, 2, 128}, {1, 2, 32}, {1, 2, 1}}};
-        const std::array<const char*, 6U> output_names = {
-            "actions", "deter_out", "stoch_out", "gate_open_out",
-            "raw_gate_out", "log_var_mean"};
-        const std::array<std::vector<std::int64_t>, 6U> output_shapes = {{
-            {1, 12}, {1, 2, 128}, {1, 2, 32}, {1, 2, 1}, {1, 2, 1},
-            {1, 1}}};
-        for (std::size_t index = 0U; index < input_names.size(); ++index) {
-            if (!validateTensor(*impl_->session, true, index,
-                                input_names[index], input_shapes[index],
-                                impl_->last_error)) {
-                impl_->session.reset();
-                setError(error, impl_->last_error);
-                return false;
-            }
-        }
-        for (std::size_t index = 0U; index < output_names.size(); ++index) {
-            if (!validateTensor(*impl_->session, false, index,
-                                output_names[index], output_shapes[index],
-                                impl_->last_error)) {
-                impl_->session.reset();
-                setError(error, impl_->last_error);
-                return false;
-            }
-        }
-    } catch (const Ort::Exception& exception) {
-        impl_->last_error = "failed to load vision ONNX policy: " +
-            std::string(exception.what());
-        impl_->session.reset();
+#if defined(QUADRUPED_POLICY_USE_RKNN) && QUADRUPED_POLICY_USE_RKNN
+    if (std::filesystem::path(model_path).extension() != ".rknn") {
+        impl_->last_error = "vision policy requires an .rknn model";
         setError(error, impl_->last_error);
         return false;
     }
+    std::ifstream model(model_path, std::ios::binary | std::ios::ate);
+    if (!model || model.tellg() <= 0) {
+        impl_->last_error = "failed to open vision RKNN model";
+        setError(error, impl_->last_error);
+        return false;
+    }
+    const auto model_size = static_cast<std::size_t>(model.tellg());
+    impl_->model_data.resize(model_size);
+    model.seekg(0, std::ios::beg);
+    if (!model.read(reinterpret_cast<char*>(impl_->model_data.data()),
+                    static_cast<std::streamsize>(model_size))) {
+        impl_->last_error = "failed to read vision RKNN model";
+        impl_->model_data.clear();
+        setError(error, impl_->last_error);
+        return false;
+    }
+    const int init_result = rknn_init(
+        &impl_->context, impl_->model_data.data(),
+        static_cast<std::uint32_t>(impl_->model_data.size()), 0, nullptr);
+    if (init_result < 0) {
+        impl_->last_error = "rknn_init failed for vision model with code " +
+            std::to_string(init_result);
+        impl_->model_data.clear();
+        setError(error, impl_->last_error);
+        return false;
+    }
+    impl_->initialized = true;
+    rknn_input_output_num io{};
+    if (rknn_query(impl_->context, RKNN_QUERY_IN_OUT_NUM, &io, sizeof(io)) < 0 ||
+        io.n_input != 5U || io.n_output != 6U) {
+        impl_->last_error = "vision RKNN must expose five inputs and six outputs";
+        rknn_destroy(impl_->context);
+        impl_->initialized = false;
+        setError(error, impl_->last_error);
+        return false;
+    }
+    const std::array<const char*, 5U> input_names = {
+        "obs_history", "depth_image", "deter_in", "stoch_in",
+        "gate_open_in"};
+    const std::array<std::vector<std::uint32_t>, 5U> input_shapes = {{
+        {1U, static_cast<std::uint32_t>(kVisionHistorySize)},
+        {1U, static_cast<std::uint32_t>(kVisionDepthFrames),
+            static_cast<std::uint32_t>(kVisionDepthHeight),
+            static_cast<std::uint32_t>(kVisionDepthWidth)},
+        {1U, 2U, 128U}, {1U, 2U, 32U}, {1U, 2U, 1U}}};
+    const std::array<const char*, 6U> output_names = {
+        "actions", "deter_out", "stoch_out", "gate_open_out",
+        "raw_gate_out", "log_var_mean"};
+    const std::array<std::vector<std::uint32_t>, 6U> output_shapes = {{
+        {1U, 12U}, {1U, 2U, 128U}, {1U, 2U, 32U}, {1U, 2U, 1U},
+        {1U, 2U, 1U}, {1U, 1U}}};
+    for (std::size_t index = 0U; index < input_names.size(); ++index) {
+        auto& attribute = impl_->input_attributes[index];
+        attribute.index = static_cast<std::uint32_t>(index);
+        if (rknn_query(impl_->context, RKNN_QUERY_INPUT_ATTR, &attribute,
+                       sizeof(attribute)) < 0 ||
+            !validateTensor(attribute, input_names[index], input_shapes[index],
+                            impl_->last_error)) {
+            rknn_destroy(impl_->context);
+            impl_->initialized = false;
+            setError(error, impl_->last_error);
+            return false;
+        }
+    }
+    for (std::size_t index = 0U; index < output_names.size(); ++index) {
+        rknn_tensor_attr attribute{};
+        attribute.index = static_cast<std::uint32_t>(index);
+        if (rknn_query(impl_->context, RKNN_QUERY_OUTPUT_ATTR, &attribute,
+                       sizeof(attribute)) < 0 ||
+            !validateTensor(attribute, output_names[index], output_shapes[index],
+                            impl_->last_error)) {
+            rknn_destroy(impl_->context);
+            impl_->initialized = false;
+            setError(error, impl_->last_error);
+            return false;
+        }
+    }
 #else
-    impl_->last_error = "vision policy requires the CPU ONNX Runtime backend";
+    impl_->last_error = "vision policy requires the RKNN backend";
     setError(error, impl_->last_error);
     return false;
 #endif
@@ -374,77 +425,89 @@ bool VisionPolicyRunner::tryInfer(
         setError(error, impl_->last_error);
         return false;
     }
-#if defined(QUADRUPED_POLICY_USE_ONNXRUNTIME) && QUADRUPED_POLICY_USE_ONNXRUNTIME
-    try {
-        Ort::MemoryInfo memory_info = Ort::MemoryInfo::CreateCpu(
-            OrtArenaAllocator, OrtMemTypeDefault);
-        const std::array<std::int64_t, 2U> history_shape = {
-            1, static_cast<std::int64_t>(kVisionHistorySize)};
-        const std::array<std::int64_t, 4U> depth_shape = {
-            1, static_cast<std::int64_t>(kVisionDepthFrames),
-            static_cast<std::int64_t>(kVisionDepthHeight),
-            static_cast<std::int64_t>(kVisionDepthWidth)};
-        const std::array<std::int64_t, 3U> deter_shape = {1, 2, 128};
-        const std::array<std::int64_t, 3U> stoch_shape = {1, 2, 32};
-        const std::array<std::int64_t, 3U> gate_shape = {1, 2, 1};
-        std::array<Ort::Value, 5U> inputs = {
-            Ort::Value::CreateTensor<float>(
-                memory_info, const_cast<float*>(observation_history.data()),
-                observation_history.size(), history_shape.data(),
-                history_shape.size()),
-            Ort::Value::CreateTensor<float>(
-                memory_info, const_cast<float*>(depth_image.data()),
-                depth_image.size(), depth_shape.data(), depth_shape.size()),
-            Ort::Value::CreateTensor<float>(
-                memory_info, impl_->deter.data(), impl_->deter.size(),
-                deter_shape.data(), deter_shape.size()),
-            Ort::Value::CreateTensor<float>(
-                memory_info, impl_->stoch.data(), impl_->stoch.size(),
-                stoch_shape.data(), stoch_shape.size()),
-            Ort::Value::CreateTensor<float>(
-                memory_info, impl_->gate.data(), impl_->gate.size(),
-                gate_shape.data(), gate_shape.size())};
-        const std::array<const char*, 5U> input_names = {
-            "obs_history", "depth_image", "deter_in", "stoch_in",
-            "gate_open_in"};
-        const std::array<const char*, 6U> output_names = {
-            "actions", "deter_out", "stoch_out", "gate_open_out",
-            "raw_gate_out", "log_var_mean"};
-        auto outputs = impl_->session->Run(
-            Ort::RunOptions{nullptr}, input_names.data(), inputs.data(),
-            inputs.size(), output_names.data(), output_names.size());
-        const float* actions = outputs[0].GetTensorData<float>();
-        const float* deter = outputs[1].GetTensorData<float>();
-        const float* stoch = outputs[2].GetTensorData<float>();
-        const float* gate = outputs[3].GetTensorData<float>();
-        const float* raw_gate = outputs[4].GetTensorData<float>();
-        const float* log_var = outputs[5].GetTensorData<float>();
-        std::copy(actions, actions + action.size(), action.begin());
-        std::copy(deter, deter + impl_->deter.size(), impl_->deter.begin());
-        std::copy(stoch, stoch + impl_->stoch.size(), impl_->stoch.begin());
-        std::copy(gate, gate + impl_->gate.size(), impl_->gate.begin());
-        if (!allFinite(action) || !finiteArray(impl_->deter) ||
-            !finiteArray(impl_->stoch) || !finiteArray(impl_->gate) ||
-            !std::isfinite(static_cast<double>(log_var[0]))) {
-            impl_->last_error = "vision policy produced a non-finite output";
-            setError(error, impl_->last_error);
-            return false;
-        }
-        if (telemetry != nullptr) {
-            std::copy(raw_gate, raw_gate + telemetry->raw_gate.size(),
-                      telemetry->raw_gate.begin());
-            std::copy(gate, gate + telemetry->gate_open.size(),
-                      telemetry->gate_open.begin());
+#if defined(QUADRUPED_POLICY_USE_RKNN) && QUADRUPED_POLICY_USE_RKNN
+    std::array<rknn_input, 5U> inputs{};
+    const std::array<void*, 5U> input_buffers = {
+        const_cast<float*>(observation_history.data()),
+        const_cast<float*>(depth_image.data()), impl_->deter.data(),
+        impl_->stoch.data(), impl_->gate.data()};
+    const std::array<std::size_t, 5U> input_sizes = {
+        observation_history.size(), depth_image.size(), impl_->deter.size(),
+        impl_->stoch.size(), impl_->gate.size()};
+    for (std::size_t index = 0U; index < inputs.size(); ++index) {
+        inputs[index].index = static_cast<std::uint32_t>(index);
+        inputs[index].buf = input_buffers[index];
+        inputs[index].size = static_cast<std::uint32_t>(
+            input_sizes[index] * sizeof(float));
+        inputs[index].type = RKNN_TENSOR_FLOAT32;
+        inputs[index].fmt = impl_->input_attributes[index].fmt;
+        inputs[index].pass_through = 0U;
+    }
+    int result = rknn_inputs_set(impl_->context, inputs.size(), inputs.data());
+    if (result >= 0) {
+        result = rknn_run(impl_->context, nullptr);
+    }
+    if (result < 0) {
+        impl_->last_error = "vision RKNN inference failed with code " +
+            std::to_string(result);
+        setError(error, impl_->last_error);
+        return false;
+    }
+    std::array<rknn_output, 6U> outputs{};
+    for (std::size_t index = 0U; index < outputs.size(); ++index) {
+        outputs[index].index = static_cast<std::uint32_t>(index);
+        outputs[index].want_float = 1U;
+    }
+    result = rknn_outputs_get(impl_->context, outputs.size(), outputs.data(),
+                              nullptr);
+    if (result < 0) {
+        impl_->last_error = "vision RKNN output retrieval failed with code " +
+            std::to_string(result);
+        setError(error, impl_->last_error);
+        return false;
+    }
+    const auto output_valid = [](const rknn_output& output,
+                                 const std::size_t elements) {
+        return output.buf != nullptr && output.size >= elements * sizeof(float);
+    };
+    bool valid = output_valid(outputs[0], action.size()) &&
+        output_valid(outputs[1], impl_->deter.size()) &&
+        output_valid(outputs[2], impl_->stoch.size()) &&
+        output_valid(outputs[3], impl_->gate.size()) &&
+        output_valid(outputs[4], kGateSize) && output_valid(outputs[5], 1U);
+    if (valid) {
+        std::memcpy(action.data(), outputs[0].buf, action.size() * sizeof(float));
+        std::memcpy(impl_->deter.data(), outputs[1].buf,
+                    impl_->deter.size() * sizeof(float));
+        std::memcpy(impl_->stoch.data(), outputs[2].buf,
+                    impl_->stoch.size() * sizeof(float));
+        std::memcpy(impl_->gate.data(), outputs[3].buf,
+                    impl_->gate.size() * sizeof(float));
+        const auto* raw_gate = static_cast<const float*>(outputs[4].buf);
+        const auto* log_var = static_cast<const float*>(outputs[5].buf);
+        valid = allFinite(action) && finiteArray(impl_->deter) &&
+            finiteArray(impl_->stoch) && finiteArray(impl_->gate) &&
+            finiteValues(raw_gate, kGateSize) && std::isfinite(log_var[0]);
+        if (valid && telemetry != nullptr) {
+            std::copy_n(raw_gate, telemetry->raw_gate.size(),
+                        telemetry->raw_gate.begin());
+            std::copy_n(impl_->gate.data(), telemetry->gate_open.size(),
+                        telemetry->gate_open.begin());
             telemetry->log_var_mean = log_var[0];
         }
-    } catch (const Ort::Exception& exception) {
-        impl_->last_error = "vision ONNX inference failed: " +
-            std::string(exception.what());
+    }
+    const int release_result = rknn_outputs_release(
+        impl_->context, outputs.size(), outputs.data());
+    if (!valid || release_result < 0) {
+        impl_->last_error = !valid
+            ? "vision RKNN output is invalid or non-finite"
+            : "vision RKNN output release failed with code " +
+                std::to_string(release_result);
         setError(error, impl_->last_error);
         return false;
     }
 #else
-    impl_->last_error = "vision policy requires the CPU ONNX Runtime backend";
+    impl_->last_error = "vision policy requires the RKNN backend";
     setError(error, impl_->last_error);
     return false;
 #endif

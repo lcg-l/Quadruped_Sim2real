@@ -16,9 +16,15 @@ SOURCE_MODEL_SUFFIX=".onnx"
 SOURCE_REFERENCE_PREFIX="ri4438_"
 SOURCE_REFERENCE_SUFFIX=".npz"
 REFERENCE_CSV_SUFFIX="_reference.csv"
-ACTION_ONLY_SUFFIX="_action.onnx"
 RKNN_SUFFIX=".rknn"
-METADATA_SUFFIX="_metadata.yaml"
+TEMP_DIR=""
+
+cleanup() {
+  if [[ -n "$TEMP_DIR" && -d "$TEMP_DIR" ]]; then
+    rm -rf -- "$TEMP_DIR"
+  fi
+}
+trap cleanup EXIT INT TERM
 
 resolve_path() {
   local path="$1"
@@ -74,6 +80,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 POLICY_DIR="$(resolve_path "$POLICY_DIR")"
+TEMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/flip_convert.XXXXXX")"
 
 CONVERSION_STATUS=0
 DRY_RUN=0
@@ -89,6 +96,11 @@ for direction in "${DIRECTIONS[@]}"; do
   onnx_path="$POLICY_DIR/${direction}${SOURCE_MODEL_SUFFIX}"
   input_path="$POLICY_DIR/${SOURCE_REFERENCE_PREFIX}${direction}${SOURCE_REFERENCE_SUFFIX}"
   output_path="$POLICY_DIR/${direction}${REFERENCE_CSV_SUFFIX}"
+  action_path="$TEMP_DIR/${direction}_action.onnx"
+  metadata_path="$TEMP_DIR/${direction}_metadata.yaml"
+  if [[ -f "$POLICY_DIR/${direction}_action.onnx" ]]; then
+    rm -- "$POLICY_DIR/${direction}_action.onnx"
+  fi
 
   if [[ ! -f "$input_path" ]]; then
     echo "WARNING: missing reference NPZ, skipping direction: $input_path" >&2
@@ -126,9 +138,9 @@ for direction in "${DIRECTIONS[@]}"; do
     --onnx "$onnx_path" \
     --npz "$input_path" \
     --reference-csv "$output_path" \
-    --action-only-onnx "$POLICY_DIR/${direction}${ACTION_ONLY_SUFFIX}" \
+    --action-only-onnx "$action_path" \
     --rknn "$POLICY_DIR/${direction}${RKNN_SUFFIX}" \
-    --metadata "$POLICY_DIR/${direction}${METADATA_SUFFIX}" \
+    --metadata "$metadata_path" \
     "${FORWARD_ARGS[@]}"; then
     echo "WARNING: failed to convert flip model, skipping direction: $direction_name" >&2
     CONVERSION_STATUS=1

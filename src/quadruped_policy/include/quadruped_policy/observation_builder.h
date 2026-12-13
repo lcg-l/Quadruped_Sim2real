@@ -8,7 +8,7 @@
 namespace quadruped_policy
 {
 
-// 严格按照 RI-4530 SuperMimic 环境合同构造策略观测帧。此类不归一化、不裁剪，也不添加训练噪声；导出的 ONNX 图自带观测归一化。
+// 严格按照 RI-4530 SuperMimic 环境合同构造策略观测帧。此类不归一化、不裁剪，也不添加训练噪声；转换后的 RKNN 图包含观测归一化。
 class ObservationBuilder
 {
 public:

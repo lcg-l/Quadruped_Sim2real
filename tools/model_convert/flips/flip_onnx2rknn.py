@@ -263,6 +263,7 @@ def _build_metadata(
 
 def main() -> int:
     args = parse_args()
+    action_path: Path | None = None
     try:
         if args.max_abs_tolerance <= 0.0 or args.mean_abs_tolerance <= 0.0:
             raise ContractError("parity tolerances must be positive")
@@ -354,9 +355,9 @@ def main() -> int:
         if not args.skip_cpu_parity:
             print(f"ONNX action parity: max_abs_error={action_parity['max_abs_error']:.8g}, mean_abs_error={action_parity['mean_abs_error']:.8g}")
         print(f"RKNN simulator parity: max_abs_error={parity['max_abs_error']:.8g}, mean_abs_error={parity['mean_abs_error']:.8g}")
-        print(f"Published action-only ONNX: {action_path}")
         print(f"Published RKNN: {rknn_path}")
         print(f"Published metadata: {metadata_path}")
+        print(f"Cleaned intermediate action-only ONNX: {action_path}")
         print("Board runtime verification remains required on the RK3588 target")
         return 0
     except ContractError as exc:
@@ -365,6 +366,9 @@ def main() -> int:
     except KeyboardInterrupt:
         print("ERROR: interrupted", file=sys.stderr)
         return 130
+    finally:
+        if action_path is not None and not args.dry_run:
+            action_path.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":

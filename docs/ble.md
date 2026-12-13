@@ -91,14 +91,14 @@ IP:192.168.1.20
 
 ```bash
 ./scripts/build.sh
-./scripts/deploy.sh cpu control_input:=ble
+./scripts/deploy.sh control_input:=ble
 sudo ./scripts/ble_start.sh
 ```
 
 systemd 安装：
 
 ```bash
-./scripts/service_manager.sh install -cpu --ble
+./scripts/service_manager.sh install --ble
 ./scripts/ble_service_manager.sh install
 ./scripts/service_manager.sh start
 ./scripts/ble_service_manager.sh start

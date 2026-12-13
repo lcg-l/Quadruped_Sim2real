@@ -1,7 +1,7 @@
 # quadruped_deploy（ROS 2 Humble）
 
 `quadruped_deploy_node` 是 RI-4530/RI-5036 真机的唯一高层部署节点，保持 ROS 2
-Humble/ament 接口，运行 1 kHz 电机目标循环、50 Hz SuperMimic 策略循环、50 Hz Flip Tracking ONNX 循环和 50 Hz 安全监视循环。
+Humble/ament 接口，运行 1 kHz 电机目标循环、50 Hz SuperMimic 策略循环、50 Hz Flip Tracking RKNN 循环和 50 Hz 安全监视循环。
 
 ## FSM 操作
 
@@ -13,25 +13,24 @@ Humble/ament 接口，运行 1 kHz 电机目标循环、50 Hz SuperMimic 策略�
 策略包提供单帧 47 维、五帧 `frame_major_oldest_first` 历史（235 维）和 12 维动作输出。部署节点
 不做旧 observation scale 或二次归一化，动作使用
 `default_joint + action * [0.25, 0.5, 0.5] x 4`。模型和 metadata 路径由
-`deploy_ri_4530.launch.py` 注入；源码入口可用 `./scripts/deploy.sh cpu` 或
-`./scripts/deploy.sh npu` 选择 `policy.onnx` 或 `policy.rknn`。模型不存在、
+`deploy_ri_4530.launch.py` 注入；源码入口 `./scripts/deploy.sh` 默认并且只使用 RKNN/NPU。模型不存在、
 形状错误或 metadata 不匹配时节点仍可启动到非 RL 状态，`START` 不会开始站立。左右打滚模型
-位于 `robot/<robot_name>/policy/rolls/{left,right}.onnx`，普通 `LB`、`RB` 在 `TROT` 中分别触发
-左打滚和右打滚；两个模型固定使用 CPU ONNX Runtime，不受 TROT 的 CPU/NPU 后端选择影响。
+位于 `robot/<robot_name>/policy/rolls/{left,right}.rknn`，普通 `LB`、`RB` 在 `TROT` 中分别触发
+左打滚和右打滚；两个模型均使用 RKNN/NPU。
 
 Flip 是独立策略，不使用上述 235 维合同。其运行模型为
 Flip tracking 策略按方向放在
 `robot/<robot_name>/policy/flips/`：四个方向统一使用根目录下的
-`backflip.onnx`、`frontflip.onnx`、`leftflip.onnx`、`rightflip.onnx`。
-输入为 `float32 [1,69]`，输出为 `float32 [1,12]`，参考轨迹从 ONNX 内嵌输出读取，
-运行频率为 50 Hz。`npz/` 目录中的文件是训练源，不是运行时输入。
+`backflip.rknn`、`frontflip.rknn`、`leftflip.rknn`、`rightflip.rknn`，并读取对应参考轨迹 CSV。
+输入为 `float32 [1,69]`，输出为 `float32 [1,12]`，参考轨迹从对应 CSV 读取，
+运行频率为 50 Hz。`npz/` 目录中的文件只用于转换，不是运行时输入。
 TROT 模式中的方向请求为：`Y` 前空翻、`X` 左空翻、`B` 右空翻、`A` 后空翻。
 所有动作只能从 TROT 进入。空翻、打滚和起身执行期间忽略动作切换按键；HANDSTAND 和
 INVERTED 只接受各自组合键切回 TROT。所有带电状态均接受 BACK 进入受控趴下，Center/HOME
 始终进入故障停止流程。
 Flip 的时序、张量形状、动作缩放、Kp/Kd 和力矩上限由同目录的 `config.yaml`、参考数据和
-实际模型接口共同决定。运行时不校验 Flip ONNX 的嵌入元数据、哈希或导出来源，只要求必需输入、
-动作和参考输出的名称、类型与形状可执行；部署节点不再维护第二份 Flip 数值参数。启用观测日志时，
+实际模型接口共同决定。运行时校验 RKNN 动作模型的输入输出元素数，并校验参考 CSV 的帧号、时间戳
+和数值有效性；部署节点不再维护第二份 Flip 数值参数。启用观测日志时，
 每次 Flip 还会在 `obs_logging/save_path` 写入 `flip-*.csv`，包含实际 69 维输入、12 维原始动作、
 参考帧、真实反馈和目标角，用于逐帧复现部署行为。
 
