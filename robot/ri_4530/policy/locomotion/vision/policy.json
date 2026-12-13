@@ -1,0 +1,361 @@
+{
+  "robot": "ri_4438",
+  "algorithm": "proof_depth_student_s1_m1",
+  "observation_layout": [
+    {
+      "name": "base_angular_velocity_body",
+      "width": 3
+    },
+    {
+      "name": "projected_gravity_body",
+      "width": 3
+    },
+    {
+      "name": "velocity_command_body_xy_body_yaw",
+      "width": 3
+    },
+    {
+      "name": "joint_position_offset_with_encoder_bias",
+      "width": 12
+    },
+    {
+      "name": "joint_velocity",
+      "width": 12
+    },
+    {
+      "name": "previous_unscaled_action",
+      "width": 12
+    }
+  ],
+  "joint_names": [
+    "FL_hip_joint",
+    "FL_thigh_joint",
+    "FL_calf_joint",
+    "FR_hip_joint",
+    "FR_thigh_joint",
+    "FR_calf_joint",
+    "RL_hip_joint",
+    "RL_thigh_joint",
+    "RL_calf_joint",
+    "RR_hip_joint",
+    "RR_thigh_joint",
+    "RR_calf_joint"
+  ],
+  "action_joint_names": [
+    "FL_hip_joint",
+    "FL_thigh_joint",
+    "FL_calf_joint",
+    "FR_hip_joint",
+    "FR_thigh_joint",
+    "FR_calf_joint",
+    "RL_hip_joint",
+    "RL_thigh_joint",
+    "RL_calf_joint",
+    "RR_hip_joint",
+    "RR_thigh_joint",
+    "RR_calf_joint"
+  ],
+  "default_joint_positions": [
+    0.0,
+    0.9,
+    -1.8,
+    0.0,
+    0.9,
+    -1.8,
+    0.0,
+    0.9,
+    -1.8,
+    0.0,
+    0.9,
+    -1.8
+  ],
+  "action_scales": [
+    0.25,
+    0.5,
+    0.5,
+    0.25,
+    0.5,
+    0.5,
+    0.25,
+    0.5,
+    0.5,
+    0.25,
+    0.5,
+    0.5
+  ],
+  "joint_target_formula": "default_joint_positions + actions * action_scales",
+  "joint_target_coordinate": "encoder",
+  "simulation_physical_target_formula": "default_joint_positions + actions * action_scales - encoder_bias",
+  "control_dt_seconds": 0.02,
+  "command_frame": "body_xy_body_yaw",
+  "observation_semantics": "proprioceptive_history_and_dual_frame_depth_10hz",
+  "reference_commit": "2cc6875",
+  "depth_camera": {
+    "delay_range": [
+      0,
+      1
+    ],
+    "extrinsic_pitch_deg": [
+      -6.0,
+      6.0
+    ],
+    "extrinsic_pos_range": [
+      -0.008,
+      0.008
+    ],
+    "extrinsic_roll_yaw_deg": [
+      -2.0,
+      2.0
+    ],
+    "height": 27,
+    "hfov_deg": 87.0,
+    "history_length": 4,
+    "history_skip_frames": 2,
+    "max_distance": 2.0,
+    "num_output_frames": 2,
+    "pitch_deg": 28.0,
+    "pos": [
+      0.174,
+      0.0,
+      0.041
+    ],
+    "update_period": 0.05,
+    "vfov_deg": 58.0,
+    "width": 48
+  },
+  "depth_noise": {
+    "blur_kernel": 3,
+    "blur_sigma": 1.0,
+    "crop": [
+      2,
+      2,
+      2,
+      2
+    ],
+    "depth_range": [
+      0.1,
+      2.0
+    ],
+    "side_mask_duration": [
+      2,
+      10
+    ],
+    "side_mask_sides": [
+      "left",
+      "right"
+    ],
+    "side_mask_start_prob": 0.02,
+    "side_mask_values": [
+      0.0,
+      1.0
+    ],
+    "side_mask_width": [
+      0,
+      8
+    ],
+    "sparse_artifact_prob": 0.0001,
+    "sparse_artifact_size": [
+      2.0,
+      0.5
+    ],
+    "sparse_artifact_values": [
+      0.0,
+      1.0
+    ]
+  },
+  "depth_corruption_train": {
+    "duration_range": [
+      2,
+      100
+    ],
+    "enabled": true,
+    "full_frame_prob": 0.5,
+    "full_frame_values": [
+      0.0,
+      1.0
+    ],
+    "sparkle_prob": 0.0,
+    "start_prob": 0.01,
+    "stripe_prob": 0.0,
+    "strong_artifact_max_blocks": 3,
+    "strong_artifact_prob": 0.2,
+    "strong_artifact_prob_px": 0.01,
+    "strong_artifact_size": [
+      8.0,
+      2.0
+    ],
+    "strong_artifact_values": [
+      0.0,
+      1.0
+    ],
+    "strong_noise_prob": 0.3,
+    "strong_noise_std": [
+      0.15,
+      0.45
+    ]
+  },
+  "format": "proof_depth_student_policy_v1",
+  "model_id": "proof_depth_student_v1",
+  "iteration": 2000,
+  "observation_dim": 45,
+  "history_length": 10,
+  "action_dim": 12,
+  "history_order": "frame_major_oldest_first",
+  "encoder_history_order": "term_major_oldest_first",
+  "history_reset": "repeat_initial_frame",
+  "depth_frame_order": "oldest_first_10hz",
+  "gate_open_dtype": "float32",
+  "export_network_precision": "fp32",
+  "architecture": {
+    "equivariance": "S1_left_right_reflection_C2_2B",
+    "memory": "M1_corrected_deterministic_rssm_full_tanh_range",
+    "cnn_channels": [
+      4,
+      1
+    ],
+    "cnn_proj_hidden": [
+      128
+    ],
+    "cnn_proj_out": 64,
+    "rssm_deter_dim": 128,
+    "rssm_stoch_dim": 32,
+    "gate_thresholds": [
+      0.5,
+      0.8
+    ],
+    "log_var_clip": [
+      -8.0,
+      5.0
+    ]
+  },
+  "exports": {
+    "depth_encoder": {
+      "inputs": {
+        "depth_image": [
+          null,
+          2,
+          23,
+          44
+        ]
+      },
+      "outputs": {
+        "depth_image_latent": [
+          null,
+          128
+        ]
+      }
+    },
+    "actor": {
+      "inputs": {
+        "obs": [
+          null,
+          578
+        ],
+        "deter_in": [
+          null,
+          2,
+          128
+        ],
+        "stoch_in": [
+          null,
+          2,
+          32
+        ],
+        "gate_open_in": [
+          null,
+          2,
+          1
+        ]
+      },
+      "outputs": {
+        "actions": [
+          null,
+          12
+        ],
+        "deter_out": [
+          null,
+          2,
+          128
+        ],
+        "stoch_out": [
+          null,
+          2,
+          32
+        ],
+        "gate_open_out": [
+          null,
+          2,
+          1
+        ],
+        "raw_gate_out": [
+          null,
+          2,
+          1
+        ],
+        "log_var_mean": [
+          null,
+          1
+        ]
+      }
+    },
+    "policy": {
+      "inputs": {
+        "obs_history": [
+          null,
+          450
+        ],
+        "depth_image": [
+          null,
+          2,
+          23,
+          44
+        ],
+        "deter_in": [
+          null,
+          2,
+          128
+        ],
+        "stoch_in": [
+          null,
+          2,
+          32
+        ],
+        "gate_open_in": [
+          null,
+          2,
+          1
+        ]
+      },
+      "outputs": {
+        "actions": [
+          null,
+          12
+        ],
+        "deter_out": [
+          null,
+          2,
+          128
+        ],
+        "stoch_out": [
+          null,
+          2,
+          32
+        ],
+        "gate_open_out": [
+          null,
+          2,
+          1
+        ],
+        "raw_gate_out": [
+          null,
+          2,
+          1
+        ],
+        "log_var_mean": [
+          null,
+          1
+        ]
+      }
+    }
+  }
+}

@@ -18,9 +18,11 @@
   <depend>quadruped_fsm</depend>
   <depend>quadruped_common</depend>
   <depend>yesense_imu</depend>
+  <depend>opencv4</depend>
   <exec_depend>quadruped_config</exec_depend>
   <exec_depend>rclpy</exec_depend>
   <exec_depend>rcl_interfaces</exec_depend>
+  <exec_depend>realsense2_camera</exec_depend>
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>
   <exec_depend>ament_index_python</exec_depend>

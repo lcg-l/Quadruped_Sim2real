@@ -6,6 +6,7 @@
   <maintainer email="dev@example.com">dev</maintainer>
   <license>MIT</license>
   <buildtool_depend>ament_cmake</buildtool_depend>
+  <depend>yaml-cpp</depend>
   <depend>rknn_runtime</depend>
   <depend>onnx_runtime</depend>
   <export><build_type>ament_cmake</build_type></export>

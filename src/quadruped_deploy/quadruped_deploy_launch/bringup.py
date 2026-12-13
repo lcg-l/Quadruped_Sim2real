@@ -2,14 +2,35 @@
 import os
 from pathlib import Path
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, EmitEvent, OpaqueFunction, RegisterEventHandler
+from launch.actions import (DeclareLaunchArgument, EmitEvent,
+                            IncludeLaunchDescription, LogInfo, OpaqueFunction,
+                            RegisterEventHandler)
 from launch.event_handlers import OnProcessExit
 from launch.events import Shutdown
+from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
+from ament_index_python.packages import PackageNotFoundError, get_package_share_directory
 from quadruped_config import boolean, load_parameters, read_yaml, resolve_robot_paths
+
+
+def d435i_connected(sysfs_root='/sys/bus/usb/devices'):
+    """Return true when Linux USB sysfs identifies an Intel RealSense D435i."""
+    root = Path(sysfs_root)
+    if not root.is_dir():
+        return False
+    for product_path in root.glob('*/product'):
+        try:
+            product = product_path.read_text(encoding='utf-8', errors='ignore').strip().lower()
+            vendor_path = product_path.parent / 'idVendor'
+            vendor = vendor_path.read_text(encoding='ascii').strip().lower()
+        except OSError:
+            continue
+        if vendor == '8086' and '435i' in product:
+            return True
+    return False
 
 
 def make_launch(mode):
@@ -54,6 +75,9 @@ def make_launch(mode):
             'obs_logging_save_path': os.path.expanduser('~/sim2real_logs'),
             'obs_logging_max_storage_gb': '0.5',
             'control_input': 'physical',
+            'vision_policy': 'auto',
+            'vision_depth_topic': '/camera/camera/depth/image_rect_raw',
+            'vision_depth_timeout_sec': '0.25',
         })
     elif mode == 'feedback':
         defaults.update(print_rate_hz='2.0', query_rate_hz='50.0', startup_timeout_s='3.0', once='false')
@@ -68,6 +92,12 @@ def make_launch(mode):
             values['hardware_config_path'] = str(robot_paths.hardware)
         if mode == 'deploy':
             values['software_config_path'] = str(robot_paths.software)
+            vision_mode = values['vision_policy'].lower()
+            if vision_mode not in ('auto', 'on', 'off'):
+                raise ValueError('vision_policy must be auto, on or off: ' + values['vision_policy'])
+            values['vision_policy_enabled'] = (
+                d435i_connected() if vision_mode == 'auto' else vision_mode == 'on'
+            )
             values['policy_config_path'] = str(robot_paths.root / 'policy' / 'locomotion' / 'trot' / 'config.yaml')
             if values['roll_policy_config_path'] == '':
                 values['roll_policy_config_path'] = str(robot_paths.roll_policy)
@@ -88,6 +118,9 @@ def make_launch(mode):
             values['inverted_policy_model_path'] = str(robot_paths.root / 'policy' / 'locomotion' / 'inverted' / 'policy.onnx')
             values['flip_policy_model_path'] = str(robot_paths.root / 'policy' / 'flips' / 'backflip.onnx')
             values['flip_reference_path'] = ''
+            vision_dir = robot_paths.root / 'policy' / 'locomotion' / 'vision'
+            values['vision_policy_model_path'] = str(vision_dir / 'policy.onnx')
+            values['vision_policy_metadata_path'] = str(vision_dir / 'policy.json')
         values['config_root'] = str(Path(values['config_root']))
         values['robot_root'] = str(Path(values['robot_root']))
         if mode == 'deploy':
@@ -141,6 +174,37 @@ def make_launch(mode):
             joy = load_parameters(values['joy_config_path'])
             node('quadruped_deploy', 'joystick_adapter.py', {**joy, **devices}, name='joy_teleop')
         if mode == 'deploy':
+            if values['vision_policy_enabled']:
+                if not Path(values['vision_policy_model_path']).is_file() or not Path(values['vision_policy_metadata_path']).is_file():
+                    raise ValueError(
+                        'D435i detected but visual policy artifacts are missing: ' +
+                        str(Path(values['vision_policy_model_path']).parent)
+                    )
+                try:
+                    realsense_share = get_package_share_directory('realsense2_camera')
+                except PackageNotFoundError as exception:
+                    raise ValueError(
+                        'D435i detected but ROS 2 package realsense2_camera is not installed'
+                    ) from exception
+                actions.append(LogInfo(msg='D435i detected: using the CPU visual locomotion policy; other policies keep their configured backend'))
+                actions.append(IncludeLaunchDescription(
+                    PythonLaunchDescriptionSource(
+                        str(Path(realsense_share) / 'launch' / 'rs_launch.py')),
+                    launch_arguments={
+                        'camera_name': 'camera',
+                        'camera_namespace': 'camera',
+                        'enable_depth': 'true',
+                        'enable_color': 'false',
+                        'enable_infra1': 'false',
+                        'enable_infra2': 'false',
+                        'enable_gyro': 'false',
+                        'enable_accel': 'false',
+                        'depth_module.depth_profile': '424x240x30',
+                        'align_depth.enable': 'false',
+                        'pointcloud.enable': 'false',
+                    }.items()))
+            else:
+                actions.append(LogInfo(msg='D435i not detected: using the existing blind locomotion policy'))
             node('yesense_imu', 'yesense_imu_node', devices, name='yesense_imu_node',
                  respawn=True, respawn_delay=3.0)
             params = {**devices, **load_parameters(values['common_hardware_config_path'],
@@ -154,6 +218,12 @@ def make_launch(mode):
             params['inverted_enabled'] = values['policy_backend'] == 'cpu'
             params['flip_policy_config_path'] = values['flip_policy_config_path']
             params.update({
+                'vision_policy.enabled': values['vision_policy_enabled'],
+                'vision_policy.model_path': values['vision_policy_model_path'],
+                'vision_policy.metadata_path': values['vision_policy_metadata_path'],
+                'vision_policy.source_robot': 'ri_4438',
+                'vision_policy.depth_topic': values['vision_depth_topic'],
+                'vision_policy.depth_timeout_sec': float(values['vision_depth_timeout_sec']),
                 'front_flip_enabled': boolean(values['front_flip_enabled']),
                 'onnx_flips_enabled': boolean(values['onnx_flips_enabled']),
                 'obs_logging.enabled': boolean(values['obs_logging_enabled']),

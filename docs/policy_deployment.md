@@ -31,6 +31,18 @@ robot/<robot>/policy/flips/
 
 ## 2. Locomotion/SuperMimic 模型
 
+RI-4530 的视觉 locomotion 工件位于：
+
+```text
+robot/ri_4530/policy/locomotion/vision/
+  policy.onnx
+  policy.json
+```
+
+`policy.json` 是视觉 runner 的运行时合同。启动时会校验训练机器人、关节顺序、默认姿态、动作缩放，
+以及五个输入和六个输出的名称与形状。视觉模型只替换正常 TROT 的 locomotion 策略；起身、翻滚、
+倒立等状态仍使用各自已有策略。相机不存在时，launch 不加载该模型，原盲走模型路径和后端保持不变。
+
 入口脚本：
 
 ```bash

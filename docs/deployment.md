@@ -37,6 +37,7 @@ source install/setup.bash
 4. 使用反馈脚本检查 12 个电机状态。
 5. 检查 locomotion 与 Flip 的模型、配置和参考文件。
 6. 在目标板确认 RKNN Runtime、驱动和模型加载。
+7. 使用视觉策略时，确认 D435i 深度话题持续发布、画面方向与深度单位正确，并核对相机安装外参。
 
 电机反馈检查：
 
@@ -62,6 +63,29 @@ source install/setup.bash
 ```
 
 CPU 方式要求构建时启用工作区的 `onnx_runtime` ROS 包；后端不会在加载失败时静默切换到另一种方式。
+
+### D435i 视觉策略自动选择
+
+`deploy.launch.py` 默认使用 `vision_policy:=auto`：
+
+- Linux USB 设备中检测到 Intel RealSense D435i 时，启动 `realsense2_camera`，将 locomotion/RL
+  切换到 `robot/<robot>/policy/locomotion/vision/policy.onnx`，该模型独立使用 CPU ONNX Runtime；
+- 未检测到 D435i 时，不启动相机节点，继续使用启动参数指定的现有盲走模型；
+- 视觉模式下只有收到新鲜的 `/camera/camera/depth/image_rect_raw` 后才允许进入 TROT；运行中深度流
+  超时会触发停止保护。
+
+可显式覆盖自动选择：
+
+```bash
+./scripts/deploy.sh npu vision_policy:=off  # 即使连接相机也使用盲走模型
+./scripts/deploy.sh cpu vision_policy:=on   # 要求相机和视觉模型必须可用
+```
+
+视觉模型按元数据要求使用两帧约 `100 ms` 间隔的平面深度，预处理为 `2 x 23 x 44`。当前模型的
+名义相机外参是机身坐标前方 `0.174 m`、上方 `0.041 m`、下俯 `28°`；实机安装偏差应控制在训练
+随机化范围内。视觉模式还要求安装 ROS 2 包 `realsense2_camera`。
+
+启动命令中的 `cpu|npu` 仍控制起身、倒立等已有策略的后端，不会被视觉模型自动改写。
 
 这里的后端选择只作用于 locomotion/SuperMimic 策略：
 

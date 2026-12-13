@@ -2,6 +2,7 @@
 
 #include <quadruped_common/parameters.h>
 #include <sensor_msgs/msg/imu.hpp>
+#include <sensor_msgs/msg/image.hpp>
 #include <sensor_msgs/msg/joint_state.hpp>
 #include <geometry_msgs/msg/twist.hpp>
 #include <sim2real_msg/msg/joy.hpp>
@@ -17,10 +18,12 @@
 #include <quadruped_policy/policy_profile.h>
 #include <quadruped_policy/policy_types.h>
 #include <quadruped_policy/rknn_policy_runner.h>
+#include <quadruped_policy/vision_policy_runner.h>
 #include <quadruped_flip_policy/flip_rknn_policy_runner.h>
 
 #include "quadruped_deploy/robot_backend.h"
 #include "quadruped_deploy/command_limiter.h"
+#include "quadruped_deploy/depth_preprocessor.h"
 #include "quadruped_deploy/obs_recorder.h"
 #include "quadruped_deploy/observation_synchronizer.h"
 #include "quadruped_deploy/safety_monitor.h"
@@ -199,6 +202,12 @@ struct DeployConfig
     bool board_runtime_verified{false};
     bool cpu_runtime_verified{false};
     std::string policy_backend{"npu"};
+    bool vision_policy_enabled{false};
+    std::string vision_policy_model_path;
+    std::string vision_policy_metadata_path;
+    std::string vision_policy_source_robot{"ri_4438"};
+    std::string vision_depth_topic{"/camera/camera/depth/image_rect_raw"};
+    double vision_depth_timeout{0.25};
     JointArray default_joint_position{0.0, 0.9, -1.8, 0.0, 0.9, -1.8,
                                      0.0, 0.9, -1.8, 0.0, 0.9, -1.8};
     JointArray action_scale{0.25, 0.5, 0.5, 0.25, 0.5, 0.5,
@@ -323,6 +332,18 @@ struct DeployConfig
                  cpu_runtime_verified, cpu_runtime_verified);
         quadruped_common::param(nh, "policy_backend", policy_backend,
                  policy_backend);
+        quadruped_common::param(nh, "vision_policy/enabled", vision_policy_enabled,
+                 vision_policy_enabled);
+        quadruped_common::param(nh, "vision_policy/model_path",
+                 vision_policy_model_path, vision_policy_model_path);
+        quadruped_common::param(nh, "vision_policy/metadata_path",
+                 vision_policy_metadata_path, vision_policy_metadata_path);
+        quadruped_common::param(nh, "vision_policy/source_robot",
+                 vision_policy_source_robot, vision_policy_source_robot);
+        quadruped_common::param(nh, "vision_policy/depth_topic",
+                 vision_depth_topic, vision_depth_topic);
+        quadruped_common::param(nh, "vision_policy/depth_timeout_sec",
+                 vision_depth_timeout, vision_depth_timeout);
         std::transform(policy_backend.begin(), policy_backend.end(),
                        policy_backend.begin(), [](const unsigned char value) {
                            return static_cast<char>(std::tolower(value));
@@ -330,6 +351,15 @@ struct DeployConfig
         if (policy_backend != "cpu" && policy_backend != "npu") {
             RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"),
                          "[Config] policy_backend must be cpu or npu");
+            return false;
+        }
+        if (vision_policy_enabled &&
+            (vision_policy_model_path.empty() || vision_policy_metadata_path.empty() ||
+             vision_policy_source_robot.empty() || vision_depth_topic.empty() ||
+             !std::isfinite(vision_depth_timeout) ||
+             vision_depth_timeout <= 0.0)) {
+            RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"),
+                         "[Config] vision policy requires model/metadata paths, source robot, depth topic and a positive timeout");
             return false;
         }
         std::vector<double> default_joint_position_values(default_joint_position.begin(),
@@ -476,7 +506,9 @@ struct DeployConfig
             !std::isfinite(get_up_upright_confirm_seconds) || get_up_upright_confirm_seconds <= 0.0 ||
             !std::isfinite(get_up_angular_speed_threshold) || get_up_angular_speed_threshold <= 0.0 ||
             stop_repetitions_param <= 0 || !std::isfinite(joystick_timeout) ||
-            joystick_timeout <= 0.0 || !std::isfinite(max_kp) || max_kp <= 0.0 ||
+            joystick_timeout <= 0.0 ||
+            !std::isfinite(vision_depth_timeout) || vision_depth_timeout <= 0.0 ||
+            !std::isfinite(max_kp) || max_kp <= 0.0 ||
             !std::isfinite(max_kd) || max_kd <= 0.0 ||
             !std::isfinite(flip_torque_limit_nm) || flip_torque_limit_nm <= 0.0 ||
             flip_torque_limit_nm > 10.0 ||
@@ -840,19 +872,45 @@ public:
             RCLCPP_WARN(rclcpp::get_logger("quadruped_deploy"), "[Safety] reference-project compatibility enabled; "
                      "feedback-mode and policy-runtime verification gates are bypassed");
         }
-        policy_ = quadruped_policy::RknnPolicyRunner(
-            quadruped_policy::makePolicyBackend(config_.policy_backend));
-        if (policy_.load(config_.policy_model_path, policy_profile_, &policy_error)) {
+        if (config_.vision_policy_enabled) {
+            quadruped_policy::JointArray default_position{};
+            quadruped_policy::Action action_scale{};
+            for (std::size_t joint = 0U; joint < kMotorCount; ++joint) {
+                default_position[joint] =
+                    static_cast<float>(config_.default_angles[joint]);
+                action_scale[joint] =
+                    static_cast<float>(config_.action_scale[joint]);
+            }
+            if (!vision_policy_.load(
+                    config_.vision_policy_model_path,
+                    config_.vision_policy_metadata_path,
+                    config_.vision_policy_source_robot, config_.joint_names,
+                    default_position, action_scale, &policy_error)) {
+                RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"),
+                             "[Vision] policy rejected: %s",
+                             policy_error.c_str());
+                return false;
+            }
             policy_ready_.store(true);
             RCLCPP_INFO(rclcpp::get_logger("quadruped_deploy"),
-                     "[Deploy] policy '%s' backend '%s' loaded: %s",
-                     config_.policy_name.c_str(),
-                     policy_.backendName(),
-                     config_.policy_model_path.c_str());
+                        "[Vision] policy loaded on CPU: %s (depth=%s)",
+                        config_.vision_policy_model_path.c_str(),
+                        config_.vision_depth_topic.c_str());
         } else {
-            policy_ready_.store(false);
-            RCLCPP_WARN(rclcpp::get_logger("quadruped_deploy"), "[Deploy] policy unavailable (%s); node will remain "
-                     "usable outside RL", policy_error.c_str());
+            policy_ = quadruped_policy::RknnPolicyRunner(
+                quadruped_policy::makePolicyBackend(config_.policy_backend));
+            if (policy_.load(config_.policy_model_path, policy_profile_, &policy_error)) {
+                policy_ready_.store(true);
+                RCLCPP_INFO(rclcpp::get_logger("quadruped_deploy"),
+                         "[Deploy] policy '%s' backend '%s' loaded: %s",
+                         config_.policy_name.c_str(),
+                         policy_.backendName(),
+                         config_.policy_model_path.c_str());
+            } else {
+                policy_ready_.store(false);
+                RCLCPP_WARN(rclcpp::get_logger("quadruped_deploy"), "[Deploy] policy unavailable (%s); node will remain "
+                         "usable outside RL", policy_error.c_str());
+            }
         }
 
         roll_left_policy_ = quadruped_policy::RknnPolicyRunner(
@@ -908,8 +966,11 @@ public:
         }
 
         // 未加载策略时没有观测可记录，创建空文件只会干扰日志目录。
-        if (policy_ready_.load()) {
+        if (policy_ready_.load() && !config_.vision_policy_enabled) {
             startObsLogging();
+        } else if (config_.vision_policy_enabled) {
+            RCLCPP_INFO(rclcpp::get_logger("quadruped_deploy"),
+                        "[ObsLog] legacy locomotion log is disabled for the visual policy contract");
         } else {
             RCLCPP_WARN(rclcpp::get_logger("quadruped_deploy"), "[ObsLog] no policy loaded; observation log not started");
         }
@@ -938,6 +999,11 @@ public:
         initialized_at_ = quadruped_common::system_now();
 
         sub_imu_ = nh_->create_subscription<sensor_msgs::msg::Imu>("/imu/data", rclcpp::SensorDataQoS().keep_last(1), std::bind(&DeployNode::onImu, this, std::placeholders::_1));
+        if (config_.vision_policy_enabled) {
+            sub_depth_ = nh_->create_subscription<sensor_msgs::msg::Image>(
+                config_.vision_depth_topic, rclcpp::SensorDataQoS().keep_last(2),
+                std::bind(&DeployNode::onDepth, this, std::placeholders::_1));
+        }
         // 保留短按的按下与松开帧，避免小队列覆盖模式切换边沿。
         sub_joy_ = nh_->create_subscription<sim2real_msg::msg::Joy>("/joy_msg", rclcpp::QoS(32).reliable(), std::bind(&DeployNode::onJoy, this, std::placeholders::_1));
         sub_cmd_ = nh_->create_subscription<geometry_msgs::msg::Twist>("/cmd_vel", 5, std::bind(&DeployNode::onCmdVel, this, std::placeholders::_1));
@@ -1091,7 +1157,18 @@ private:
         input.interpolation_finished = false;
         input.joystick_fresh = joystick_fresh_.load();
         input.actuation_permitted = config_.actuationPermitted();
-        input.trot_permitted = policy_ready_.load() && config_.rlPermitted();
+        bool vision_depth_fresh = true;
+        if (config_.vision_policy_enabled) {
+            quadruped_policy::VisionDepthInput depth{};
+            vision_depth_fresh = vision_depth_ready_.load() &&
+                depth_preprocessor_.sample(monotonicSeconds(),
+                    config_.vision_depth_timeout, depth, nullptr, nullptr);
+            if (!vision_depth_fresh) {
+                vision_depth_ready_.store(false);
+            }
+        }
+        input.trot_permitted = policy_ready_.load() && config_.rlPermitted() &&
+            vision_depth_fresh;
         input.roll_left_permitted = roll_left_policy_ready_.load() && config_.rollPermitted();
         input.roll_right_permitted = roll_right_policy_ready_.load() && config_.rollPermitted();
         input.get_up_permitted = get_up_policy_ready_.load() && config_.rlPermitted();
@@ -1517,6 +1594,8 @@ private:
     void resetPolicyHistory(const std::uint64_t generation) noexcept
     {
         policy_history_.clear();
+        vision_policy_history_.clear();
+        vision_policy_.reset();
         roll_policy_history_.clear();
         get_up_policy_history_.clear();
         inverted_policy_history_.clear();
@@ -1640,6 +1719,28 @@ private:
             imu_updated_at_.store(quadruped_common::system_now().seconds());
             observation_sync_.pushImu(imu_received_monotonic_seconds_,
                                       angular_velocity, gravity, orientation);
+        }
+    }
+
+    void onDepth(const sensor_msgs::msg::Image::ConstSharedPtr& message)
+    {
+        if (message == nullptr) {
+            vision_depth_ready_.store(false);
+            return;
+        }
+        std::string error;
+        if (!depth_preprocessor_.update(*message, monotonicSeconds(), &error)) {
+            vision_depth_ready_.store(false);
+            RCLCPP_WARN_THROTTLE(
+                rclcpp::get_logger("quadruped_deploy"),
+                quadruped_common::steady_clock(), 1000,
+                "[Vision] rejected depth image: %s", error.c_str());
+            return;
+        }
+        const bool was_ready = vision_depth_ready_.exchange(true);
+        if (!was_ready) {
+            RCLCPP_INFO(rclcpp::get_logger("quadruped_deploy"),
+                        "[Vision] D435i depth stream is ready");
         }
     }
 
@@ -2434,6 +2535,8 @@ private:
             const bool handstand_active = active_state == ControlState::HANDSTAND_ACTIVE;
             const bool inverted_active = active_state == ControlState::INVERTED_ACTIVE;
             const bool get_up_active = active_state == ControlState::GET_UP_ACTIVE;
+            const bool vision_active = config_.vision_policy_enabled &&
+                active_state == ControlState::RL_ACTIVE;
             input.command = (get_up_active || roll_active)
                 ? std::array<float, 3>{{0.0F, 0.0F, 0.0F}}
                 : std::array<float, 3>{{static_cast<float>(command.vel_x),
@@ -2451,7 +2554,31 @@ private:
                 (get_up_active ? get_up_policy_profile_ :
                 (roll_active ? roll_policy_profile_ : policy_profile_)));
             quadruped_policy::PolicyInput locomotion_input;
-            if (!handstand_active) {
+            quadruped_policy::VisionHistoryInput vision_history{};
+            quadruped_policy::VisionDepthInput vision_depth{};
+            if (vision_active) {
+                quadruped_policy::VisionObservationFrame frame{};
+                if (!quadruped_policy::buildVisionObservationFrame(
+                        input, policy_profile_.default_joint_position,
+                        frame, &error)) {
+                    requestHardwareFault(error.empty()
+                        ? "invalid visual policy observation" : error,
+                        snapshot);
+                    rate.sleep();
+                    continue;
+                }
+                vision_policy_history_.push(frame);
+                vision_history = vision_policy_history_.oldestFirst();
+                if (!depth_preprocessor_.sample(
+                        observation_used_at, config_.vision_depth_timeout,
+                        vision_depth, nullptr, &error)) {
+                    vision_depth_ready_.store(false);
+                    requestHardwareFault(error.empty()
+                        ? "D435i depth stream timed out" : error, snapshot);
+                    rate.sleep();
+                    continue;
+                }
+            } else if (!handstand_active) {
                 auto& active_builder = get_up_active ? get_up_observation_builder_ :
                     (inverted_active ? inverted_observation_builder_ :
                     (roll_active ? roll_observation_builder_ : observation_builder_));
@@ -2485,7 +2612,25 @@ private:
                 rate.sleep();
                 continue;
             }
-            if (!active_policy.tryInfer(policy_input, action, &error)) {
+            bool inference_succeeded = false;
+            if (vision_active) {
+                quadruped_policy::VisionPolicyTelemetry telemetry{};
+                inference_succeeded = vision_policy_.tryInfer(
+                    vision_history, vision_depth, action, &telemetry, &error);
+                if (inference_succeeded) {
+                    RCLCPP_DEBUG_THROTTLE(
+                        rclcpp::get_logger("quadruped_deploy"),
+                        quadruped_common::steady_clock(), 1000,
+                        "[Vision] gate=(%.3f, %.3f) open=(%.0f, %.0f) log_var=%.3f",
+                        telemetry.raw_gate[0], telemetry.raw_gate[1],
+                        telemetry.gate_open[0], telemetry.gate_open[1],
+                        telemetry.log_var_mean);
+                }
+            } else {
+                inference_succeeded = active_policy.tryInfer(
+                    policy_input, action, &error);
+            }
+            if (!inference_succeeded) {
                 requestHardwareFault(error.empty() ? "policy inference failed" : error, snapshot);
                 rate.sleep();
                 continue;
@@ -2547,8 +2692,10 @@ private:
             if (handstand_active) {
                 last_handstand_action_ = action;
             } else {
-                recordObsStep(active_state, generation, policy_elapsed_seconds_, observation_used_at,
-                              inference_time, policy_input, action, limited_action, target);
+                if (!vision_active) {
+                    recordObsStep(active_state, generation, policy_elapsed_seconds_, observation_used_at,
+                                  inference_time, policy_input, action, limited_action, target);
+                }
             }
             last_sync_time = synced.time;
             last_sync_progress = monotonicSeconds();
@@ -2717,7 +2864,9 @@ private:
             status_message.imu_healthy = imu_healthy_.load();
             status_message.joystick_fresh = joystick_fresh_.load();
             status_message.actuation_permitted = config_.actuationPermitted();
-            status_message.locomotion_ready = policy_ready_.load() && config_.rlPermitted();
+            status_message.locomotion_ready = policy_ready_.load() &&
+                config_.rlPermitted() &&
+                (!config_.vision_policy_enabled || vision_depth_ready_.load());
             status_message.roll_left_ready = roll_left_policy_ready_.load() && config_.rollPermitted();
             status_message.roll_right_ready = roll_right_policy_ready_.load() && config_.rollPermitted();
             status_message.flip_ready = flip_policy_ready_.load() && config_.rlPermitted();
@@ -2740,11 +2889,13 @@ private:
     quadruped_policy::ObservationBuilder get_up_observation_builder_;
     quadruped_policy::ObservationBuilder inverted_observation_builder_;
     quadruped_policy::ObservationHistory policy_history_;
+    quadruped_policy::VisionObservationHistory vision_policy_history_;
     quadruped_policy::ObservationHistory roll_policy_history_;
     quadruped_policy::ObservationHistory get_up_policy_history_;
     quadruped_policy::ObservationHistory inverted_policy_history_;
     quadruped_policy::HandstandHistory handstand_history_;
     ObservationSynchronizer observation_sync_;
+    DepthPreprocessor depth_preprocessor_;
     ObsRecorder obs_recorder_;
     quadruped_policy::PolicyProfile policy_profile_;
     quadruped_policy::PolicyProfile roll_policy_profile_;
@@ -2752,6 +2903,7 @@ private:
     quadruped_policy::PolicyProfile handstand_policy_profile_;
     quadruped_policy::PolicyProfile inverted_policy_profile_;
     quadruped_policy::RknnPolicyRunner policy_;
+    quadruped_policy::VisionPolicyRunner vision_policy_;
     quadruped_policy::RknnPolicyRunner roll_left_policy_;
     quadruped_policy::RknnPolicyRunner roll_right_policy_;
     quadruped_policy::RknnPolicyRunner get_up_policy_;
@@ -2770,6 +2922,7 @@ private:
 
     std::atomic<bool> running_{false};
     std::atomic<bool> policy_ready_{false};
+    std::atomic<bool> vision_depth_ready_{false};
     std::atomic<bool> roll_left_policy_ready_{false};
     std::atomic<bool> roll_right_policy_ready_{false};
     std::atomic<bool> get_up_policy_ready_{false};
@@ -2837,6 +2990,7 @@ private:
     PolicyFeedbackTiming policy_feedback_timing_{};  // 仅由 RL 线程访问。
 
     rclcpp::Subscription<sensor_msgs::msg::Imu>::SharedPtr sub_imu_;
+    rclcpp::Subscription<sensor_msgs::msg::Image>::SharedPtr sub_depth_;
     rclcpp::Subscription<sim2real_msg::msg::Joy>::SharedPtr sub_joy_;
     rclcpp::Subscription<geometry_msgs::msg::Twist>::SharedPtr sub_cmd_;
     rclcpp::Publisher<sensor_msgs::msg::JointState>::SharedPtr pub_state_;
