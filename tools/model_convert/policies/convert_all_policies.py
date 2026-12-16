@@ -19,6 +19,14 @@ POLICY_ROOT = ROOT / "robot" / "ri_4530" / "policy"
 FLIP_TOOL_ROOT = ROOT / "tools" / "model_convert" / "flips"
 
 
+def _display_path(path: Path) -> Path:
+    """Return a readable path without assuming it belongs to the repository."""
+    try:
+        return path.relative_to(ROOT)
+    except ValueError:
+        return path
+
+
 def _shape(value: onnx.ValueInfoProto) -> list[int]:
     """Return a fixed batch-one tensor shape for RKNN conversion."""
     result: list[int] = []
@@ -60,7 +68,7 @@ def _convert(onnx_path: Path, rknn_path: Path, target: str, force: bool) -> None
     if not temporary.is_file() or temporary.stat().st_size == 0:
         raise RuntimeError(f"RKNN export is empty: {temporary}")
     temporary.replace(rknn_path)
-    print(f"OK: {onnx_path.relative_to(ROOT)} -> {rknn_path.relative_to(ROOT)}")
+    print(f"OK: {_display_path(onnx_path)} -> {_display_path(rknn_path)}")
 
 
 def _convert_flip(direction: str, target: str, force: bool) -> None:

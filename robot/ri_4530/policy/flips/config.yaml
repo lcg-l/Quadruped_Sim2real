@@ -7,22 +7,22 @@ directions:
     model: backflip.rknn
     reference: backflip_reference.csv
     source_npz: npz/ri4438_backflip.npz
-    frame_count: 121
+    frame_count: 131
   front:
     model: frontflip.rknn
     reference: frontflip_reference.csv
     source_npz: npz/ri4438_frontflip.npz
-    frame_count: 121
+    frame_count: 128
   left:
     model: leftflip.rknn
     reference: leftflip_reference.csv
     source_npz: npz/ri4438_leftflip.npz
-    frame_count: 124
+    frame_count: 121
   right:
     model: rightflip.rknn
     reference: rightflip_reference.csv
     source_npz: npz/ri4438_rightflip.npz
-    frame_count: 124
+    frame_count: 121
 input_name: obs
 input_shape: [1, 69]
 output_name: actions
