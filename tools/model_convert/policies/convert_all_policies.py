@@ -4,7 +4,9 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import importlib
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -17,6 +19,7 @@ import onnx
 ROOT = Path(__file__).resolve().parents[3]
 POLICY_ROOT = ROOT / "robot" / "ri_4530" / "policy"
 FLIP_TOOL_ROOT = ROOT / "tools" / "model_convert" / "flips"
+MANIFEST_PATH = POLICY_ROOT / ".rknn_conversion_manifest.json"
 
 
 def _display_path(path: Path) -> Path:
@@ -25,6 +28,55 @@ def _display_path(path: Path) -> Path:
         return path.relative_to(ROOT)
     except ValueError:
         return path
+
+
+def _sha256(path: Path) -> str:
+    """Return the SHA256 digest of one model artifact."""
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _load_manifest() -> dict[str, dict[str, str]]:
+    """Load the centralized ONNX-to-RKNN conversion records."""
+    if not MANIFEST_PATH.is_file():
+        return {}
+    data = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+    if data.get("version") != 1 or not isinstance(data.get("models"), dict):
+        raise ValueError(f"unsupported RKNN conversion manifest: {MANIFEST_PATH}")
+    return data["models"]
+
+
+def _write_manifest(models: dict[str, dict[str, str]]) -> None:
+    """Atomically persist conversion records after a successful export."""
+    temporary = MANIFEST_PATH.with_name(f".{MANIFEST_PATH.name}.tmp")
+    temporary.write_text(
+        json.dumps({"version": 1, "models": models}, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+    temporary.replace(MANIFEST_PATH)
+
+
+def _manifest_key(rknn_path: Path) -> str:
+    """Return the repository-relative key for one RKNN artifact."""
+    return rknn_path.relative_to(ROOT).as_posix()
+
+
+def _conversion_matches(source_path: Path, rknn_path: Path, target: str,
+                        models: dict[str, dict[str, str]]) -> bool:
+    """Return whether the source, RKNN artifact, and target match the record."""
+    if not rknn_path.is_file() or rknn_path.stat().st_size == 0:
+        return False
+    record = models.get(_manifest_key(rknn_path))
+    if record is None:
+        return False
+    return (
+        record.get("source_sha256") == _sha256(source_path)
+        and record.get("rknn_sha256") == _sha256(rknn_path)
+        and record.get("target") == target
+    )
 
 
 def _shape(value: onnx.ValueInfoProto) -> list[int]:
@@ -40,10 +92,14 @@ def _shape(value: onnx.ValueInfoProto) -> list[int]:
     return result
 
 
-def _convert(onnx_path: Path, rknn_path: Path, target: str, force: bool) -> None:
+def _convert(onnx_path: Path, rknn_path: Path, target: str, force: bool,
+             models: dict[str, dict[str, str]], source_path: Path | None = None) -> None:
     """Convert one fixed-shape ONNX graph to a non-quantized RKNN artifact."""
-    if rknn_path.exists() and not force:
-        print(f"SKIP existing: {rknn_path}")
+    identity_source = source_path if source_path is not None else onnx_path
+    if not force and _conversion_matches(identity_source, rknn_path, target, models):
+        print(
+            f"SKIP matched: {_display_path(identity_source)} -> {_display_path(rknn_path)}"
+        )
         return
     model = onnx.load(str(onnx_path), load_external_data=True)
     onnx.checker.check_model(model)
@@ -68,10 +124,18 @@ def _convert(onnx_path: Path, rknn_path: Path, target: str, force: bool) -> None
     if not temporary.is_file() or temporary.stat().st_size == 0:
         raise RuntimeError(f"RKNN export is empty: {temporary}")
     temporary.replace(rknn_path)
+    models[_manifest_key(rknn_path)] = {
+        "rknn_sha256": _sha256(rknn_path),
+        "source": _display_path(identity_source).as_posix(),
+        "source_sha256": _sha256(identity_source),
+        "target": target,
+    }
+    _write_manifest(models)
     print(f"OK: {_display_path(onnx_path)} -> {_display_path(rknn_path)}")
 
 
-def _convert_flip(direction: str, target: str, force: bool) -> None:
+def _convert_flip(direction: str, target: str, force: bool,
+                  models: dict[str, dict[str, str]]) -> None:
     """Convert one Flip policy without retaining its intermediate ONNX graph."""
     sys.path.insert(0, str(FLIP_TOOL_ROOT))
     from flip_model_contract import extract_action_only_onnx  # pylint: disable=import-outside-toplevel
@@ -83,15 +147,18 @@ def _convert_flip(direction: str, target: str, force: bool) -> None:
     csv_path = flip_root / f"{direction}flip_reference.csv"
     rknn_path = flip_root / f"{direction}flip.rknn"
     stale_action_graph.unlink(missing_ok=True)
+    subprocess.run(
+        [sys.executable, str(FLIP_TOOL_ROOT / "npz_to_csv.py"),
+         "--input", str(npz_path), "--output", str(csv_path), "--force"],
+        check=True,
+    )
+    if not force and _conversion_matches(source, rknn_path, target, models):
+        print(f"SKIP matched: {_display_path(source)} -> {_display_path(rknn_path)}")
+        return
     with tempfile.TemporaryDirectory(prefix=f"{direction}flip_action_") as directory:
         action_graph = Path(directory) / f"{direction}flip_action.onnx"
         extract_action_only_onnx(source, action_graph)
-        subprocess.run(
-            [sys.executable, str(FLIP_TOOL_ROOT / "npz_to_csv.py"),
-             "--input", str(npz_path), "--output", str(csv_path), "--force"],
-            check=True,
-        )
-        _convert(action_graph, rknn_path, target, force)
+        _convert(action_graph, rknn_path, target, force, models, source_path=source)
 
 
 def _ordinary_policies() -> Sequence[tuple[Path, Path]]:
@@ -118,12 +185,13 @@ def main() -> int:
     parser.add_argument("--target", default="rk3588", choices=("rk3588", "rk3588s"))
     parser.add_argument("--force", action="store_true")
     args = parser.parse_args()
+    models = _load_manifest()
     for source, destination in _ordinary_policies():
         if not source.is_file():
             raise FileNotFoundError(source)
-        _convert(source, destination, args.target, args.force)
+        _convert(source, destination, args.target, args.force, models)
     for direction in ("back", "front", "left", "right"):
-        _convert_flip(direction, args.target, args.force)
+        _convert_flip(direction, args.target, args.force, models)
     return 0
 
 

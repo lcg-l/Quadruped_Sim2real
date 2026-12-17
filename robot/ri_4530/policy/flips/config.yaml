@@ -7,7 +7,7 @@ directions:
     model: backflip.rknn
     reference: backflip_reference.csv
     source_npz: npz/ri4438_backflip.npz
-    frame_count: 131
+    frame_count: 106
   front:
     model: frontflip.rknn
     reference: frontflip_reference.csv
