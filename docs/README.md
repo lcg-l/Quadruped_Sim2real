@@ -7,6 +7,7 @@
 1. [FSM 状态机逻辑](fsm.md)
 2. [系统架构](architecture.md)
 3. [构建与验证](build_and_validation.md)
+   - [实机镜像依赖清单](image_dependencies.md) 与 [APT 软件包列表](image_apt_packages.txt)
 4. [配置参考](configuration.md)
 5. [主控板部署](deployment.md)
 6. [策略与模型部署](policy_deployment.md)

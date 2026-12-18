@@ -5,8 +5,11 @@
   <description>Shared configuration loading for quadruped deployment and hardware tools.</description>
   <maintainer email="dev@example.com">dev</maintainer>
   <license>MIT</license>
-  <buildtool_depend>ament_python</buildtool_depend>
+  <buildtool_depend>python3-setuptools</buildtool_depend>
   <exec_depend>python3-yaml</exec_depend>
+  <exec_depend>ros2launch</exec_depend>
+  <exec_depend>livelybot_bringup</exec_depend>
+  <test_depend>python3-pytest</test_depend>
   <export>
     <build_type>ament_python</build_type>
   </export>

@@ -2,12 +2,14 @@
 
 ## 1. 环境要求
 
-- Ubuntu 22.04
+- Ubuntu 22.04（实机为 RK3588/aarch64 原厂系统）
 - ROS 2 Humble
 - `colcon` 和 `python3-colcon-common-extensions`
 - C++17、ament_cmake、rclcpp/rclpy 和 rosidl
-- locomotion 使用 NPU 时，RK3588/aarch64 主机需要可用的 RKNN 驱动
-- CPU 后端需要工作区中的 `onnx_runtime` ROS 包
+- `libopencv-dev`、`libserialport-dev`、`libyaml-cpp-dev`、Boost 和 PyYAML
+- RK3588/aarch64 主机需要可用的 RKNN 驱动及仓库内置 Runtime
+
+完整的系统、ROS、开发库、相机、蓝牙和诊断依赖及镜像核对命令见 [实机镜像依赖清单](image_dependencies.md)。
 
 每个新终端先执行：
 
@@ -18,7 +20,14 @@ source /opt/ros/humble/setup.bash
 ## 2. 依赖与构建
 
 ```bash
-rosdep install --from-paths src --ignore-src --rosdistro humble -r -y
+rosdep check --from-paths src --ignore-src --rosdistro humble
+rosdep install --simulate --from-paths src --ignore-src --rosdistro humble
+```
+
+在定制系统上审查依赖安装计划，确认内核、设备树和 BSP 不受影响后补齐缺失依赖，再运行：
+
+```bash
+rosdep install --from-paths src --ignore-src --rosdistro humble
 ./scripts/build.sh
 source install/setup.bash
 ```
@@ -32,9 +41,9 @@ source install/setup.bash
 ./scripts/build.sh --build-type Debug
 ./scripts/build.sh --cmake-arg -DQUADRUPED_POLICY_USE_RKNN=OFF
 
-# 非 AArch64 主机可显式关闭 locomotion CPU/NPU 后端进行纯逻辑测试
+# 非 AArch64 主机可显式关闭两个 RKNN 后端进行纯逻辑测试
 ./scripts/build.sh --cmake-arg -DQUADRUPED_POLICY_USE_RKNN=OFF \
-  --cmake-arg -DQUADRUPED_POLICY_USE_ONNXRUNTIME=OFF
+  --cmake-arg -DQUADRUPED_FLIP_POLICY_USE_RKNN=OFF
 ```
 
 当前仓库的 Python 测试未注册到 colcon。构建后从仓库根目录运行：
@@ -49,14 +58,14 @@ PYTHONPATH=src/quadruped_config:src/quadruped_ble \
 不访问硬件的参数检查：
 
 ```bash
-ros2 launch quadruped_deploy deploy_ri_4530.launch.py --show-args
+ros2 launch quadruped_deploy deploy.launch.py --show-args
 ```
 
 部署、反馈和调零 launch 会从安装空间加载配置；源码态通过脚本显式传入仓库中的 `config/` 和 `robot/<robot>/`。
 
 ## 4. RKNN 构建边界
 
-`src/rknn_runtime/` 统一安装 `rknn_api.h`、`librknnrt.so` 和版本信息。直接调用 RKNN C API 的 ROS 包必须依赖 `rknn_runtime`。Flip 四个方向统一使用 ONNX，不依赖 RKNN；locomotion 的 NPU 后端仍使用 RKNN。
+`src/rknn_runtime/` 统一安装 `rknn_api.h`、`librknnrt.so` 和版本信息。直接调用 RKNN C API 的 ROS 包必须依赖 `rknn_runtime`。Flip 四个方向及 locomotion、姿态和视觉策略均通过 RKNN/NPU 推理。
 
 运行库版本和文件哈希见 `src/rknn_runtime/rknn/runtime_version.json`。当前记录为 Runtime `2.3.2`、aarch64，驱动记录为 `0.9.8`；这些记录不替代目标板现场查询。
 
@@ -74,5 +83,6 @@ ros2 launch quadruped_deploy deploy_ri_4530.launch.py --show-args
 
 - 已 source 其他 ROS 发行版：打开干净终端，只 source Humble。
 - 缺少 `install/setup.bash`：先完成 `./scripts/build.sh`。
+- 找不到 `OpenCVConfig.cmake`：核对 [镜像依赖清单](image_dependencies.md) 中的 `libopencv-dev`。
 - x86_64 链接 RKNN：关闭策略 RKNN 选项，或在 RK3588/aarch64 主机原生构建。
 - 配置修改后行为未变化：重新构建或确认 launch 使用的是预期安装空间配置，并重启节点。

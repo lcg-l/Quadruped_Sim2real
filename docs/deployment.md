@@ -15,10 +15,17 @@ test -e /dev/ttyS7
 ls -l /dev/serial/by-id/
 ```
 
-然后同步当前工作区，安装 ROS 依赖，并在板端原生构建：
+然后同步当前工作区，参照 [实机镜像依赖清单](image_dependencies.md) 核对 ROS 和系统依赖。在定制系统上先检查安装计划，确认不会变更原厂内核、设备树及 BSP：
 
 ```bash
-rosdep install --from-paths src --ignore-src --rosdistro humble -r -y
+rosdep check --from-paths src --ignore-src --rosdistro humble
+rosdep install --simulate --from-paths src --ignore-src --rosdistro humble
+```
+
+确认安装计划后补齐依赖，并在板端原生构建：
+
+```bash
+rosdep install --from-paths src --ignore-src --rosdistro humble
 ./scripts/build.sh
 PYTHONPATH=src/quadruped_config:src/quadruped_ble \
   python3 -m pytest -q src/quadruped_config/test src/quadruped_ble/test

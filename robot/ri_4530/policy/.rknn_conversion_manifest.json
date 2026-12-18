@@ -43,9 +43,9 @@
       "target": "rk3588"
     },
     "robot/ri_4530/policy/locomotion/trot/policy.rknn": {
-      "rknn_sha256": "3786c6f613c3727f0e11e418d5aa59ed28124a57686ba4b6ce375251abdbcf07",
+      "rknn_sha256": "da9e0010723427a0b33fbe1387fd3d932db9980c3c075f9149b840900229ad61",
       "source": "robot/ri_4530/policy/locomotion/trot/policy.onnx",
-      "source_sha256": "f11da80b7b664596a9c53edb9addab5219262f8b9f41cecc9d14e5414d6210f9",
+      "source_sha256": "f3d7d8cb7ca8be5b0a6608dc7e9d4d43283b06629fbb10755966f3686b68c2f0",
       "target": "rk3588"
     },
     "robot/ri_4530/policy/locomotion/vision/policy.rknn": {

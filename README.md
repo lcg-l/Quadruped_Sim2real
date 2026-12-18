@@ -17,6 +17,8 @@ docs/                            架构、部署、配置、模型和诊断文�
 
 ## 构建
 
+制作或核对实机系统镜像时，参见 [实机镜像依赖清单](docs/image_dependencies.md) 和 [APT 软件包列表](docs/image_apt_packages.txt)。
+
 ```bash
 ./scripts/build.sh
 ```
