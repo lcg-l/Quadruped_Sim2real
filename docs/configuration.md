@@ -11,6 +11,7 @@ config/joy.yaml                              手柄映射和速度命令限制
 robot/<robot>/hardware/config.yaml           电机拓扑、型号、PD 参数
 robot/<robot>/software/config.yaml           零位、姿态、关节限位和循环频率
 robot/<robot>/policy/locomotion/trot/config.yaml        TROT SuperMimic 模型契约
+robot/<robot>/policy/locomotion/handstand/config.yaml   HANDSTAND SuperMimic 模型契约
 robot/<robot>/policy/rolls/config.yaml                  左右打滚 SuperMimic 模型契约
 robot/<robot>/policy/flips/config.yaml       Flip 模型契约
 ```

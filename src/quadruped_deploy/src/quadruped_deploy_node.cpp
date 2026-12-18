@@ -12,7 +12,6 @@
 #include <quadruped_fsm/flip_trajectory.h>
 #include <quadruped_fsm/joystick_interpreter.h>
 #include <quadruped_fsm/pose_interpolator.h>
-#include <quadruped_policy/handstand_history.h>
 #include <quadruped_policy/observation_builder.h>
 #include <quadruped_policy/observation_history.h>
 #include <quadruped_policy/policy_profile.h>
@@ -409,7 +408,7 @@ struct DeployConfig
         quadruped_common::param(nh, "inverted_policy_config_path", inverted_policy_config_path, std::string());
         quadruped_common::param(nh, "inverted_policy_model_path", inverted_policy_model_path, std::string());
         if (handstand_enabled &&
-            (rl_hz != quadruped_policy::kHandstandPolicyHz ||
+            (rl_hz != 50.0 ||
              !use_joystick_command ||
              !quadruped_common::get_param(nh, "handstand_policy_config_path", handstand_policy_config_path) ||
              !quadruped_common::get_param(nh, "handstand_policy_model_path", handstand_policy_model_path))) {
@@ -711,7 +710,7 @@ public:
         }
         if (config_.handstand_enabled) {
             if (!quadruped_policy::PolicyProfile::load(config_.handstand_policy_config_path,
-                    "handstand_him", handstand_policy_profile_, &policy_error)) {
+                    "handstand_supermimic", handstand_policy_profile_, &policy_error)) {
                 RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"),
                              "[Config] handstand policy profile rejected: %s", policy_error.c_str());
                 return false;
@@ -724,7 +723,7 @@ public:
                 return false;
             }
             RCLCPP_INFO(rclcpp::get_logger("quadruped_deploy"),
-                        "[Deploy] handstand policy loaded (6 x 53 at 50 Hz): %s",
+                        "[Deploy] handstand policy loaded (5 x 47 at 50 Hz): %s",
                         config_.handstand_policy_model_path.c_str());
         }
         if (!quadruped_policy::PolicyProfile::load(config_.inverted_policy_config_path,
@@ -819,6 +818,15 @@ public:
             inverted_policy_profile_.phase_period_seconds,
             inverted_policy_profile_.moving_command_threshold, policy_default,
             inverted_policy_profile_.phase_always_active);
+        if (config_.handstand_enabled) {
+            handstand_observation_builder_ = quadruped_policy::ObservationBuilder(
+                handstand_policy_profile_.phase_period_seconds,
+                handstand_policy_profile_.moving_command_threshold,
+                handstand_policy_profile_.default_joint_position,
+                handstand_policy_profile_.phase_always_active);
+            handstand_policy_history_ = quadruped_policy::ObservationHistory(
+                handstand_policy_profile_.history_length);
+        }
         policy_history_ = quadruped_policy::ObservationHistory(
             policy_profile_.history_length);
         roll_policy_history_ = quadruped_policy::ObservationHistory(
@@ -1586,9 +1594,8 @@ private:
         roll_policy_history_.clear();
         get_up_policy_history_.clear();
         inverted_policy_history_.clear();
-        handstand_history_.clear();
+        handstand_policy_history_.clear();
         last_action_.fill(0.0F);
-        last_handstand_action_.fill(0.0F);
         policy_elapsed_seconds_ = 0.0;
         policy_context_generation_ = generation;
     }
@@ -2285,6 +2292,13 @@ private:
         provenance.history_order = std::string(
             quadruped_policy::historyOrderName(policy_profile_.history_order)) + ";" +
             quadruped_policy::historyOrderName(roll_policy_profile_.history_order);
+        if (config_.handstand_enabled) {
+            provenance.policy_name += "+" + handstand_policy_profile_.policy_name;
+            provenance.model_path += ";" + config_.handstand_policy_model_path;
+            provenance.config_path += ";" + config_.handstand_policy_config_path;
+            provenance.history_order += std::string(";") +
+                quadruped_policy::historyOrderName(handstand_policy_profile_.history_order);
+        }
         provenance.action_scale.assign(policy_profile_.action_scale.begin(),
                                        policy_profile_.action_scale.end());
         provenance.default_joint_position.assign(
@@ -2532,7 +2546,7 @@ private:
             for (std::size_t i = 0U; i < kMotorCount; ++i) {
                 input.joint_position[i] = static_cast<float>(synced.position[i]);
                 input.joint_velocity[i] = static_cast<float>(synced.velocity[i]);
-                input.last_action[i] = handstand_active ? last_handstand_action_[i] : last_action_[i];
+                input.last_action[i] = last_action_[i];
             }
             input.policy_time = policy_elapsed_seconds_;
 
@@ -2565,13 +2579,15 @@ private:
                     rate.sleep();
                     continue;
                 }
-            } else if (!handstand_active) {
-                auto& active_builder = get_up_active ? get_up_observation_builder_ :
+            } else {
+                auto& active_builder = handstand_active ? handstand_observation_builder_ :
+                    (get_up_active ? get_up_observation_builder_ :
                     (inverted_active ? inverted_observation_builder_ :
-                    (roll_active ? roll_observation_builder_ : observation_builder_));
-                auto& active_history = get_up_active ? get_up_policy_history_ :
+                    (roll_active ? roll_observation_builder_ : observation_builder_)));
+                auto& active_history = handstand_active ? handstand_policy_history_ :
+                    (get_up_active ? get_up_policy_history_ :
                     (inverted_active ? inverted_policy_history_ :
-                    (roll_active ? roll_policy_history_ : policy_history_));
+                    (roll_active ? roll_policy_history_ : policy_history_)));
                 quadruped_policy::ObservationFrame frame{};
                 if (!active_builder.tryBuild(input, frame, &error)) {
                     requestHardwareFault(error.empty() ? "invalid policy observation" : error, snapshot);
@@ -2581,8 +2597,6 @@ private:
                 active_history.push(frame);
                 locomotion_input = active_history.flatten(active_profile.history_order);
             }
-            const auto& policy_input = handstand_active
-                ? handstand_history_.push(input, active_profile.default_joint_position) : locomotion_input;
             quadruped_policy::Action action{};
             const double inference_started = monotonicSeconds();
             auto& active_policy = handstand_active ? handstand_policy_ :
@@ -2615,7 +2629,7 @@ private:
                 }
             } else {
                 inference_succeeded = active_policy.tryInfer(
-                    policy_input, action, &error);
+                    locomotion_input, action, &error);
             }
             if (!inference_succeeded) {
                 requestHardwareFault(error.empty() ? "policy inference failed" : error, snapshot);
@@ -2676,13 +2690,9 @@ private:
                 continue;
             }
             last_action_ = limited_action;
-            if (handstand_active) {
-                last_handstand_action_ = action;
-            } else {
-                if (!vision_active) {
-                    recordObsStep(active_state, generation, policy_elapsed_seconds_, observation_used_at,
-                                  inference_time, policy_input, action, limited_action, target);
-                }
+            if (!vision_active) {
+                recordObsStep(active_state, generation, policy_elapsed_seconds_, observation_used_at,
+                              inference_time, locomotion_input, action, limited_action, target);
             }
             last_sync_time = synced.time;
             last_sync_progress = monotonicSeconds();
@@ -2875,12 +2885,13 @@ private:
     quadruped_policy::ObservationBuilder roll_observation_builder_;
     quadruped_policy::ObservationBuilder get_up_observation_builder_;
     quadruped_policy::ObservationBuilder inverted_observation_builder_;
+    quadruped_policy::ObservationBuilder handstand_observation_builder_;
     quadruped_policy::ObservationHistory policy_history_;
     quadruped_policy::VisionObservationHistory vision_policy_history_;
     quadruped_policy::ObservationHistory roll_policy_history_;
     quadruped_policy::ObservationHistory get_up_policy_history_;
     quadruped_policy::ObservationHistory inverted_policy_history_;
-    quadruped_policy::HandstandHistory handstand_history_;
+    quadruped_policy::ObservationHistory handstand_policy_history_;
     ObservationSynchronizer observation_sync_;
     DepthPreprocessor depth_preprocessor_;
     ObsRecorder obs_recorder_;
@@ -2970,7 +2981,6 @@ private:
     quadruped_fsm::PoseTarget trajectory_target_{quadruped_fsm::PoseTarget::NONE};
 
     quadruped_policy::Action last_action_{};
-    quadruped_policy::Action last_handstand_action_{};
     double policy_elapsed_seconds_{0.0};
     std::uint64_t policy_context_generation_{0U};
     PolicyFeedbackTiming policy_feedback_timing_{};  // 仅由 RL 线程访问。

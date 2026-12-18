@@ -55,10 +55,10 @@ robot/ri_4530/policy/locomotion/vision/
 入口脚本：
 
 ```bash
-tools/model_convert/locomotion/convert_model.sh
+tools/model_convert/policies/convert_all_policies.sh
 ```
 
-该流程检查 ONNX、profile、输入输出名称、数据类型和固定形状，并生成面向 RK3588 的 RKNN。默认输入输出合同为：
+该流程检查 ONNX 模型、解析固定批量输入形状，并生成面向 RK3588 的 RKNN。运行时 SuperMimic 输入输出合同为：
 
 ```text
 obs_history: float32 [1,235]
@@ -67,14 +67,18 @@ actions:     float32 [1,12]
 
 235 维由 5 帧、每帧 47 维组成，历史顺序为 `frame_major_oldest_first`。动作按共享默认姿态和动作缩放转换为 12 个目标关节角。
 
-常用检查：
+HANDSTAND 使用 RI-4438 Handstand SuperMimic 训练的第 20000 轮模型，工件目录为 `robot/ri_4530/policy/locomotion/handstand/`。
+它与 TROT 共用观测构造、历史初始化和动作限幅链路，以 50 Hz 推理。步态周期为 0.5 s，
+当 `hypot(vx, vy) + abs(wz) <= 0.1` 时两个相位特征均为零。速度指令范围依次为
+`[-0.4, 0.4]` m/s、`[-0.25, 0.25]` m/s、`[-0.6, 0.6]` rad/s。
+
+指定已安装 RKNN Toolkit2 的 Python 解释器：
 
 ```bash
-tools/model_convert/locomotion/convert_model.sh --validate-only
-tools/model_convert/locomotion/convert_model.sh --dry-run
+PYTHON_BIN=/path/to/python tools/model_convert/policies/convert_all_policies.sh
 ```
 
-替换已存在的 RKNN 前必须明确使用 `--force`，并保留对应 ONNX、兼容 ONNX、profile 和转换记录。
+转换工具根据 ONNX、RKNN 的 SHA256 和目标平台跳过匹配的工件。使用 `--force` 可重新转换全部工件，转换记录保存在策略根目录的 `.rknn_conversion_manifest.json`。
 
 ## 3. Flip Tracking 转换
 

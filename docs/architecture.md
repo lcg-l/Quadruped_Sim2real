@@ -59,7 +59,7 @@ Yesense IMU ─────┐
 
 ## 6. 策略接口
 
-TROT 与打滚 SuperMimic 使用单帧 47 维观测，按 oldest-first 拼接 5 帧得到 `[1,235]` 输入，网络输出为 `[1,12]` 动作。关节顺序固定为 `FL、FR、RL、RR`，每条腿为 `hip、thigh、calf`。所有部署策略均通过 RKNN/NPU 推理。
+TROT、HANDSTAND、INVERTED、起身与打滚 SuperMimic 使用单帧 47 维观测，按 oldest-first 拼接 5 帧得到 `[1,235]` 输入，网络输出为 `[1,12]` 动作。关节顺序固定为 `FL、FR、RL、RR`，每条腿为 `hip、thigh、calf`。所有部署策略均通过 RKNN/NPU 推理。
 
 Flip Tracking 是独立策略，输入为 `[1,69]`，输出为 `[1,12]`，后空翻当前参考 CSV 包含 121 帧，运行频率为 `50 Hz`。它不复用 SuperMimic 的 235 维输入合同。
 

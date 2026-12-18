@@ -15,7 +15,7 @@ if(QUADRUPED_POLICY_USE_RKNN)
   find_package(rknn_runtime REQUIRED)
 endif()
 
-add_library(quadruped_policy SHARED src/handstand_history.cpp src/observation_builder.cpp
+add_library(quadruped_policy SHARED src/observation_builder.cpp
   src/observation_history.cpp src/policy_profile.cpp src/rknn_policy_runner.cpp
   src/vision_policy_runner.cpp)
 target_link_libraries(quadruped_policy PRIVATE yaml-cpp)

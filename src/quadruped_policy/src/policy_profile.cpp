@@ -21,10 +21,6 @@ const std::array<const char*, 7> kSuperMimicObservationTerms = {
     "base_ang_vel", "projected_gravity", "joint_pos_rel", "joint_vel",
     "last_action", "command", "phase",
 };
-const std::array<const char*, 7> kHandstandObservationTerms = {
-    "base_ang_vel", "projected_gravity", "command", "phase", "joint_pos",
-    "joint_vel", "actions",
-};
 
 struct RawField
 {
@@ -349,9 +345,6 @@ HistoryOrder parseHistoryOrder(const std::string& value) noexcept
     if (value == "frame_major_oldest_first") {
         return HistoryOrder::FrameMajorOldestFirst;
     }
-    if (value == "frame_major_current_first") {
-        return HistoryOrder::FrameMajorCurrentFirst;
-    }
     return HistoryOrder::Unknown;
 }
 
@@ -362,8 +355,6 @@ const char* historyOrderName(const HistoryOrder order) noexcept
     switch (order) {
         case HistoryOrder::FrameMajorOldestFirst:
             return "frame_major_oldest_first";
-        case HistoryOrder::FrameMajorCurrentFirst:
-            return "frame_major_current_first";
         case HistoryOrder::Unknown:
         default:
             return "unknown";
@@ -380,10 +371,8 @@ bool PolicyProfile::validate(std::string* error) const
         setError(error, "policy_name and tensor names must be non-empty");
         return false;
     }
-    const bool handstand = policy_name == "handstand_him";
-    const auto& expected_terms = handstand ? kHandstandObservationTerms : kSuperMimicObservationTerms;
-    if (single_observation_size != (handstand ? kHandstandFrameSize : kSingleObservationSize) ||
-        history_length != (handstand ? kHandstandHistoryLength : 5U) || action_size != kActionSize ||
+    if (single_observation_size != kSingleObservationSize ||
+        history_length != 5U || action_size != kActionSize ||
         input_shape != std::vector<std::uint32_t>{
                            1U, static_cast<std::uint32_t>(single_observation_size * history_length)} ||
         output_shape != std::vector<std::uint32_t>{
@@ -391,13 +380,13 @@ bool PolicyProfile::validate(std::string* error) const
         setError(error, "policy dimensions do not match its observation and action contract");
         return false;
     }
-    if (history_order != (handstand ? HistoryOrder::FrameMajorCurrentFirst : HistoryOrder::FrameMajorOldestFirst)) {
+    if (history_order != HistoryOrder::FrameMajorOldestFirst) {
         setError(error, "policy history order does not match its observation contract");
         return false;
     }
-    if (observation_terms.size() != expected_terms.size() ||
+    if (observation_terms.size() != kSuperMimicObservationTerms.size() ||
         !std::equal(observation_terms.begin(), observation_terms.end(),
-                    expected_terms.begin())) {
+                    kSuperMimicObservationTerms.begin())) {
         setError(error, "policy observation_terms do not match its observation contract");
         return false;
     }
@@ -423,11 +412,6 @@ bool PolicyProfile::validate(std::string* error) const
         !std::isfinite(moving_command_threshold) ||
         moving_command_threshold < 0.0F) {
         setError(error, "invalid phase period or moving command threshold");
-        return false;
-    }
-    if (handstand && (phase_period_seconds != kHandstandPhasePeriodSeconds ||
-                      moving_command_threshold != 0.0F)) {
-        setError(error, "handstand phase must run continuously with a 0.5 s period");
         return false;
     }
     setError(error, std::string());
