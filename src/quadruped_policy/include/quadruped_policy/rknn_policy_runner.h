@@ -76,7 +76,7 @@ private:
     std::string last_error_;
 };
 
-// 供测试和需要报告所选实现的下游集成使用。生产部署仅提供 NPU/RKNN 后端。
+// 供测试和需要报告所选实现的下游集成使用。运行时可选择 CPU/ONNX 或 NPU/RKNN 后端。
 std::unique_ptr<IPolicyBackend> makeDefaultPolicyBackend();
 std::unique_ptr<IPolicyBackend> makePolicyBackend(const std::string& backend);
 

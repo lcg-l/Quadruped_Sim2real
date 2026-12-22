@@ -16,8 +16,60 @@ from ament_index_python.packages import PackageNotFoundError, get_package_share_
 from quadruped_config import boolean, load_parameters, read_yaml, resolve_robot_paths
 
 
+def detect_policy_backend(device_tree_root='/proc/device-tree'):
+    """Detect the policy backend from Linux device-tree identity.
+
+    Args:
+        device_tree_root: Directory containing the model and compatible files.
+
+    Returns:
+        ``npu`` for RK3588 or ``cpu`` for NVIDIA Orin.
+
+    Raises:
+        ValueError: The target is neither a recognized RK3588 nor Orin device.
+    """
+    root = Path(device_tree_root)
+    identity = ''
+    for filename in ('model', 'compatible'):
+        try:
+            identity += (root / filename).read_bytes().replace(b'\0', b' ').decode(
+                'utf-8', errors='ignore') + ' '
+        except OSError:
+            continue
+    identity = identity.lower()
+    if 'rk3588' in identity or 'rockchip' in identity:
+        return 'npu'
+    if 'orin' in identity or 'tegra234' in identity or 'tegra-234' in identity:
+        return 'cpu'
+    raise ValueError(
+        'unable to identify RK3588 or NVIDIA Orin; set policy_backend:=cpu or npu')
+
+
+def detect_vision_policy_backend(device_tree_root='/proc/device-tree'):
+    """Detect the visual policy accelerator from Linux device-tree identity.
+
+    Args:
+        device_tree_root: Directory containing the model and compatible files.
+
+    Returns:
+        ``npu`` for RK3588 or ``gpu`` for NVIDIA Orin.
+
+    Raises:
+        ValueError: The target is neither a recognized RK3588 nor Orin device.
+    """
+    platform_backend = detect_policy_backend(device_tree_root)
+    return 'npu' if platform_backend == 'npu' else 'gpu'
+
+
 def d435i_connected(sysfs_root='/sys/bus/usb/devices'):
-    """Return true when Linux USB sysfs identifies an Intel RealSense D435i."""
+    """Check whether Linux USB sysfs identifies an Intel RealSense D435i.
+
+    Args:
+        sysfs_root: USB device directory exposed by sysfs.
+
+    Returns:
+        True when a D435i is present, otherwise False.
+    """
     root = Path(sysfs_root)
     if not root.is_dir():
         return False
@@ -62,7 +114,9 @@ def make_launch(mode):
             'roll_policy_config_path': '',
             'get_up_policy_config_path': '',
             'inverted_policy_config_path': '',
-            'policy_backend': 'npu',
+            'policy_backend': os.environ.get('SIM2REAL_POLICY_BACKEND', 'auto'),
+            'vision_policy_backend': os.environ.get(
+                'SIM2REAL_VISION_POLICY_BACKEND', 'auto'),
             'policy_model_path': '',
             'roll_left_policy_model_path': '',
             'roll_right_policy_model_path': '',
@@ -90,6 +144,21 @@ def make_launch(mode):
             values['hardware_config_path'] = str(robot_paths.hardware)
         if mode == 'deploy':
             values['software_config_path'] = str(robot_paths.software)
+            values['policy_backend'] = values['policy_backend'].lower()
+            if values['policy_backend'] == 'auto':
+                values['policy_backend'] = detect_policy_backend()
+            if values['policy_backend'] not in ('cpu', 'npu'):
+                raise ValueError('policy_backend must be auto, cpu or npu: ' + values['policy_backend'])
+            model_extension = '.onnx' if values['policy_backend'] == 'cpu' else '.rknn'
+            values['vision_policy_backend'] = values['vision_policy_backend'].lower()
+            if values['vision_policy_backend'] == 'auto':
+                values['vision_policy_backend'] = detect_vision_policy_backend()
+            if values['vision_policy_backend'] not in ('gpu', 'npu'):
+                raise ValueError(
+                    'vision_policy_backend must be auto, gpu or npu: ' +
+                    values['vision_policy_backend'])
+            vision_model_extension = (
+                '.onnx' if values['vision_policy_backend'] == 'gpu' else '.rknn')
             vision_mode = values['vision_policy'].lower()
             if vision_mode not in ('auto', 'on', 'off'):
                 raise ValueError('vision_policy must be auto, on or off: ' + values['vision_policy'])
@@ -104,26 +173,30 @@ def make_launch(mode):
             values['flip_policy_dir'] = str(robot_paths.flip_policy.parent)
             values['flip_policy_config_path'] = str(robot_paths.flip_policy)
             values['policy_model_path'] = values['policy_model_path'] or str(
-                robot_paths.root / 'policy' / 'locomotion' / 'trot' / 'policy.rknn')
+                robot_paths.root / 'policy' / 'locomotion' / 'trot' / ('policy' + model_extension))
             if values['roll_left_policy_model_path'] == '':
                 values['roll_left_policy_model_path'] = str(
-                    robot_paths.root / 'policy' / 'rolls' / 'left.rknn')
+                    robot_paths.root / 'policy' / 'rolls' / ('left' + model_extension))
             if values['roll_right_policy_model_path'] == '':
                 values['roll_right_policy_model_path'] = str(
-                    robot_paths.root / 'policy' / 'rolls' / 'right.rknn')
-            values['get_up_policy_model_path'] = str(robot_paths.root / 'policy' / 'get_up' / 'policy.rknn')
-            values['inverted_policy_model_path'] = str(robot_paths.root / 'policy' / 'locomotion' / 'inverted' / 'policy.rknn')
-            values['flip_policy_model_path'] = str(robot_paths.root / 'policy' / 'flips' / 'backflip.rknn')
-            values['flip_reference_path'] = str(robot_paths.root / 'policy' / 'flips' / 'backflip_reference.csv')
+                    robot_paths.root / 'policy' / 'rolls' / ('right' + model_extension))
+            values['get_up_policy_model_path'] = str(
+                robot_paths.root / 'policy' / 'get_up' / ('policy' + model_extension))
+            values['inverted_policy_model_path'] = str(
+                robot_paths.root / 'policy' / 'locomotion' / 'inverted' / ('policy' + model_extension))
+            values['flip_policy_model_path'] = str(
+                robot_paths.root / 'policy' / 'flips' / ('backflip' + model_extension))
+            values['flip_reference_path'] = (
+                '' if values['policy_backend'] == 'cpu' else
+                str(robot_paths.root / 'policy' / 'flips' / 'backflip_reference.csv'))
             vision_dir = robot_paths.root / 'policy' / 'locomotion' / 'vision'
-            values['vision_policy_model_path'] = str(vision_dir / 'policy.rknn')
+            values['vision_policy_model_path'] = str(
+                vision_dir / ('policy' + vision_model_extension))
             values['vision_policy_metadata_path'] = str(vision_dir / 'policy.json')
         values['config_root'] = str(Path(values['config_root']))
         values['robot_root'] = str(Path(values['robot_root']))
         if mode == 'deploy':
             values['policy_backend'] = values['policy_backend'].lower()
-            if values['policy_backend'] != 'npu':
-                raise ValueError('policy_backend only supports npu: ' + values['policy_backend'])
         devices = load_parameters(values['devices_config_path'])
         if mode == 'deploy':
             profile = read_yaml(values['policy_config_path'])
@@ -180,7 +253,11 @@ def make_launch(mode):
                     raise ValueError(
                         'D435i detected but ROS 2 package realsense2_camera is not installed'
                     ) from exception
-                actions.append(LogInfo(msg='D435i detected: using the RKNN NPU visual locomotion policy'))
+                actions.append(LogInfo(msg=(
+                    'D435i detected: using the ' +
+                    ('ONNX CUDA GPU' if values['vision_policy_backend'] == 'gpu'
+                     else 'RKNN NPU') +
+                    ' visual locomotion policy')))
                 actions.append(IncludeLaunchDescription(
                     PythonLaunchDescriptionSource(
                         str(Path(realsense_share) / 'launch' / 'rs_launch.py')),
@@ -205,7 +282,7 @@ def make_launch(mode):
                       values['hardware_config_path'],
                       values['software_config_path'],
                       values['joy_config_path'])}
-            for key in ('policy_name', 'roll_policy_name', 'get_up_policy_name', 'inverted_policy_name', 'policy_backend', 'policy_config_path',
+            for key in ('policy_name', 'roll_policy_name', 'get_up_policy_name', 'inverted_policy_name', 'policy_backend', 'vision_policy_backend', 'policy_config_path',
                         'roll_policy_config_path', 'get_up_policy_config_path', 'inverted_policy_config_path', 'policy_model_path',
                         'roll_left_policy_model_path', 'roll_right_policy_model_path', 'get_up_policy_model_path', 'inverted_policy_model_path', 'flip_policy_dir', 'flip_policy_model_path', 'flip_reference_path'):
                 params[key] = values[key]
@@ -230,7 +307,7 @@ def make_launch(mode):
             if params['handstand_enabled']:
                 handstand_dir = robot_paths.root / 'policy' / 'locomotion' / 'handstand'
                 handstand_config = handstand_dir / 'config.yaml'
-                handstand_model = handstand_dir / 'policy.rknn'
+                handstand_model = handstand_dir / ('policy' + model_extension)
                 if not handstand_config.is_file() or not handstand_model.is_file():
                     raise ValueError(f'handstand is not installed for {robot_paths.name}: {handstand_dir}')
                 params['handstand_policy_config_path'] = str(handstand_config)

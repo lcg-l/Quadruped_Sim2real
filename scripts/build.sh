@@ -4,21 +4,63 @@ set -Eeuo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DRY_RUN=0
 BUILD_TYPE=Release
+TARGET_PLATFORM="${SIM2REAL_PLATFORM:-auto}"
 declare -a EXTRA_CMAKE_ARGS=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --dry-run) DRY_RUN=1; shift ;;
-    --build-type|--cmake-arg)
+    --build-type|--cmake-arg|--platform)
       if [[ $# -lt 2 || -z "$2" ]]; then echo "ERROR: $1 requires a value" >&2; exit 2; fi
-      if [[ "$1" == --build-type ]]; then BUILD_TYPE="$2"; else EXTRA_CMAKE_ARGS+=("$2"); fi
+      if [[ "$1" == --build-type ]]; then
+        BUILD_TYPE="$2"
+      elif [[ "$1" == --platform ]]; then
+        TARGET_PLATFORM="${2,,}"
+      else
+        EXTRA_CMAKE_ARGS+=("$2")
+      fi
       shift 2 ;;
     -h|--help)
-      echo "Usage: $0 [--dry-run] [--build-type Release|Debug] [--cmake-arg ARG]"
+      echo "Usage: $0 [--dry-run] [--build-type Release|Debug] [--platform auto|rk3588|orin|generic] [--cmake-arg ARG]"
       echo "Requires ROS 2 Humble and colcon; outputs: build/, install/, log/."
       exit 0 ;;
     *) echo "ERROR: unknown option: $1" >&2; exit 2 ;;
   esac
 done
+source "$ROOT_DIR/scripts/platform.sh"
+if [[ "$TARGET_PLATFORM" == auto ]]; then
+  TARGET_PLATFORM="$(sim2real_platform)"
+fi
+case "$TARGET_PLATFORM" in
+  rk3588)
+    EXTRA_CMAKE_ARGS+=(
+      -DQUADRUPED_POLICY_USE_RKNN=ON
+      -DQUADRUPED_POLICY_USE_ONNXRUNTIME=OFF
+      -DQUADRUPED_POLICY_USE_ONNXRUNTIME_CUDA=OFF
+      -DQUADRUPED_FLIP_POLICY_USE_RKNN=ON
+      -DQUADRUPED_FLIP_POLICY_USE_ONNXRUNTIME=OFF)
+    ;;
+  orin)
+    EXTRA_CMAKE_ARGS+=(
+      -DQUADRUPED_POLICY_USE_RKNN=OFF
+      -DQUADRUPED_POLICY_USE_ONNXRUNTIME=ON
+      -DQUADRUPED_POLICY_USE_ONNXRUNTIME_CUDA=ON
+      -DONNX_RUNTIME_REQUIRE_CUDA=ON
+      -DQUADRUPED_FLIP_POLICY_USE_RKNN=OFF
+      -DQUADRUPED_FLIP_POLICY_USE_ONNXRUNTIME=ON)
+    if [[ -n "${SIM2REAL_ONNXRUNTIME_ROOT:-}" ]]; then
+      EXTRA_CMAKE_ARGS+=("-DONNX_RUNTIME_ROOT=$SIM2REAL_ONNXRUNTIME_ROOT")
+    fi
+    ;;
+  generic)
+    EXTRA_CMAKE_ARGS+=(
+      -DQUADRUPED_POLICY_USE_RKNN=OFF
+      -DQUADRUPED_POLICY_USE_ONNXRUNTIME=OFF
+      -DQUADRUPED_POLICY_USE_ONNXRUNTIME_CUDA=OFF
+      -DQUADRUPED_FLIP_POLICY_USE_RKNN=OFF
+      -DQUADRUPED_FLIP_POLICY_USE_ONNXRUNTIME=OFF)
+    ;;
+  *) echo "ERROR: unsupported platform: $TARGET_PLATFORM" >&2; exit 2 ;;
+esac
 build_command=(colcon build --executor sequential --cmake-args
   "-DCMAKE_BUILD_TYPE=$BUILD_TYPE" "${EXTRA_CMAKE_ARGS[@]}")
 if (( DRY_RUN )); then

@@ -2,7 +2,7 @@
 
 ## 1. 适用环境
 
-当前部署目标为 Ubuntu 22.04、ROS 2 Humble、RK3588/aarch64 主控板和对应 RKNPU2 驱动。开发机可以用于构建、模型检查和无动力测试，但不能代替目标板验证。
+当前部署目标为 Ubuntu 22.04、ROS 2 Humble 和 ARM64 主控板。RK3588 使用 RKNPU2/RKNN；NVIDIA Orin 的无视觉策略使用 ONNX Runtime CPU，视觉策略使用 ONNX Runtime CUDA GPU。开发机可以用于构建、模型检查和无动力测试，但不能代替目标板验证。
 
 ## 2. 部署前准备
 
@@ -43,7 +43,7 @@ source install/setup.bash
 3. 单独启动 IMU 或部署 launch，检查 `/imu/data`。
 4. 使用反馈脚本检查 12 个电机状态。
 5. 检查 locomotion 与 Flip 的模型、配置和参考文件。
-6. 在目标板确认 RKNN Runtime、驱动和模型加载。
+6. 在目标板确认平台对应运行时和模型加载：RK3588 检查 RKNN Runtime/驱动；Orin 检查 GPU 版 ONNX Runtime、CUDA provider 及 CUDA/cuDNN。
 7. 使用视觉策略时，确认 D435i 深度话题持续发布、画面方向与深度单位正确，并核对相机安装外参。
 
 电机反馈检查：
@@ -62,20 +62,21 @@ source install/setup.bash
 
 ## 4. 启动和操作
 
-策略推理统一使用 RKNN/NPU：
+脚本自动识别主控平台并选择推理后端：
 
 ```bash
-./scripts/deploy.sh       # 默认使用 policy.rknn
-./scripts/deploy.sh npu   # 兼容的显式写法
+./scripts/deploy.sh       # RK 全部 NPU；Orin 无视觉 CPU、视觉 GPU
+./scripts/deploy.sh npu   # 显式选择 RKNN
+./scripts/deploy.sh cpu   # 显式选择 ONNX Runtime
 ```
 
 ### D435i 视觉策略自动选择
 
 `deploy.launch.py` 默认使用 `vision_policy:=auto`：
 
-- Linux USB 设备中检测到 Intel RealSense D435i 时，启动 `realsense2_camera`，将 locomotion/RL
-  切换到 `robot/<robot>/policy/locomotion/vision/policy.rknn`，由 NPU 推理；
-- 未检测到 D435i 时，不启动相机节点，继续使用盲走 RKNN 模型；
+- Linux USB 设备中检测到 Intel RealSense D435i 时，启动 `realsense2_camera`，并按平台加载
+  `policy.rknn`（RK3588）或 `policy.onnx`（Orin）；
+- 未检测到 D435i 时，不启动相机节点；Orin 继续使用 CPU 盲走模型；
 - 视觉模式下只有收到新鲜的 `/camera/camera/depth/image_rect_raw` 后才允许进入 TROT；运行中深度流
   超时会触发停止保护。
 
@@ -83,14 +84,14 @@ source install/setup.bash
 
 ```bash
 ./scripts/deploy.sh vision_policy:=off  # 即使连接相机也使用盲走模型
-./scripts/deploy.sh vision_policy:=on   # 要求相机和视觉 RKNN 必须可用
+./scripts/deploy.sh vision_policy:=on   # 要求相机和平台对应视觉模型必须可用
 ```
 
 视觉模型按元数据要求使用两帧约 `100 ms` 间隔的平面深度，预处理为 `2 x 23 x 44`。当前模型的
 名义相机外参是机身坐标前方 `0.174 m`、上方 `0.041 m`、下俯 `28°`；实机安装偏差应控制在训练
 随机化范围内。视觉模式还要求安装 ROS 2 包 `realsense2_camera`。
 
-Trot、视觉、起身、打滚、倒立、手倒立和四方向 Flip 均使用 RKNN/NPU。IMU 仍由独立的
+RK3588 的 Trot、视觉、起身、打滚、倒立、手倒立和四方向 Flip 均使用 RKNN/NPU。Orin 的无视觉 Trot、起身、打滚、倒立、手倒立和 Flip 使用 ONNX Runtime CPU，只有 D435i 视觉 Trot 使用 ONNX Runtime CUDA GPU；GPU provider 不可用时视觉策略拒绝加载，不回退 CPU。IMU 仍由独立的
 Yesense 节点发布。locomotion 和 Flip 使用独立线程和独立策略状态，不能用其中一个 runner
 的加载结果推断另一个是否可用。两类策略默认均为 `50 Hz`，应结合 `[Timing]` 日志和
 `/imu/data` 频率分别确认策略周期与传感器状态。
@@ -124,8 +125,8 @@ SIM2REAL_ROBOT_NAME=ri_5036 ./scripts/deploy.sh
 - 电机串口和腿部身份已逐路确认。
 - IMU 坐标、姿态和健康状态正确。
 - 电机反馈、控制模式、PD 增益和力矩限制已验证。
-- RKNN Runtime、驱动和模型版本匹配。
-- 所有 RKNN 模型均已成功加载，且实测 `max_inference_ms` 小于 50 Hz 的 20 ms 周期。
+- 平台运行时与模型匹配：RK3588 为 RKNN/驱动/`.rknn`；Orin 为 GPU 版 ONNX Runtime/`.onnx`，并确认视觉会话加载 CUDA provider、无视觉会话保持 CPU。
+- 所有策略模型均已成功加载，且实测 `max_inference_ms` 小于 50 Hz 的 20 ms 周期。
 - 软件 executor/RL gate 已由负责人明确开启。
 - 机器人处于支撑或受控测试条件，人员和障碍物已清离。
 

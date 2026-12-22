@@ -2,12 +2,12 @@
 
 ## 1. 环境要求
 
-- Ubuntu 22.04（实机为 RK3588/aarch64 原厂系统）
+- Ubuntu 22.04（实机为 RK3588/aarch64 或 NVIDIA Orin/aarch64）
 - ROS 2 Humble
 - `colcon` 和 `python3-colcon-common-extensions`
 - C++17、ament_cmake、rclcpp/rclpy 和 rosidl
 - `libopencv-dev`、`libserialport-dev`、`libyaml-cpp-dev`、Boost 和 PyYAML
-- RK3588/aarch64 主机需要可用的 RKNN 驱动及仓库内置 Runtime
+- RK3588 需要可用的 RKNN 驱动及仓库内置 Runtime；Orin 需要与 JetPack/CUDA 匹配的 ARM64 GPU 版 ONNX Runtime
 
 完整的系统、ROS、开发库、相机和诊断依赖及镜像核对命令见 [实机镜像依赖清单](image_dependencies.md)。
 
@@ -28,6 +28,7 @@ rosdep install --simulate --from-paths src --ignore-src --rosdistro humble
 
 ```bash
 rosdep install --from-paths src --ignore-src --rosdistro humble
+export SIM2REAL_ONNXRUNTIME_ROOT=/opt/onnxruntime-gpu  # 仅 Orin
 ./scripts/build.sh
 source install/setup.bash
 ```
@@ -65,7 +66,7 @@ ros2 launch quadruped_deploy deploy.launch.py --show-args
 
 ## 4. RKNN 构建边界
 
-`src/rknn_runtime/` 统一安装 `rknn_api.h`、`librknnrt.so` 和版本信息。直接调用 RKNN C API 的 ROS 包必须依赖 `rknn_runtime`。Flip 四个方向及 locomotion、姿态和视觉策略均通过 RKNN/NPU 推理。
+`src/rknn_runtime/` 统一安装 `rknn_api.h`、`librknnrt.so` 和版本信息；`src/onnx_runtime/` 可安装仓库内置 CPU Runtime，也可通过 `SIM2REAL_ONNXRUNTIME_ROOT` 引用外部 ARM64 GPU Runtime。Orin 构建会检查 `libonnxruntime_providers_cuda.so`，普通策略仍创建 CPU 会话，视觉策略要求 CUDA provider 且禁止 CPU fallback。
 
 运行库版本和文件哈希见 `src/rknn_runtime/rknn/runtime_version.json`。当前记录为 Runtime `2.3.2`、aarch64，驱动记录为 `0.9.8`；这些记录不替代目标板现场查询。
 

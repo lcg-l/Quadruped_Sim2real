@@ -57,9 +57,9 @@ public:
     FlipRknnPolicyRunner& operator=(const FlipRknnPolicyRunner&) = delete;
 
     /**
-     * @brief	加载 Flip RKNN 模型、参考轨迹和共享控制参数。
-     * @param[in]	model_path 动作网络 RKNN 路径。
-     * @param[in]	reference_csv 与 RKNN 配套的参考轨迹 CSV。
+     * @brief	加载 Flip ONNX 或 RKNN 模型和共享控制参数。
+     * @param[in]	model_path Tracking ONNX 或 RKNN 路径。
+     * @param[in]	reference_csv RKNN 配套参考轨迹；ONNX 后端可为空。
      * @param[in]	config_path Flip 策略时序与张量契约路径。
      * @param[in]	default_position 通用配置中的默认关节位置。
      * @param[in]	action_scale 通用配置中的动作缩放。
@@ -89,6 +89,12 @@ public:
      */
     double referenceDurationSeconds() const noexcept;
 
+    /**
+     * @brief	查询当前是否使用 ONNX CPU 后端。
+     * @return	仅 ONNX 策略已加载时返回 true。
+     */
+    bool usesOnnx() const noexcept;
+
     // 部署诊断直接读取传给模型的实际观测。
     const std::array<float, kObservationSize>& lastInput() const noexcept
     {
@@ -100,6 +106,8 @@ public:
     }
 
 private:
+    struct OnnxBackend;
+    bool loadOnnx(const std::string& path, std::string* error);
     bool loadReference(const std::string& path, std::string* error);
     bool loadContract(const std::string& config_path,
                       const std::string& model_path,
@@ -126,6 +134,7 @@ private:
     std::array<float, kObservationSize> last_input_{};
     void* context_{nullptr};
     std::vector<std::uint8_t> model_data_;
+    std::unique_ptr<OnnxBackend> onnx_;
 };
 
 class FlipRknnPolicyBank
@@ -141,15 +150,17 @@ public:
      * @brief	按方向加载可用的 Flip 策略工件。
      * @param[in]	directory Flip 模型与轨迹目录。
      * @param[in]	config_path Flip 策略时序与张量契约路径。
+     * @param[in]	backend 推理后端，cpu 选择 ONNX，npu 选择 RKNN。
      * @param[in]	default_position 通用配置中的默认关节位置。
      * @param[in]	action_scale 通用配置中的动作缩放。
      * @param[in]	torque_limit 共享安全配置中的力矩上限，单位 Nm。
      * @param[out]	warnings 各方向加载失败的诊断信息，可为空指针。
-     * @details	配置必须包含四个方向的 RKNN 模型和参考 CSV。
+     * @details	配置中的模型文件名由当前构建启用的后端选择。
      * @return	无返回值。
      */
     void loadDirectory(const std::string& directory,
                        const std::string& config_path,
+                       const std::string& backend,
                        const JointArray& default_position,
                        const Action& action_scale,
                        float torque_limit,

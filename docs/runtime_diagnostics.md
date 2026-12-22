@@ -81,16 +81,18 @@ IMU 应有稳定时间戳、四元数和角速度；电机反馈应覆盖 12 个
 
 ## 7. RL/FLIP 后端与周期诊断
 
-所有部署策略统一使用 RKNN/NPU：
+部署策略按平台和是否使用视觉分配后端：
 
 ```text
-deploy.sh: locomotion、姿态策略和 FLIP 均使用 RKNN/NPU
+RK3588: locomotion、姿态策略和 FLIP 使用 RKNN/NPU
+Orin:   无视觉 locomotion、姿态策略和 FLIP 使用 ONNX/CPU
+Orin:   D435i 视觉 locomotion 使用 ONNX Runtime CUDA/GPU
 ```
 
 IMU 始终由独立的 Yesense 节点发布。若 RL 行走抖动，先检查部署日志中的
 `[Timing]` 行：locomotion 默认 `50 Hz`，每周期约 `20 ms`。重点比较：
 
-- `max_inference_ms`：RL 单次 NPU 推理最大耗时；接近或超过 `20 ms` 表示可能无法稳定跟上周期。
+- `max_inference_ms`：RL 单次推理最大耗时；接近或超过 `20 ms` 表示可能无法稳定跟上周期。
 - `max_policy_period_ms`：RL 实际两次策略更新的最大间隔；明显超过 `20 ms` 表示发生周期延迟。
 - `max_imu_age_ms`：RL 使用的 IMU 数据年龄；升高表示策略使用了较旧的传感器样本。
 - `repeated_joint_samples`、`missing_joint_samples`：电机反馈是否重复或缺失。
@@ -102,9 +104,13 @@ ros2 topic hz /imu/data
 ros2 topic hz /qd_motor_state
 ```
 
-FLIP 使用独立 RKNN 和参考 CSV。FLIP 失败时应另外确认启动日志中的
+Orin 视觉模式的启动日志必须包含 `[Vision] policy loaded on ONNX CUDA GPU`。若提示
+`CUDAExecutionProvider is unavailable`，应修复 GPU 版 ONNX Runtime、CUDA 或 cuDNN，
+不要允许视觉策略静默回退 CPU。
+
+FLIP 在 RK3588 使用独立 RKNN 和参考 CSV，在 Orin 使用 ONNX 内嵌参考输出。FLIP 失败时应另外确认启动日志中的
 `[Flip] available tracking policies loaded`，并检查 `~/sim2real_logs/flip-*.csv` 中的
-`inference_ms` 和帧间 `monotonic_time`。这可以区分 Flip RKNN 推理、参考轨迹或 IMU/反馈
+`inference_ms` 和帧间 `monotonic_time`。这可以区分 Flip 推理、参考轨迹或 IMU/反馈
 连续性问题。
 
 ## 8. 观测日志
@@ -117,7 +123,7 @@ FLIP 使用独立 RKNN 和参考 CSV。FLIP 失败时应另外确认启动日志
 python3 tools/debug/read_obs_log.py --help
 ```
 
-分析日志时同时记录机器人型号、策略配置、RKNN 文件哈希和运行库版本。
+分析日志时同时记录主控平台、机器人型号、策略配置、模型文件哈希和运行库版本。
 
 ## 9. 停止超时
 

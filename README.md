@@ -23,12 +23,16 @@ docs/                            架构、部署、配置、模型和诊断文�
 ./scripts/build.sh
 ```
 
+构建脚本自动识别 RK3588 或 NVIDIA Orin：RK3588 的普通/视觉策略均启用 RKNN；Orin 的无视觉策略使用 ONNX Runtime CPU，视觉策略使用 ONNX Runtime CUDA GPU。Orin 构建前需通过 `SIM2REAL_ONNXRUNTIME_ROOT` 指向与 JetPack/CUDA 匹配的 ARM64 GPU 版 ONNX Runtime。也可使用 `--platform rk3588|orin` 显式指定。
+
 ## 部署与停止
 
 ```bash
 ./scripts/deploy.sh
 ./scripts/stop.sh
 ```
+
+部署脚本使用相同平台识别：RK3588 加载 `.rknn`；Orin 的所有策略加载 `.onnx`，其中无视觉策略固定走 CPU，视觉策略固定走 CUDA GPU。
 
 ## 手柄操作
 

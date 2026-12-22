@@ -12,18 +12,16 @@
 ## 2. 安装与启动
 
 ```bash
-./scripts/service_manager.sh install -npu
+./scripts/service_manager.sh install
 ./scripts/service_manager.sh start
 ```
 
-其中-npu参数表示RL策略使用npu推理，-cpu表示使用cpu推理(该选项不影响FLIP策略运行方式，其固定为npu)
+`install` 默认按平台选择后端：RK3588 的视觉和无视觉策略均使用 `npu`；Orin 的无视觉 locomotion、姿态和 Flip 使用 `cpu`，视觉 locomotion 由 `deploy.sh` 单独选择 `gpu`。显式追加 `npu` 或 `cpu` 只覆盖无视觉策略后端。
 `install` 会创建并启用 systemd unit，但不会自动启动部署程序。默认服务用户为执行安装命令的用户；也可以显式指定：
 
 ```bash
-SIM2REAL_SERVICE_USER=robot ./scripts/service_manager.sh install -npu
+SIM2REAL_SERVICE_USER=robot ./scripts/service_manager.sh install
 ```
-
-其中-npu参数表示RL策略使用npu推理，-cpu表示使用cpu推理(该选项不影响FLIP策略运行方式，其固定为npu)
 服务的 `ExecStart` 是 `scripts/deploy.sh`，`ExecStop` 是 `scripts/stop.sh`，停止信号为 `SIGINT`。
 
 ## 3. 状态、停止和重启

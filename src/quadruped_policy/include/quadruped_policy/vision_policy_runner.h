@@ -91,9 +91,10 @@ public:
     VisionPolicyRunner& operator=(VisionPolicyRunner&&) noexcept;
 
     /**
-     * @brief	加载并校验 PROOF 深度视觉 RKNN 策略。
-     * @param[in]	model_path 合并版五输入 RKNN 路径。
+     * @brief	加载并校验 PROOF 深度视觉 ONNX 或 RKNN 策略。
+     * @param[in]	model_path 合并版五输入 ONNX 或 RKNN 路径。
      * @param[in]	metadata_path 导出 policy.json 路径。
+     * @param[in]	backend 视觉推理后端，Orin 使用 gpu，RK3588 使用 npu。
      * @param[in]	expected_source_robot 元数据中要求的训练机器人名称。
      * @param[in]	joint_names 部署侧关节顺序。
      * @param[in]	default_joint_position 部署侧默认关节角。
@@ -104,6 +105,7 @@ public:
      */
     bool load(const std::string& model_path,
               const std::string& metadata_path,
+              const std::string& backend,
               const std::string& expected_source_robot,
               const std::array<std::string, kNumJoints>& joint_names,
               const JointArray& default_joint_position,
@@ -133,7 +135,7 @@ public:
                   std::string* error = nullptr);
 
     /**
-     * @brief	检查视觉 RKNN runner 是否已加载。
+     * @brief	检查视觉策略 runner 是否已加载。
      * @retval	true runner 可执行推理。
      * @retval	false runner 尚未就绪。
      */

@@ -1,28 +1,36 @@
 policy_name: ri4438_flip_tracking
-framework: tracking_rknn
-model_format: rknn
-reference_source: csv
+framework: tracking_multibackend
+model_format: auto
+reference_source: platform
 directions:
   back:
     model: backflip.rknn
+    onnx_model: backflip.onnx
     reference: backflip_reference.csv
     source_npz: npz/ri4438_backflip.npz
     frame_count: 106
+    onnx_frame_count: 121
   front:
     model: frontflip.rknn
+    onnx_model: frontflip.onnx
     reference: frontflip_reference.csv
     source_npz: npz/ri4438_frontflip.npz
     frame_count: 128
+    onnx_frame_count: 121
   left:
     model: leftflip.rknn
+    onnx_model: leftflip.onnx
     reference: leftflip_reference.csv
     source_npz: npz/ri4438_leftflip.npz
     frame_count: 121
+    onnx_frame_count: 124
   right:
     model: rightflip.rknn
+    onnx_model: rightflip.onnx
     reference: rightflip_reference.csv
     source_npz: npz/ri4438_rightflip.npz
     frame_count: 121
+    onnx_frame_count: 124
 input_name: obs
 input_shape: [1, 69]
 output_name: actions

@@ -1,6 +1,6 @@
 # 实机镜像依赖清单
 
-适用于本工程 RI-4530、RI-5036 等 RK3588 主控板。以 Ubuntu 22.04 (Jammy) ARM64、ROS 2 Humble 和主控板原厂定制系统为基础，覆盖工作区构建、NPU 推理、硬件工具、实体手柄、D435i 视觉、systemd 自启及软件诊断。
+适用于本工程 RI-4530、RI-5036 的 RK3588 或 NVIDIA Orin 主控板。以 Ubuntu 22.04 (Jammy) ARM64、ROS 2 Humble 和主控板原厂 BSP 为基础，覆盖工作区构建、NPU/CPU/GPU 推理、硬件工具、实体手柄、D435i 视觉、systemd 自启及软件诊断。
 
 可直接用于镜像对照的 APT 软件包列表为 [image_apt_packages.txt](image_apt_packages.txt)。列表包含完整功能镜像所需的直接软件包及常用工具。APT、ROS 软件包和 SDK 各自的传递依赖由其包管理器解析。镜像验收时应另行保存完整的已安装包名、版本和体系结构，作为该镜像的精确依赖快照。
 
@@ -9,8 +9,8 @@
 | 检查项 | 要求 |
 | --- | --- |
 | 系统 | Ubuntu 22.04 LTS，`jammy`，ARM64 用户空间（`dpkg --print-architecture` 为 `arm64`） |
-| 主控板 | RK3588；运行内核、DTB/DTBO、引导程序、BSP、固件和内核模块均沿用已验证的原厂镜像版本 |
-| NPU | 原厂可用的 RKNPU2 内核驱动和对应设备权限。当前仓库记录的板端验证驱动为 `0.9.8`，用户态 runtime 为 `2.3.2` |
+| 主控板 | RK3588 或 NVIDIA Orin；运行内核、DTB/DTBO、引导程序、BSP、固件和内核模块均沿用已验证的原厂镜像版本 |
+| 推理加速 | RK3588 使用 RKNPU2；Orin 使用 JetPack 提供的 CUDA/cuDNN，并为视觉策略提供 ONNX Runtime CUDA provider |
 | UART / USB CDC-ACM | 四路电机通信板能生成稳定 `/dev/serial/by-id/` 路径，支持 4000000 baud；默认 Yesense IMU 为 `/dev/ttyS7`、460800 baud |
 | 手柄 | Linux input/joystick 子系统，XInput 手柄需要可用的 `xpad` 驱动；默认读取 `/dev/input/js0` |
 | USB 相机 | D435i 可被 USB 设备枚举，具备匹配的 librealsense SDK 和设备访问规则 |
@@ -58,12 +58,12 @@ OpenCV 是当前 `quadruped_deploy` 的编译期必需依赖。即使在 launch 
 
 | 工件 | 版本及来源 | 用途 |
 | --- | --- | --- |
-| RKNN Runtime | `2.3.2`，ARM64，`src/rknn_runtime/rknn/`；驱动验证记录与文件哈希见 [runtime_version.json](../src/rknn_runtime/rknn/runtime_version.json) | locomotion、视觉、起身、后腿支撑、倒立、打滚和四向空翻 NPU 推理 |
-| ONNX Runtime | `1.31.1`，ARM64，`src/onnx_runtime/` | 仓库内置的 C++ 运行库包，随工作区构建安装 |
+| RKNN Runtime | `2.3.2`，ARM64，`src/rknn_runtime/rknn/`；驱动验证记录与文件哈希见 [runtime_version.json](../src/rknn_runtime/rknn/runtime_version.json) | RK3588 上的 locomotion、视觉、姿态和四向空翻 NPU 推理 |
+| ONNX Runtime | ARM64 GPU 构建，版本必须匹配目标 JetPack/CUDA；`SIM2REAL_ONNXRUNTIME_ROOT` 指向安装根 | Orin 上无视觉策略的 CPU 推理和视觉策略的 CUDA GPU 推理 |
 | 系统运行库 | `libc6`、`libstdc++6`、`libgcc-s1` | 两种预编译 ARM64 库的基础 ELF 依赖 |
-| 项目策略与配置 | `config/`、选定的 `robot/<robot>/hardware/`、`software/`、`policy/` | 部署所需的完整型号配置和模型，例如 SuperMimic RKNN、Flip RKNN、参考 CSV 及视觉策略 JSON |
+| 项目策略与配置 | `config/`、选定的 `robot/<robot>/hardware/`、`software/`、`policy/` | 部署所需的完整型号配置和 `.rknn`/`.onnx` 模型、Flip 参考 CSV 及视觉策略 JSON |
 
-这些运行库和项目包由仓库源码构建安装，不另行通过 Python 安装运行库。当前实际部署统一走 RKNN/NPU。完整镜像还应确认选定机器人型号所需的 RKNN 文件均存在，且对应该型号的配置和 ONNX 源模型。
+完整镜像应同时保留两种模型工件。RK3588 使用仓库 RKNN Runtime；Orin 必须提供含 `libonnxruntime_providers_cuda.so` 的 GPU 版 ONNX Runtime，仓库当前自带的 CPU-only 二进制不能用于视觉 GPU 推理。
 
 ## 5. D435i 视觉支持
 

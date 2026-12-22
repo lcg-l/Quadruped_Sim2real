@@ -32,7 +32,7 @@ robot/<robot>/policy/flips/
     ri4438_rightflip.npz
 ```
 
-四个方向的 ONNX 和 NPZ 是转换源。运行器只读取四个 RKNN 动作模型及对应参考 CSV。
+四个方向的 ONNX 同时是 Orin 运行模型和 RKNN 转换源；RK3588 读取四个 RKNN 动作模型及对应参考 CSV。
 `*_action.onnx` 是临时转换产物，转换脚本在临时目录中生成并自动清理。
 
 运行时模型路径由 launch 根据 `robot_root` 注入，不再从旧的仓库根 `policy/` 目录读取。
@@ -48,9 +48,9 @@ robot/ri_4530/policy/locomotion/vision/
   policy.json
 ```
 
-`policy.json` 是视觉 runner 的运行时合同，`policy.rknn` 是板端运行模型。启动时会校验训练机器人、关节顺序、默认姿态、动作缩放，
+`policy.json` 是视觉 runner 的运行时合同；RK3588 加载 `policy.rknn` 并使用 NPU，Orin 加载 `policy.onnx` 并要求 CUDA GPU provider。启动时会校验训练机器人、关节顺序、默认姿态、动作缩放，
 以及五个输入和六个输出的名称与形状。视觉模型只替换正常 TROT 的 locomotion 策略；起身、翻滚、
-倒立等状态仍使用各自已有 RKNN。相机不存在时，launch 不加载视觉模型，继续使用盲走 RKNN。
+倒立等状态仍使用各自的平台对应模型。相机不存在时，launch 不加载视觉模型，继续使用盲走模型。
 
 入口脚本：
 
@@ -82,8 +82,8 @@ PYTHON_BIN=/path/to/python tools/model_convert/policies/convert_all_policies.sh
 
 ## 3. Flip Tracking 转换
 
-每个机器人 `policy/flips/config.yaml` 的 `directions` 记录四个方向的 RKNN、参考 CSV、源 NPZ
-和期望帧数。运行输入是 69 维观测，推理返回 12 维动作；参考关节角、速度和机身姿态由 CSV 提供。
+每个机器人 `policy/flips/config.yaml` 的 `directions` 记录四个方向的 RKNN、ONNX、参考 CSV、源 NPZ
+和各后端期望帧数。运行输入是 69 维观测，推理返回 12 维动作；RKNN 的参考数据由 CSV 提供，ONNX 的参考数据由模型输出提供。
 
 转换从完整 Tracking ONNX 临时提取 action-only 图，再导出 RKNN；临时 ONNX 在成功、失败或中断后
 都会清理，不属于策略目录。源模型必须包含：
@@ -95,21 +95,20 @@ actions   float32 [1,12]
 joint_pos、joint_vel、body_quat_w 参考输出
 ```
 
-NPZ 只作为参考 CSV 的转换源。运行器检查 RKNN 的 `[1,69] -> [1,12]` 元素数，并按配置的
-`frame_count` 校验 CSV；单个方向不可用不会阻塞其他方向。
+NPZ 只作为参考 CSV 的转换源。运行器检查 `[1,69] -> [1,12]` 动作合同；RKNN 按 `frame_count` 校验 CSV，ONNX 按 `onnx_frame_count` 读取参考输出。单个方向不可用不会阻塞其他方向。
 
 ## 4. 运行时动作和安全限制
 
 ### 4.1 Locomotion 与 FLIP 的后端边界
 
-部署入口默认且只使用 NPU：
+部署入口按平台和策略类型选择后端：
 
-- locomotion 和姿态策略加载 `policy.rknn`。
-- Flip Tracking 由独立的 `quadruped_flip_policy` runner 加载四方向 RKNN 和参考 CSV。
+- RK3588：locomotion、姿态和 Flip 加载 `.rknn`，Flip 另读参考 CSV。
+- Orin：无视觉 locomotion、姿态和 Flip 加载 `.onnx` 并使用 CPU；视觉 locomotion 加载 `.onnx` 并使用 CUDA GPU。Flip 从 ONNX 读取参考输出。
 - IMU 由独立的 `yesense_imu` 节点提供，不属于策略推理后端。
 
 locomotion 和 Flip 都以配置中的 `50 Hz` 运行。单次推理应稳定低于 `20 ms` 周期，否则可能出现
-策略周期拉长、目标更新不均匀和行走抖动。Flip 动作异常应单独检查对应 RKNN 加载、参考轨迹、IMU
+策略周期拉长、目标更新不均匀和行走抖动。Flip 动作异常应单独检查对应模型加载、参考轨迹、IMU
 姿态连续性和电机反馈。
 
 两种策略均使用 12 关节顺序：`FL、FR、RL、RR`，每条腿为 `hip、thigh、calf`。SuperMimic 与 Flip 的动作都必须经过关节限位、目标有效性和后端发送检查。

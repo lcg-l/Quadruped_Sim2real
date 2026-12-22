@@ -198,7 +198,9 @@ struct DeployConfig
     bool require_healthy_imu_for_enable{true};
     bool use_joystick_command{true};
     bool board_runtime_verified{false};
+    bool cpu_runtime_verified{false};
     std::string policy_backend{"npu"};
+    std::string vision_policy_backend{"npu"};
     bool vision_policy_enabled{false};
     std::string vision_policy_model_path;
     std::string vision_policy_metadata_path;
@@ -325,8 +327,12 @@ struct DeployConfig
                  reference_project_compatibility);
         quadruped_common::param(nh, "policy_metadata/board_runtime_verified",
                  board_runtime_verified, board_runtime_verified);
+        quadruped_common::param(nh, "policy_metadata/cpu_runtime_verified",
+                 cpu_runtime_verified, cpu_runtime_verified);
         quadruped_common::param(nh, "policy_backend", policy_backend,
                  policy_backend);
+        quadruped_common::param(nh, "vision_policy_backend",
+                 vision_policy_backend, vision_policy_backend);
         quadruped_common::param(nh, "vision_policy/enabled", vision_policy_enabled,
                  vision_policy_enabled);
         quadruped_common::param(nh, "vision_policy/model_path",
@@ -343,9 +349,18 @@ struct DeployConfig
                        policy_backend.begin(), [](const unsigned char value) {
                            return static_cast<char>(std::tolower(value));
                        });
-        if (policy_backend != "npu") {
+        std::transform(vision_policy_backend.begin(), vision_policy_backend.end(),
+                       vision_policy_backend.begin(), [](const unsigned char value) {
+                           return static_cast<char>(std::tolower(value));
+                       });
+        if (policy_backend != "cpu" && policy_backend != "npu") {
             RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"),
-                         "[Config] policy_backend only supports npu");
+                         "[Config] policy_backend must be cpu or npu");
+            return false;
+        }
+        if (vision_policy_backend != "gpu" && vision_policy_backend != "npu") {
+            RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"),
+                         "[Config] vision_policy_backend must be gpu or npu");
             return false;
         }
         if (vision_policy_enabled &&
@@ -432,13 +447,30 @@ struct DeployConfig
         }
         const std::string model_extension =
             std::filesystem::path(policy_model_path).extension().string();
-        const std::string expected_extension = ".rknn";
+        const std::string expected_extension =
+            policy_backend == "cpu" ? ".onnx" : ".rknn";
         if (model_extension != expected_extension) {
             RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"),
                          "[Config] policy_backend=%s requires a %s model, got %s",
                          policy_backend.c_str(), expected_extension.c_str(),
                          policy_model_path.c_str());
             return false;
+        }
+        if (vision_policy_enabled) {
+            const std::string vision_model_extension =
+                std::filesystem::path(vision_policy_model_path)
+                    .extension().string();
+            const std::string expected_vision_extension =
+                vision_policy_backend == "gpu" ? ".onnx" : ".rknn";
+            if (vision_model_extension != expected_vision_extension) {
+                RCLCPP_ERROR(
+                    rclcpp::get_logger("quadruped_deploy"),
+                    "[Config] vision_policy_backend=%s requires a %s model, got %s",
+                    vision_policy_backend.c_str(),
+                    expected_vision_extension.c_str(),
+                    vision_policy_model_path.c_str());
+                return false;
+            }
         }
 
         // 观测日志默认保存到共享 Sim2Real 日志根目录，无需修改启动文件即可留下运行记录。
@@ -547,14 +579,16 @@ struct DeployConfig
 
     bool rlPermitted() const noexcept
     {
+        const bool runtime_verified = policy_backend == "cpu"
+                                          ? cpu_runtime_verified
+                                          : board_runtime_verified;
         return actuationPermitted() &&
-               (reference_project_compatibility || board_runtime_verified);
+               (reference_project_compatibility || runtime_verified);
     }
 
     bool rollPermitted() const noexcept
     {
-        return actuationPermitted() &&
-               (reference_project_compatibility || board_runtime_verified);
+        return rlPermitted();
     }
 
     PolicyCommandLimits commandLimits() const
@@ -715,7 +749,8 @@ public:
                 return false;
             }
             handstand_policy_profile_.joint_order = config_.joint_names;
-            handstand_policy_ = quadruped_policy::RknnPolicyRunner();
+            handstand_policy_ = quadruped_policy::RknnPolicyRunner(
+                quadruped_policy::makePolicyBackend(config_.policy_backend));
             if (!handstand_policy_.load(config_.handstand_policy_model_path, handstand_policy_profile_, &policy_error)) {
                 RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"),
                              "[Deploy] handstand policy rejected: %s", policy_error.c_str());
@@ -756,6 +791,7 @@ public:
             }
             flip_policy_.loadDirectory(config_.flip_policy_dir,
                                        config_.flip_policy_config_path,
+                                       config_.policy_backend,
                                        default_position, action_scale,
                                        static_cast<float>(config_.flip_torque_limit_nm),
                                        &flip_warnings);
@@ -862,7 +898,9 @@ public:
                  config_.feedback_mode_verified ? "verified" : "unverified",
                  config_.rlPermitted() ? "OPEN" : "CLOSED",
                  config_.policy_backend.c_str(),
-                 config_.board_runtime_verified
+                 (config_.policy_backend == "cpu"
+                      ? config_.cpu_runtime_verified
+                      : config_.board_runtime_verified)
                      ? "verified"
                      : "unverified");
         if (config_.reference_project_compatibility) {
@@ -881,6 +919,7 @@ public:
             if (!vision_policy_.load(
                     config_.vision_policy_model_path,
                     config_.vision_policy_metadata_path,
+                    config_.vision_policy_backend,
                     config_.vision_policy_source_robot, config_.joint_names,
                     default_position, action_scale, &policy_error)) {
                 RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"),
@@ -890,7 +929,9 @@ public:
             }
             policy_ready_.store(true);
             RCLCPP_INFO(rclcpp::get_logger("quadruped_deploy"),
-                        "[Vision] policy loaded on RKNN NPU: %s (depth=%s)",
+                        "[Vision] policy loaded on %s: %s (depth=%s)",
+                        config_.vision_policy_backend == "gpu"
+                            ? "ONNX CUDA GPU" : "RKNN NPU",
                         config_.vision_policy_model_path.c_str(),
                         config_.vision_depth_topic.c_str());
         } else {
@@ -911,7 +952,7 @@ public:
         }
 
         roll_left_policy_ = quadruped_policy::RknnPolicyRunner(
-            quadruped_policy::makeDefaultPolicyBackend());
+            quadruped_policy::makePolicyBackend(config_.policy_backend));
         if (roll_left_policy_.load(config_.roll_left_policy_model_path,
                                    roll_policy_profile_, &policy_error)) {
             roll_left_policy_ready_.store(true);
@@ -927,7 +968,7 @@ public:
             return false;
         }
         roll_right_policy_ = quadruped_policy::RknnPolicyRunner(
-            quadruped_policy::makeDefaultPolicyBackend());
+            quadruped_policy::makePolicyBackend(config_.policy_backend));
         if (roll_right_policy_.load(config_.roll_right_policy_model_path,
                                     roll_policy_profile_, &policy_error)) {
             roll_right_policy_ready_.store(true);
@@ -952,7 +993,8 @@ public:
             RCLCPP_WARN(rclcpp::get_logger("quadruped_deploy"), "[Deploy] get-up policy unavailable: %s", policy_error.c_str());
         }
 
-        inverted_policy_ = quadruped_policy::RknnPolicyRunner();
+        inverted_policy_ = quadruped_policy::RknnPolicyRunner(
+            quadruped_policy::makePolicyBackend(config_.policy_backend));
         if (inverted_policy_.load(config_.inverted_policy_model_path, inverted_policy_profile_, &policy_error)) {
             inverted_policy_ready_.store(true);
             RCLCPP_INFO(rclcpp::get_logger("quadruped_deploy"), "[Deploy] inverted policy '%s' loaded: %s",
@@ -1307,9 +1349,10 @@ private:
                             "[Flip] requested direction policy is unavailable");
                 return;
             }
+            const bool runtime_verified = runner->usesOnnx()
+                ? config_.cpu_runtime_verified : config_.board_runtime_verified;
             if (!config_.rlPermitted() ||
-                (!config_.reference_project_compatibility &&
-                 !config_.board_runtime_verified)) {
+                (!config_.reference_project_compatibility && !runtime_verified)) {
                 RCLCPP_WARN(rclcpp::get_logger("quadruped_deploy"), "[Flip] tracking runtime is not permitted");
                 return;
             }
@@ -1536,7 +1579,8 @@ private:
                 tracking_target_frame_ = tracking_sent_frame_ = -1;
                 target_ = config_.default_angles;
                 RCLCPP_INFO(rclcpp::get_logger("quadruped_deploy"), "[Flip] starting %s (%s)",
-                            quadruped_fsm::flipMotionName(output.flip_motion), "RKNN NPU");
+                            quadruped_fsm::flipMotionName(output.flip_motion),
+                            runner->usesOnnx() ? "ONNX CPU" : "RKNN NPU");
             } else if (output.state == ControlState::ROLL_LEFT_ACTIVE ||
                        output.state == ControlState::ROLL_RIGHT_ACTIVE) {
                 roll_send_deadline_ = monotonicSeconds() + kRollExecutionTimeoutSeconds;
@@ -1544,8 +1588,9 @@ private:
                 roll_target_final_ = false;
                 target_ = config_.default_angles;
                 RCLCPP_INFO(rclcpp::get_logger("quadruped_deploy"),
-                            "[Roll] starting %s (RKNN NPU)",
-                            output.state == ControlState::ROLL_LEFT_ACTIVE ? "left" : "right");
+                            "[Roll] starting %s (%s)",
+                            output.state == ControlState::ROLL_LEFT_ACTIVE ? "left" : "right",
+                            config_.policy_backend == "cpu" ? "ONNX CPU" : "RKNN NPU");
             } else if (output.state == ControlState::PRONE_ENABLED) {
                 hold_target_ = config_.sit_angles;
                 target_ = hold_target_;

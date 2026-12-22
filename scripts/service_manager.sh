@@ -9,7 +9,8 @@ SERVICE_NAME="quadruped-deploy.service"
 UNIT_PATH="/etc/systemd/system/$SERVICE_NAME"
 UNIT_MARKER="# 由 service_manager.sh 自动管理,请勿手动修改！"
 FORCE=0
-POLICY_BACKEND="npu"
+source "$SCRIPT_DIR/platform.sh"
+POLICY_BACKEND="$(sim2real_policy_backend)"
 
 if [[ -t 1 && -t 2 && -z "${NO_COLOR:-}" ]]; then
   COLOR_RESET=$'\033[0m'
@@ -41,7 +42,7 @@ usage() {
   或：$0 <命令> [--force]
 
 命令：
-  install    安装 NPU/RKNN 推理部署服务，但不会启动服务
+  install    按平台安装：RK3588 全部 RKNN；Orin 普通策略 CPU、视觉策略 GPU
   uninstall  停止、禁用并卸载部署服务
   status     检查服务安装、启用和运行状态
   start      启动已安装的部署服务
@@ -103,7 +104,7 @@ validate_install_inputs() {
   [[ -x "$SCRIPT_DIR/deploy.sh" ]] || die "deploy.sh 不存在或不可执行：$SCRIPT_DIR/deploy.sh"
   [[ -x "$SCRIPT_DIR/stop.sh" ]] || die "stop.sh 不存在或不可执行：$SCRIPT_DIR/stop.sh"
   [[ -f "$REPO_ROOT/install/setup.bash" ]] || die "缺少 $REPO_ROOT/install/setup.bash，请先构建工作区。"
-  [[ "$POLICY_BACKEND" == npu ]] || die "部署服务只支持 NPU/RKNN 后端。"
+  [[ "$POLICY_BACKEND" == npu || "$POLICY_BACKEND" == cpu ]] || die "未知推理后端：$POLICY_BACKEND"
 
   local user
   user="$(service_user)"
@@ -178,7 +179,7 @@ service_is_active() {
 registered_policy_backend() {
   local exec_start
   exec_start="$(grep -E '^ExecStart=' "$UNIT_PATH" | head -n 1 || true)"
-  if [[ "$exec_start" =~ deploy\.sh[[:space:]]+npu([[:space:]]|$) ]]; then
+  if [[ "$exec_start" =~ deploy\.sh[[:space:]]+(cpu|npu)([[:space:]]|$) ]]; then
     printf '%s\n' "${BASH_REMATCH[1]}"
     return 0
   fi
@@ -274,11 +275,10 @@ main() {
         command="$argument"
         ;;
       -npu|npu)
-        log_warn "NPU 已是唯一且默认的推理后端，无需再指定。"
+        POLICY_BACKEND="npu"
         ;;
       -cpu|cpu)
-        log_error "CPU/ONNX 推理已移除，只支持 NPU/RKNN。"
-        exit 2
+        POLICY_BACKEND="cpu"
         ;;
       *)
         log_error "未知参数或命令：$argument"

@@ -19,7 +19,7 @@
 | `src/quadruped_deploy/` | 主部署节点、launch、手柄适配和观测日志 |
 | `src/quadruped_fsm/` | 与 ROS/硬件无关的状态机和姿态插值 |
 | `src/quadruped_policy/` | 47 维观测、历史拼接、SuperMimic CPU ONNX/NPU RKNN runner |
-| `src/quadruped_flip_policy/` | Flip 69 维观测和统一 ONNX runner |
+| `src/quadruped_flip_policy/` | Flip 69 维观测和 ONNX/RKNN runner |
 | `src/livelybot_serial/` | UART、CAN board/port/motor 和电机反馈 |
 | `src/livelybot_bringup/` | 电机反馈和调零工具 |
 | `src/yesense_imu/` | Yesense IMU 驱动 |
@@ -59,14 +59,13 @@ Yesense IMU ─────┐
 
 ## 6. 策略接口
 
-TROT、HANDSTAND、INVERTED、起身与打滚 SuperMimic 使用单帧 47 维观测，按 oldest-first 拼接 5 帧得到 `[1,235]` 输入，网络输出为 `[1,12]` 动作。关节顺序固定为 `FL、FR、RL、RR`，每条腿为 `hip、thigh、calf`。所有部署策略均通过 RKNN/NPU 推理。
+TROT、HANDSTAND、INVERTED、起身与打滚 SuperMimic 使用单帧 47 维观测，按 oldest-first 拼接 5 帧得到 `[1,235]` 输入，网络输出为 `[1,12]` 动作。关节顺序固定为 `FL、FR、RL、RR`，每条腿为 `hip、thigh、calf`。RK3588 加载 RKNN，Orin 加载 ONNX。
 
 Flip Tracking 是独立策略，输入为 `[1,69]`，输出为 `[1,12]`，后空翻当前参考 CSV 包含 121 帧，运行频率为 `50 Hz`。它不复用 SuperMimic 的 235 维输入合同。
 
 ## 7. 策略运行时
 
-策略包只提供 RKNN/NPU 生产后端，通过 `rknn_runtime` 加载 `policy.rknn`。
-源码入口 `./scripts/deploy.sh` 默认使用 NPU，`npu` 参数仅为兼容的显式写法。
+策略包提供 RKNN/NPU、ONNX Runtime CPU 和 ONNX Runtime CUDA GPU 后端。`scripts/platform.sh` 根据设备树/内核识别 RK3588 或 Orin：RK3588 的视觉和无视觉策略均走 NPU；Orin 的无视觉策略走 CPU，视觉策略走 GPU。
 
 NPU 后端通过 `rknn_runtime` 使用 RKNN C API：
 
@@ -75,11 +74,9 @@ find_package(rknn_runtime REQUIRED)
 ament_target_dependencies(my_target rknn_runtime)
 ```
 
-不要从 `quadruped_policy` 或其他策略包目录引用私有 RKNN 路径。当前仓库提供的
-RKNN 运行库面向 RK3588/aarch64。ONNX 只作为模型转换源格式，不参与板端运行时推理。
+不要从策略包目录引用私有运行库路径。当前仓库内置的 RKNN Runtime 面向 RK3588/aarch64，ONNX Runtime 面向 ARM64，并用于 Orin 原生部署。
 
-`quadruped_policy` 与 `quadruped_flip_policy` 都使用 RKNN。Flip 四个方向加载对应 `.rknn`
-动作模型和参考 CSV。IMU 由 `yesense_imu` 独立节点采集，不属于策略推理后端。
+`quadruped_flip_policy` 与无视觉 `quadruped_policy` 在 Orin 上保持 CPU/ONNX；`VisionPolicyRunner` 单独要求 CUDA provider，并关闭 CPU fallback。Flip 在 RK3588 上加载 `.rknn` 动作模型和参考 CSV，在 Orin 上加载包含参考输出的原始 `.onnx`。IMU 由 `yesense_imu` 独立节点采集，不属于策略推理后端。
 
 控制线程和策略线程相互独立：电机目标循环默认 `1000 Hz`，locomotion 和 FLIP 策略循环
 默认 `50 Hz`，每周期预算约为 `20 ms`；推理超过该预算时，策略目标更新可能变慢并表现为抖动，

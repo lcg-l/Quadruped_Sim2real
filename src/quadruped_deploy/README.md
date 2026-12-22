@@ -1,7 +1,7 @@
 # quadruped_deploy（ROS 2 Humble）
 
 `quadruped_deploy_node` 是 RI-4530/RI-5036 真机的唯一高层部署节点，保持 ROS 2
-Humble/ament 接口，运行 1 kHz 电机目标循环、50 Hz SuperMimic 策略循环、50 Hz Flip Tracking RKNN 循环和 50 Hz 安全监视循环。
+Humble/ament 接口，运行 1 kHz 电机目标循环、50 Hz SuperMimic 策略循环、50 Hz Flip Tracking 策略循环和 50 Hz 安全监视循环。
 
 ## FSM 操作
 
@@ -13,15 +13,13 @@ Humble/ament 接口，运行 1 kHz 电机目标循环、50 Hz SuperMimic 策略�
 策略包提供单帧 47 维、五帧 `frame_major_oldest_first` 历史（235 维）和 12 维动作输出。部署节点
 不做旧 observation scale 或二次归一化，动作使用
 `default_joint + action * [0.25, 0.5, 0.5] x 4`。模型和 metadata 路径由
-`deploy_ri_4530.launch.py` 注入；源码入口 `./scripts/deploy.sh` 默认并且只使用 RKNN/NPU。模型不存在、
+`deploy.launch.py` 注入；源码入口 `./scripts/deploy.sh` 自动选择 RK3588 的 RKNN/NPU，或 Orin 的无视觉 ONNX/CPU 与视觉 ONNX/CUDA GPU。模型不存在、
 形状错误或 metadata 不匹配时节点仍可启动到非 RL 状态，`START` 不会开始站立。左右打滚模型
-位于 `robot/<robot_name>/policy/rolls/{left,right}.rknn`，普通 `LB`、`RB` 在 `TROT` 中分别触发
-左打滚和右打滚；两个模型均使用 RKNN/NPU。
+位于 `robot/<robot_name>/policy/rolls/{left,right}.{rknn,onnx}`，普通 `LB`、`RB` 在 `TROT` 中分别触发左打滚和右打滚。
 
 Flip 是独立策略，不使用上述 235 维合同。其运行模型为
 Flip tracking 策略按方向放在
-`robot/<robot_name>/policy/flips/`：四个方向统一使用根目录下的
-`backflip.rknn`、`frontflip.rknn`、`leftflip.rknn`、`rightflip.rknn`，并读取对应参考轨迹 CSV。
+`robot/<robot_name>/policy/flips/`：RK3588 使用四个 `.rknn` 和对应参考 CSV；Orin 使用四个原始 `.onnx`，参考输出由模型提供。
 输入为 `float32 [1,69]`，输出为 `float32 [1,12]`，参考轨迹从对应 CSV 读取，
 运行频率为 50 Hz。`npz/` 目录中的文件只用于转换，不是运行时输入。
 TROT 模式中的方向请求为：`Y` 前空翻、`X` 左空翻、`B` 右空翻、`A` 后空翻。
@@ -29,7 +27,7 @@ TROT 模式中的方向请求为：`Y` 前空翻、`X` 左空翻、`B` 右空翻
 INVERTED 只接受各自组合键切回 TROT。所有带电状态均接受 BACK 进入受控趴下，Center/HOME
 始终进入故障停止流程。
 Flip 的时序、张量形状、动作缩放、Kp/Kd 和力矩上限由同目录的 `config.yaml`、参考数据和
-实际模型接口共同决定。运行时校验 RKNN 动作模型的输入输出元素数，并校验参考 CSV 的帧号、时间戳
+实际模型接口共同决定。运行时校验模型的输入输出合同；RKNN 还会校验参考 CSV 的帧号、时间戳
 和数值有效性；部署节点不再维护第二份 Flip 数值参数。启用观测日志时，
 每次 Flip 还会在 `obs_logging/save_path` 写入 `flip-*.csv`，包含实际 69 维输入、12 维原始动作、
 参考帧、真实反馈和目标角，用于逐帧复现部署行为。
@@ -77,7 +75,7 @@ ros2 launch quadruped_deploy deploy_ri_4530.launch.py --show-args
 ```
 
 构建测试与硬件验证边界见 [构建与验证](../../docs/build_and_validation.md)；完整部署流程见 [主控板部署](../../docs/deployment.md)。
-ARM/RKNN 实际推理、串口/CAN 与电机起停仍须在目标板验收。
+ARM64 策略推理、串口/CAN 与电机起停仍须分别在 RK3588 和 Orin 目标板验收。
 
 源码态使用仓库根 `scripts/deploy.sh`，脚本会把 `config/` 和选定的 `robot/<robot_name>/` 传给 launch。
 安装态的 launch 默认从 `share/quadruped_deploy/config/` 和 `share/quadruped_deploy/robot/` 加载目录树。
