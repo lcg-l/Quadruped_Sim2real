@@ -27,8 +27,8 @@ rosdep install --simulate --from-paths src --ignore-src --rosdistro humble
 ```bash
 rosdep install --from-paths src --ignore-src --rosdistro humble
 ./scripts/build.sh
-PYTHONPATH=src/quadruped_config:src/quadruped_ble \
-  python3 -m pytest -q src/quadruped_config/test src/quadruped_ble/test
+PYTHONPATH=src/quadruped_config \
+  python3 -m pytest -q src/quadruped_config/test
 source install/setup.bash
 ```
 

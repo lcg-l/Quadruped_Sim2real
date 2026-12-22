@@ -1,6 +1,6 @@
 # 实机镜像依赖清单
 
-适用于本工程 RI-4530、RI-5036 等 RK3588 主控板。以 Ubuntu 22.04 (Jammy) ARM64、ROS 2 Humble 和主控板原厂定制系统为基础，覆盖工作区构建、NPU 推理、硬件工具、实体手柄、D435i 视觉、BLE 小程序、systemd 自启及软件诊断。
+适用于本工程 RI-4530、RI-5036 等 RK3588 主控板。以 Ubuntu 22.04 (Jammy) ARM64、ROS 2 Humble 和主控板原厂定制系统为基础，覆盖工作区构建、NPU 推理、硬件工具、实体手柄、D435i 视觉、systemd 自启及软件诊断。
 
 可直接用于镜像对照的 APT 软件包列表为 [image_apt_packages.txt](image_apt_packages.txt)。列表包含完整功能镜像所需的直接软件包及常用工具。APT、ROS 软件包和 SDK 各自的传递依赖由其包管理器解析。镜像验收时应另行保存完整的已安装包名、版本和体系结构，作为该镜像的精确依赖快照。
 
@@ -14,8 +14,6 @@
 | UART / USB CDC-ACM | 四路电机通信板能生成稳定 `/dev/serial/by-id/` 路径，支持 4000000 baud；默认 Yesense IMU 为 `/dev/ttyS7`、460800 baud |
 | 手柄 | Linux input/joystick 子系统，XInput 手柄需要可用的 `xpad` 驱动；默认读取 `/dev/input/js0` |
 | USB 相机 | D435i 可被 USB 设备枚举，具备匹配的 librealsense SDK 和设备访问规则 |
-| 蓝牙与无线网 | Bluetooth LE 控制器及其原厂驱动、固件，BlueZ 能找到配置的 `hci0`；Wi-Fi 设备由 NetworkManager 管理 |
-| 音频 | ALSA 音频设备与混音器。BLE 音量命令需要可访问的 PulseAudio 兼容音频服务 |
 | 系统服务 | systemd、system D-Bus、udev、`/proc`；部署用户与服务用户能够访问相应串口、手柄、NPU 和相机 |
 
 针对定制系统，制作镜像时保留已验证的内核和设备树，不通过通用 Ubuntu 内核、RealSense DKMS 或内核补丁替换 BSP。安装用户态依赖前先模拟 APT 事务，核查待安装、升级和删除的软件包。
@@ -75,19 +73,7 @@ OpenCV 是当前 `quadruped_deploy` 的编译期必需依赖。即使在 launch 
 
 视觉策略还需要相机在 USB 总线上可用、ROS 深度话题正确，以及匹配的策略文件和相机外参；详情见 [主控板部署](deployment.md)。
 
-## 6. BLE、Wi-Fi 与音频
-
-| 功能 | Ubuntu 包及服务 |
-| --- | --- |
-| BLE GATT | `bluez`（`bluetooth.service`）、`dbus`、`python3-dbus`、`python3-gi`、`gir1.2-glib-2.0` |
-| Wi-Fi 配网 | `network-manager`（`nmcli` 和 `NetworkManager.service`），可用的无线网卡及固件 |
-| 提示音 | `alsa-utils`（`aplay`、`amixer`），`pulseaudio-utils`（`paplay` 备用播放器） |
-| 音量设置 | `libasound2-plugins` 的 PulseAudio 插件，及原厂镜像内可用的 PulseAudio 服务 (`pulseaudio`) 或兼容的 PipeWire PulseAudio 服务 (`pipewire-pulse`) |
-| 自启和认证 | `systemd`、`openssl`（首次安装 BLE 服务时生成控制令牌） |
-
-完整镜像需验证 `bluetooth.service`、D-Bus、NetworkManager、音频设备及服务用户的连接权限。每台机器通过 [BLE 服务管理脚本](../scripts/ble_service_manager.sh) 生成独立控制令牌，制作通用镜像时应避免从母机复制令牌、蓝牙配对信息或 Wi-Fi 凭据。
-
-## 7. 诊断、测试与模型转换
+## 6. 诊断、测试与模型转换
 
 | 用途 | 依赖 |
 | --- | --- |
@@ -108,7 +94,7 @@ OpenCV 是当前 `quadruped_deploy` 的编译期必需依赖。即使在 launch 
 
 训练检查点导出依赖训练工程自己的 Python/PyTorch 环境。本仓库模型转换入口接收 ONNX，训练软件包不属于实机部署镜像的必需依赖。
 
-## 8. 镜像制作及核对命令
+## 7. 镜像制作及核对命令
 
 以下命令用于检查软件包和环境，不执行系统更新。先核对基础系统与定制内核身份，然后检查 APT 软件包版本。
 
@@ -135,8 +121,8 @@ rosdep check --from-paths src --ignore-src --rosdistro humble
 ./scripts/build.sh
 source install/setup.bash
 ros2 launch quadruped_deploy deploy.launch.py --show-args
-PYTHONPATH=src/quadruped_config:src/quadruped_ble \
-  python3 -m pytest -q src/quadruped_config/test src/quadruped_ble/test
+PYTHONPATH=src/quadruped_config \
+  python3 -m pytest -q src/quadruped_config/test
 ```
 
 镜像验收后保存精确包版本清单与内核身份。同时记录 BSP/DTB 版本、udev 规则、相机 SDK/固件、RKNN runtime/driver 和工程 Git 版本。以下命令可记录全部已安装软件包（包括 APT 传递依赖）：

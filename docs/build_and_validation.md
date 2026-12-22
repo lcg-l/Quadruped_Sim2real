@@ -9,7 +9,7 @@
 - `libopencv-dev`、`libserialport-dev`、`libyaml-cpp-dev`、Boost 和 PyYAML
 - RK3588/aarch64 主机需要可用的 RKNN 驱动及仓库内置 Runtime
 
-完整的系统、ROS、开发库、相机、蓝牙和诊断依赖及镜像核对命令见 [实机镜像依赖清单](image_dependencies.md)。
+完整的系统、ROS、开发库、相机和诊断依赖及镜像核对命令见 [实机镜像依赖清单](image_dependencies.md)。
 
 每个新终端先执行：
 
@@ -49,8 +49,8 @@ source install/setup.bash
 当前仓库的 Python 测试未注册到 colcon。构建后从仓库根目录运行：
 
 ```bash
-PYTHONPATH=src/quadruped_config:src/quadruped_ble \
-  python3 -m pytest -q src/quadruped_config/test src/quadruped_ble/test
+PYTHONPATH=src/quadruped_config \
+  python3 -m pytest -q src/quadruped_config/test
 ```
 
 ## 3. Launch 检查

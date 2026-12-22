@@ -10,7 +10,6 @@ UNIT_PATH="/etc/systemd/system/$SERVICE_NAME"
 UNIT_MARKER="# 由 service_manager.sh 自动管理,请勿手动修改！"
 FORCE=0
 POLICY_BACKEND="npu"
-CONTROL_INPUT="physical"
 
 if [[ -t 1 && -t 2 && -z "${NO_COLOR:-}" ]]; then
   COLOR_RESET=$'\033[0m'
@@ -53,7 +52,6 @@ usage() {
   --force    install 时强制接管并覆盖非本脚本管理的同名 unit/service；
              uninstall 时强制停止、禁用并删除同名服务配置。
              如果该服务正在运行，会先停止服务。
-  --ble      install 时禁用实体手柄节点，使用 quadruped_ble 发布 /joy_msg
 EOF
 }
 
@@ -130,7 +128,7 @@ Wants=network-online.target
 Type=simple
 User=$user
 WorkingDirectory=$REPO_ROOT
-ExecStart=$SCRIPT_DIR/deploy.sh $POLICY_BACKEND control_input:=$CONTROL_INPUT
+ExecStart=$SCRIPT_DIR/deploy.sh $POLICY_BACKEND
 ExecStop=$SCRIPT_DIR/stop.sh
 KillSignal=SIGINT
 KillMode=control-group
@@ -267,9 +265,6 @@ main() {
       --force)
         FORCE=1
         ;;
-      --ble)
-        CONTROL_INPUT="ble"
-        ;;
       -h|--help|help)
         usage
         return 0
@@ -294,10 +289,6 @@ main() {
   done
 
   [[ -n "$command" ]] || { log_error "缺少命令。"; usage >&2; exit 2; }
-  if [[ "$command" != install && "$CONTROL_INPUT" != physical ]]; then
-    log_error "--ble 只能与 install 命令一起使用。"
-    exit 2
-  fi
   if (( FORCE )) && [[ "$command" != install && "$command" != uninstall ]]; then
     log_error "--force 只能与 install 或 uninstall 命令一起使用。"
     exit 2

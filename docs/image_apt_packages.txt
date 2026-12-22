@@ -72,17 +72,6 @@ ros-humble-realsense2-camera
 ros-humble-realsense2-camera-msgs
 ros-humble-realsense2-description
 
-# BLE, Wi-Fi configuration and audio
-bluez
-dbus
-python3-dbus
-python3-gi
-gir1.2-glib-2.0
-network-manager
-alsa-utils
-libasound2-plugins
-pulseaudio-utils
-
 # Tests, diagnostics, RViz and image maintenance
 python3-pytest
 python3-numpy

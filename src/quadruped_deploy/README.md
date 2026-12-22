@@ -70,8 +70,8 @@ Flip 的时序、张量形状、动作缩放、Kp/Kd 和力矩上限由同目录
 
 ```bash
 ./scripts/build.sh
-PYTHONPATH=src/quadruped_config:src/quadruped_ble \
-  python3 -m pytest -q src/quadruped_config/test src/quadruped_ble/test
+PYTHONPATH=src/quadruped_config \
+  python3 -m pytest -q src/quadruped_config/test
 source install/setup.bash
 ros2 launch quadruped_deploy deploy_ri_4530.launch.py --show-args
 ```

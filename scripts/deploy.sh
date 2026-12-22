@@ -11,7 +11,6 @@ Usage: ./scripts/deploy.sh [npu] [launch arguments...]
 Examples:
   ./scripts/deploy.sh          # use NPU/RKNN
   ./scripts/deploy.sh npu      # explicit NPU/RKNN selection
-  ./scripts/deploy.sh control_input:=ble  # use the mini-program BLE controller
 EOF
   exit 0
 fi

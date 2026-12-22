@@ -6,7 +6,6 @@
 #include <sensor_msgs/msg/joint_state.hpp>
 #include <geometry_msgs/msg/twist.hpp>
 #include <sim2real_msg/msg/joy.hpp>
-#include <sim2real_msg/msg/robot_status.hpp>
 
 #include <quadruped_fsm/control_state_machine.h>
 #include <quadruped_fsm/flip_trajectory.h>
@@ -1007,8 +1006,6 @@ public:
         sub_cmd_ = nh_->create_subscription<geometry_msgs::msg::Twist>("/cmd_vel", 5, std::bind(&DeployNode::onCmdVel, this, std::placeholders::_1));
         pub_state_ = nh_->create_publisher<sensor_msgs::msg::JointState>("qd_motor_state", 10);
         pub_target_ = nh_->create_publisher<sensor_msgs::msg::JointState>("qd_motor_target", 10);
-        pub_robot_status_ = nh_->create_publisher<sim2real_msg::msg::RobotStatus>(
-            "/quadruped/status", rclcpp::QoS(1).reliable().transient_local());
         return true;
     }
 
@@ -2850,24 +2847,6 @@ private:
             }
             pub_state_->publish(state_message);
             pub_target_->publish(target_message);
-            const std::uint64_t snapshot = state_generation_.load();
-            const ControlState active_state = unpackState(snapshot);
-            sim2real_msg::msg::RobotStatus status_message;
-            status_message.stamp = state_message.header.stamp;
-            status_message.state = static_cast<std::uint8_t>(active_state);
-            status_message.state_name = quadruped_fsm::controlStateName(active_state);
-            status_message.generation = unpackGeneration(snapshot);
-            status_message.motor_feedback_healthy = motor_comm_healthy_.load();
-            status_message.imu_healthy = imu_healthy_.load();
-            status_message.joystick_fresh = joystick_fresh_.load();
-            status_message.actuation_permitted = config_.actuationPermitted();
-            status_message.locomotion_ready = policy_ready_.load() &&
-                config_.rlPermitted() &&
-                (!config_.vision_policy_enabled || vision_depth_ready_.load());
-            status_message.roll_left_ready = roll_left_policy_ready_.load() && config_.rollPermitted();
-            status_message.roll_right_ready = roll_right_policy_ready_.load() && config_.rollPermitted();
-            status_message.flip_ready = flip_policy_ready_.load() && config_.rlPermitted();
-            pub_robot_status_->publish(status_message);
             rate.sleep();
         }
     }
@@ -2991,7 +2970,6 @@ private:
     rclcpp::Subscription<geometry_msgs::msg::Twist>::SharedPtr sub_cmd_;
     rclcpp::Publisher<sensor_msgs::msg::JointState>::SharedPtr pub_state_;
     rclcpp::Publisher<sensor_msgs::msg::JointState>::SharedPtr pub_target_;
-    rclcpp::Publisher<sim2real_msg::msg::RobotStatus>::SharedPtr pub_robot_status_;
     std::thread pd_thread_;
     std::thread rl_thread_;
     std::thread flip_thread_;
