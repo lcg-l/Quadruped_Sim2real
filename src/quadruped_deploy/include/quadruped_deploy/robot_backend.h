@@ -93,9 +93,30 @@ public:
                          const JointArray& kd, double torque_cap,
                          std::string* error = nullptr);
 
+    /**
+     * @brief	发送四方向空翻 Tracking 策略的关节目标，不施加关节位置限位
+     * @param[in]	target 策略输出的关节目标位置
+     * @param[in]	kp 关节位置增益
+     * @param[in]	kd 关节速度增益
+     * @param[in]	torque_limit 关节力矩绝对值上限，单位 Nm
+     * @param[out]	error 失败时写入错误信息，可为空
+     * @return	发送成功返回 true，否则返回 false
+     */
     bool sendTrackingTargets(const JointArray& target, const JointArray& kp,
                              const JointArray& kd, double torque_limit,
                              std::string* error = nullptr);
+
+    /**
+     * @brief	发送 GET_UP 策略关节目标，不施加关节位置限位
+     * @param[in]	target GET_UP 策略输出的关节目标位置
+     * @param[in]	kp 关节位置增益
+     * @param[in]	kd 关节速度增益
+     * @param[out]	error 失败时写入错误信息，可为空
+     * @return	发送成功返回 true，否则返回 false
+     */
+    bool sendGetUpTargets(const JointArray& target, const JointArray& kp,
+                          const JointArray& kd,
+                          std::string* error = nullptr);
 
     bool stopAndFlush(unsigned int repetitions = 3U);
 
@@ -108,7 +129,7 @@ public:
 private:
     bool sendTargetsImpl(const JointArray& target, const JointArray& kp,
                          const JointArray& kd, double torque_cap, bool flip,
-                         bool tracking,
+                         bool tracking, bool get_up,
                          std::string* error);
 
     static bool finiteArray(const JointArray& values) noexcept;

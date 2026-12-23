@@ -151,4 +151,34 @@ bool limitPolicyCommand(const CommandAction& raw_action,
     return true;
 }
 
+bool buildUnclippedPolicyCommand(const CommandAction& raw_action,
+                                 const CommandJointArray& default_position,
+                                 const CommandJointArray& action_scale,
+                                 CommandAction& action,
+                                 CommandJointArray& target,
+                                 std::string* error) noexcept
+{
+    if (error != nullptr) {
+        error->clear();
+    }
+    for (std::size_t i = 0U; i < kCommandJointCount; ++i) {
+        const double raw = static_cast<double>(raw_action[i]);
+        if (!std::isfinite(raw) || !std::isfinite(default_position[i]) ||
+            !std::isfinite(action_scale[i])) {
+            setError(error, "invalid unclipped policy command input at index " +
+                                std::to_string(i));
+            return false;
+        }
+        const double raw_target = default_position[i] + raw * action_scale[i];
+        if (!std::isfinite(raw_target)) {
+            setError(error, "non-finite unclipped policy target at index " +
+                                std::to_string(i));
+            return false;
+        }
+        action[i] = raw_action[i];
+        target[i] = raw_target;
+    }
+    return true;
+}
+
 }  // 命名空间结束：quadruped_deploy

@@ -295,7 +295,7 @@ bool RobotBackend::sendTargets(const JointArray& target,
                                const JointArray& kd,
                                std::string* error)
 {
-    return sendTargetsImpl(target, kp, kd, 10.0, false, false, error);
+    return sendTargetsImpl(target, kp, kd, 10.0, false, false, false, error);
 }
 
 bool RobotBackend::sendFlipTargets(const JointArray& target, const JointArray& kp,
@@ -305,7 +305,7 @@ bool RobotBackend::sendFlipTargets(const JointArray& target, const JointArray& k
         if (error) *error = "invalid flip torque cap";
         return false;
     }
-    return sendTargetsImpl(target, kp, kd, torque_cap, true, false, error);
+    return sendTargetsImpl(target, kp, kd, torque_cap, true, false, false, error);
 }
 
 bool RobotBackend::sendTrackingTargets(const JointArray& target,
@@ -318,12 +318,20 @@ bool RobotBackend::sendTrackingTargets(const JointArray& target,
         if (error) *error = "invalid tracking torque limit";
         return false;
     }
-    return sendTargetsImpl(target, kp, kd, torque_limit, false, true, error);
+    return sendTargetsImpl(target, kp, kd, torque_limit, false, true, false, error);
+}
+
+bool RobotBackend::sendGetUpTargets(const JointArray& target,
+                                    const JointArray& kp,
+                                    const JointArray& kd,
+                                    std::string* error)
+{
+    return sendTargetsImpl(target, kp, kd, 10.0, false, false, true, error);
 }
 
 bool RobotBackend::sendTargetsImpl(const JointArray& target, const JointArray& kp,
                                    const JointArray& kd, double torque_cap, bool flip,
-                                   bool tracking,
+                                   bool tracking, bool get_up,
                                    std::string* error)
 {
     if (error != nullptr) {
@@ -383,7 +391,8 @@ bool RobotBackend::sendTargetsImpl(const JointArray& target, const JointArray& k
         const double joint_limit_margin = (flip || tracking) ? 0.35 : config_.feedback_joint_limit_margin;
         const double target_lower = config_.joint_lower[i] - joint_limit_margin;
         const double target_upper = config_.joint_upper[i] + joint_limit_margin;
-        if (!tracking && (target[i] < target_lower || target[i] > target_upper)) {
+        if (!tracking && !get_up &&
+            (target[i] < target_lower || target[i] > target_upper)) {
             if (error != nullptr) {
                 *error = "motor target violates joint limits at index " +
                          std::to_string(i) +
@@ -393,11 +402,11 @@ bool RobotBackend::sendTargetsImpl(const JointArray& target, const JointArray& k
             }
             return false;
         }
-        // Tracking targets are clipped to the actual URDF limit before PD.
-        // This preserves the hardware envelope while preventing a policy
-        // tracking overshoot from aborting the whole reference sequence.
-        // Ordinary and Stage_Wise flip targets remain rejected above.
-        const double limited_target = flip ? target[i] : std::clamp(
+        // Four-direction flip tracking and GET_UP preserve the policy target
+        // even when it exceeds the locomotion URDF range. Ordinary targets
+        // retain their position clamp; Stage_Wise flip targets retain their
+        // existing rejection behavior above.
+        const double limited_target = (flip || tracking || get_up) ? target[i] : std::clamp(
             target[i], config_.joint_lower[i], config_.joint_upper[i]);
         const motor_back_t& feedback = snapshots[i].state;
         const double urdf_position =

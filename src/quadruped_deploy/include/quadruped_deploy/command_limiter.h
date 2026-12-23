@@ -35,6 +35,23 @@ bool limitPolicyCommand(const CommandAction& raw_action,
                         CommandJointArray& limited_target,
                         std::string* error = nullptr) noexcept;
 
+/**
+ * @brief	将原始策略动作转换为关节目标，不施加动作或关节位置截断
+ * @param[in]	raw_action 策略原始动作
+ * @param[in]	default_position 策略默认关节位置
+ * @param[in]	action_scale 策略动作缩放
+ * @param[out]	action 未截断的动作副本
+ * @param[out]	target 未截断的关节目标
+ * @param[out]	error 失败时写入错误信息，可为空
+ * @return	输入和转换结果均为有限值时返回 true，否则返回 false
+ */
+bool buildUnclippedPolicyCommand(const CommandAction& raw_action,
+                                 const CommandJointArray& default_position,
+                                 const CommandJointArray& action_scale,
+                                 CommandAction& action,
+                                 CommandJointArray& target,
+                                 std::string* error = nullptr) noexcept;
+
 bool poseWithinJointLimits(const CommandJointArray& pose,
                            const CommandJointArray& joint_lower,
                            const CommandJointArray& joint_upper,

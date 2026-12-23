@@ -60,6 +60,7 @@ private:
     ControlState state_{ControlState::PRONE_DISABLED};
     std::uint64_t generation_{1U};
     bool return_after_flip_interpolation_{false};
+    bool post_flip_stand_hold_{false};
     bool stop_after_sit_{false};
     ControlState flip_return_state_{ControlState::PRONE_DISABLED};
     FlipMotion pending_flip_{FlipMotion::NONE};

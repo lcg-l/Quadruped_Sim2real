@@ -1194,6 +1194,11 @@ private:
         input.interpolation_finished = false;
         input.joystick_fresh = joystick_fresh_.load();
         input.actuation_permitted = config_.actuationPermitted();
+        const quadruped_fsm::VelocityCommand locomotion_command = currentCommand();
+        input.locomotion_requested =
+            std::hypot(locomotion_command.vel_x, locomotion_command.vel_y) +
+                std::abs(locomotion_command.ang) >
+            static_cast<double>(policy_profile_.moving_command_threshold);
         bool vision_depth_fresh = true;
         if (config_.vision_policy_enabled) {
             quadruped_policy::VisionDepthInput depth{};
@@ -2175,7 +2180,9 @@ private:
                             (tracking
                                  ? backend_->sendTrackingTargets(target, kp, kd,
                                                                   static_cast<double>(flip_policy_.runner(flip_policy_direction_.load())->torqueLimit()), &error)
-                                 : backend_->sendTargets(target, kp, kd, &error));
+                                 : (current_state == ControlState::GET_UP_ACTIVE
+                                        ? backend_->sendGetUpTargets(target, kp, kd, &error)
+                                        : backend_->sendTargets(target, kp, kd, &error)));
                         if (!sent) {
                             send_failed = true;
                         } else if ((current_state == ControlState::ROLL_LEFT_ACTIVE ||
@@ -2704,10 +2711,15 @@ private:
             }
             CommandAction limited_action{};
             CommandJointArray target{};
-            if (!limitPolicyCommand(
-                    action, last_action_, previous_target, default_position,
-                    action_scale, command_limits_, limited_action, target,
-                    &error)) {
+            const bool command_valid = get_up_active
+                ? buildUnclippedPolicyCommand(
+                      action, default_position, action_scale,
+                      limited_action, target, &error)
+                : limitPolicyCommand(
+                      action, last_action_, previous_target, default_position,
+                      action_scale, command_limits_, limited_action, target,
+                      &error);
+            if (!command_valid) {
                 requestHardwareFault(
                     error.empty() ? "policy command safety limiter failed" : error, snapshot);
                 rate.sleep();

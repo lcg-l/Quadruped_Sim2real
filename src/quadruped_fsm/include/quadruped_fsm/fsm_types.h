@@ -124,6 +124,8 @@ struct FsmInput
     bool interpolation_finished{false};
     bool joystick_fresh{true};
     bool actuation_permitted{true};
+    // 当前 locomotion 指令是否超过策略自身的移动阈值。
+    bool locomotion_requested{false};
     bool flip_permitted{false};
     bool flip_pose_safe{false};
     bool flip_prepare_permitted{false};
