@@ -8,7 +8,7 @@
 ## 1. 主要流程
 
 ```text
-IDLE -- LT+RT+START --> STAND_TRANSITION -- 插值完成 --> TROT
+IDLE -- LT+RT+START --> STAND_TRANSITION -- 插值完成 --> STAND -- 有移动指令 --> TROT
 TROT -- LB --> ROLL_LEFT  -- 末帧已发送 --> TROT
 TROT -- RB --> ROLL_RIGHT -- 末帧已发送 --> TROT
 TROT -- LT+RT+方向面键 --> STAND_TRANSITION --> STAND --> FLIP --> STAND_TRANSITION
@@ -31,7 +31,7 @@ TROT -- BACK --> SIT_TRANSITION -- 插值完成 --> IDLE
 | --- | --- | --- |
 | `PRONE_DISABLED` | `IDLE` | 趴姿停机稳定态。 |
 | `STANDING_UP` | `STAND_TRANSITION` | 普通起立、空翻准备或空翻恢复插值。 |
-| `STAND_HOLD` | `STAND` | 空翻前保持标称站姿，或空翻恢复后等待首次有效移动指令。 |
+| `STAND_HOLD` | `STAND` | 普通起立或空翻恢复后等待首次有效移动指令，也用于空翻前保持标称站姿。 |
 | `RL_ACTIVE` | `TROT` | 默认 locomotion 策略。 |
 | `ROLL_LEFT_ACTIVE` | `ROLL_LEFT` | 左打滚 SuperMimic 有限动作。 |
 | `ROLL_RIGHT_ACTIVE` | `ROLL_RIGHT` | 右打滚 SuperMimic 有限动作。 |
@@ -47,7 +47,9 @@ TROT -- BACK --> SIT_TRANSITION -- 插值完成 --> IDLE
 ## 3. 打滚动作
 
 左、右打滚策略位于 `robot/ri_4530/policy/rolls/`，RK3588 使用 RKNN/NPU，Orin 使用 ONNX/CPU。
-策略输入为 5 帧、每帧 47 维的 oldest-first 历史 `[1,235]`，输出为 12 维动作。
+普通策略输入为 5 帧、每帧 47 维的 oldest-first 历史 `[1,235]`。HANDSTAND 和 INVERTED
+每帧增加 `return_progress`，输入为 `[1,240]`；退出组合键先触发 1.5 秒返回和 0.5 秒保持，
+完成后再切回 TROT。所有策略输出均为 12 维动作。
 动作期间速度命令固定为零，相位始终运行，周期为 6 秒。
 
 只有同时满足以下条件时才允许从 `TROT` 进入打滚：
@@ -69,15 +71,20 @@ TROT -- BACK --> SIT_TRANSITION -- 插值完成 --> IDLE
 
 ## 4. 空翻与姿态动作
 
+普通启动完成起立插值后先停在 `STAND`，部署层以普通 PD 增益持续发送默认姿态，不启动零指令
+TROT 策略。首次速度指令超过 locomotion 策略的移动阈值后切换到 `TROT` 并初始化策略历史；此门控
+只作用于本次进入 TROT，之后即使指令重新归零也保持普通 TROT 行为。等待期间仍可正常停止，或在
+满足对应门控时直接请求空翻、打滚、HANDSTAND 和 INVERTED。
+
 `LT+RT+Y/B/X/A` 分别请求前、右、左、后空翻。请求从 `TROT` 开始，先插值到
 `STAND`，满足中立摇杆、姿态、角速度、关节速度和关节位置条件后执行 Tracking 策略。
 从请求被接受到空翻恢复完成期间，新的空翻、打滚、倒立和反向姿态按键全部忽略，不能改写方向或切换动作。
 末帧成功发送后，机器人未翻倒时平滑回默认站姿。恢复轨迹本身不增加固定等待：若此时已有超过
 locomotion 策略移动阈值的方向指令，则在轨迹完成的同一状态更新中恢复 `TROT`；若摇杆仍为零，
-则保持标称站姿，避免以零相位重新初始化 TROT 形成关节目标极限环，首次有效方向指令到来时立即
-接管。该门控只作用于空翻后的第一次 TROT 接管，接管后松开摇杆仍按普通 TROT 行为处理；站姿下
-也仍可直接请求下一次空翻、打滚、倒立或反向姿态动作。已经翻倒时直接进入 `GET_UP`；准备或恢复
-插值阶段确认翻倒时也采用相同路径，不会尝试从侧躺或仰躺姿态继续执行蹲下插值。
+则保持标称站姿，首次有效方向指令到来时立即接管。该门控只作用于空翻后的第一次 TROT 接管，接管
+后松开摇杆仍按普通 TROT 行为处理；站姿下也仍可直接请求下一次空翻、打滚、倒立或反向姿态动作。
+已经翻倒时直接进入 `GET_UP`；准备或恢复插值阶段确认翻倒时也采用相同路径，不会尝试从侧躺或
+仰躺姿态继续执行蹲下插值。
 
 `LT+RT+LB` 切换 `HANDSTAND`，`LT+RT+RB` 切换 `INVERTED`。这两个组合键优先于普通
 `LB`/`RB`，因此不会误触发打滚。两者都是持续运行策略，不设置动作完成条件；进入后只接受各自的
@@ -104,7 +111,7 @@ locomotion 策略移动阈值的方向指令，则在轨迹完成的同一状态
 | --- | --- | --- | --- |
 | 1 | `Center/HOME` | `EMERGENCY_STOP` | 故障停止。 |
 | 2 | `BACK` 上升沿 | `NORMAL_STOP_REQUEST` | 正常趴下并停机。 |
-| 3 | `LT+RT+START` | `START_REQUEST` | `IDLE` 中站起进入 `TROT`。 |
+| 3 | `LT+RT+START` | `START_REQUEST` | `IDLE` 中站起进入 `STAND`，等待首次移动指令进入 `TROT`。 |
 | 4 | `LT+RT+LB` | `HANDSTAND_TOGGLE` | 切换后腿支撑。 |
 | 5 | `LB` | `LB_REQUEST` | `TROT` 中执行左打滚。 |
 | 6 | `LT+RT+RB` | `INVERTED_TOGGLE` | 切换反向姿态。 |
@@ -120,8 +127,8 @@ locomotion 策略移动阈值的方向指令，则在轨迹完成的同一状态
 FSM 不直接访问 ROS、硬件或策略运行时。`generation` 用于丢弃状态切换前的陈旧结果；
 `reset_policy_context` 清空策略历史；`request_stop` 要求部署层停止并刷新硬件命令。
 `TROT`、`ROLL_LEFT`、`ROLL_RIGHT`、`GET_UP`、`HANDSTAND` 和 `INVERTED` 使用关节策略目标，
-`FLIP` 使用独立 Tracking 目标，过渡态使用姿态插值目标。空翻后的 `STAND` 继续发送插值终点，
-不运行零指令 TROT；首次有效移动指令使 FSM 切换代际并重新初始化策略历史。
+`FLIP` 使用独立 Tracking 目标，过渡态使用姿态插值目标。指令驱动的 `STAND` 由 1 kHz PD 循环
+持续发送默认姿态，不运行零指令 TROT；首次有效移动指令使 FSM 切换代际并重新初始化策略历史。
 
 ## 8. 实现索引
 

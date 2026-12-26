@@ -549,22 +549,83 @@ public:
                 shape.data(), shape.size());
             const char* input_name = input_name_.c_str();
             const char* output_name = output_name_.c_str();
-            auto outputs = session_->Run(Ort::RunOptions{nullptr}, &input_name,
-                                         &input_tensor, 1U, &output_name, 1U);
-            if (outputs.size() != 1U || !outputs[0].IsTensor()) {
-                error = "CPU ONNX inference did not return one tensor";
+            const OrtApi* api = OrtGetApiBase()->GetApi(ORT_API_VERSION);
+            if (api == nullptr) {
+                error = "CPU ONNX Runtime C API is unavailable";
                 return false;
             }
-            const auto tensor_info = outputs[0].GetTensorTypeAndShapeInfo();
-            if (tensor_info.GetElementType() != ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT ||
-                tensor_info.GetElementCount() != kActionSize) {
+            const OrtValue* raw_input = input_tensor;
+            OrtValue* raw_output = nullptr;
+            OrtStatus* status = api->Run(
+                *session_, nullptr, &input_name, &raw_input, 1U,
+                &output_name, 1U, &raw_output);
+            const auto capture_status = [api, &error](
+                                            OrtStatus* runtime_status,
+                                            const char* prefix) {
+                if (runtime_status == nullptr) return true;
+                const char* message = api->GetErrorMessage(runtime_status);
+                error = std::string(prefix) +
+                    (message != nullptr ? message : "ONNX Runtime error");
+                api->ReleaseStatus(runtime_status);
+                return false;
+            };
+            if (!capture_status(status, "CPU ONNX inference failed: ")) {
+                if (raw_output != nullptr) api->ReleaseValue(raw_output);
+                return false;
+            }
+            if (raw_output == nullptr) {
+                error = "CPU ONNX inference returned a null output";
+                return false;
+            }
+            struct OutputGuard
+            {
+                const OrtApi* api;
+                OrtValue* output;
+                ~OutputGuard() { api->ReleaseValue(output); }
+            } output_guard{api, raw_output};
+
+            OrtTensorTypeAndShapeInfo* tensor_info = nullptr;
+            status = api->GetTensorTypeAndShape(raw_output, &tensor_info);
+            if (!capture_status(status, "CPU ONNX output metadata failed: ")) {
+                return false;
+            }
+            struct TensorInfoGuard
+            {
+                const OrtApi* api;
+                OrtTensorTypeAndShapeInfo* info;
+                ~TensorInfoGuard() { api->ReleaseTensorTypeAndShapeInfo(info); }
+            } tensor_info_guard{api, tensor_info};
+
+            ONNXTensorElementDataType element_type =
+                ONNX_TENSOR_ELEMENT_DATA_TYPE_UNDEFINED;
+            std::size_t element_count = 0U;
+            if (!capture_status(
+                    api->GetTensorElementType(tensor_info, &element_type),
+                    "CPU ONNX output type failed: ") ||
+                !capture_status(
+                    api->GetTensorShapeElementCount(tensor_info, &element_count),
+                    "CPU ONNX output shape failed: ")) {
+                return false;
+            }
+            if (element_type != ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT ||
+                element_count != kActionSize) {
                 error = "CPU ONNX output must be float32 with 12 values";
                 return false;
             }
-            const float* output = outputs[0].GetTensorData<float>();
+            void* raw_data = nullptr;
+            if (!capture_status(
+                    api->GetTensorMutableData(raw_output, &raw_data),
+                    "CPU ONNX output data failed: ")) {
+                return false;
+            }
+            const float* output = static_cast<const float*>(raw_data);
             std::copy(output, output + action.size(), action.begin());
+            if (!allFinite(action)) {
+                error = "CPU ONNX output contains non-finite values";
+                return false;
+            }
             return true;
-        } catch (const Ort::Exception& exception) {
+        } catch (const std::exception& exception) {
             error = "CPU ONNX inference failed: " + std::string(exception.what());
             return false;
         }

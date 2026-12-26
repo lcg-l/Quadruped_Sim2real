@@ -59,7 +59,11 @@ Yesense IMU ─────┐
 
 ## 6. 策略接口
 
-TROT、HANDSTAND、INVERTED、起身与打滚 SuperMimic 使用单帧 47 维观测，按 oldest-first 拼接 5 帧得到 `[1,235]` 输入，网络输出为 `[1,12]` 动作。关节顺序固定为 `FL、FR、RL、RR`，每条腿为 `hip、thigh、calf`。RK3588 加载 RKNN，Orin 加载 ONNX。
+TROT、起身与打滚 SuperMimic 使用单帧 47 维观测，按 oldest-first 拼接 5 帧得到
+`[1,235]` 输入。HANDSTAND 与 INVERTED 在相同 47 维本体观测后增加 `return_progress`，使用
+5 帧 `[1,240]` 输入；平衡阶段该值为 0，退出阶段在 75 个成功推理步内递增到 1，再保持 25 步。
+所有模型输出均为 `[1,12]` 动作。关节顺序固定为 `FL、FR、RL、RR`，每条腿为
+`hip、thigh、calf`。RK3588 加载 RKNN，Orin 加载 ONNX。
 
 Flip Tracking 是独立策略，输入为 `[1,69]`，输出为 `[1,12]`，后空翻当前参考 CSV 包含 121 帧，运行频率为 `50 Hz`。它不复用 SuperMimic 的 235 维输入合同。
 
@@ -76,7 +80,7 @@ ament_target_dependencies(my_target rknn_runtime)
 
 不要从策略包目录引用私有运行库路径。当前仓库内置的 RKNN Runtime 面向 RK3588/aarch64，ONNX Runtime 面向 ARM64，并用于 Orin 原生部署。
 
-`quadruped_flip_policy` 与无视觉 `quadruped_policy` 在 Orin 上保持 CPU/ONNX；`VisionPolicyRunner` 单独要求 CUDA provider，并关闭 CPU fallback。Flip 在 RK3588 上加载 `.rknn` 动作模型和参考 CSV，在 Orin 上加载包含参考输出的原始 `.onnx`。IMU 由 `yesense_imu` 独立节点采集，不属于策略推理后端。
+`quadruped_flip_policy` 与无视觉 `quadruped_policy` 在 Orin 上保持 CPU/ONNX；`VisionPolicyRunner` 单独要求并显式注册 CUDA provider。ONNX Runtime 仍可把 CUDA EP 不接管的形状或辅助节点放到 CPU，但 CUDA provider 不可用时视觉策略会拒绝加载，不会把整个视觉会话静默降级成纯 CPU。Flip 在 RK3588 上加载 `.rknn` 动作模型和参考 CSV，在 Orin 上加载包含参考输出的原始 `.onnx`。IMU 由 `yesense_imu` 独立节点采集，不属于策略推理后端。
 
 控制线程和策略线程相互独立：电机目标循环默认 `1000 Hz`，locomotion 和 FLIP 策略循环
 默认 `50 Hz`，每周期预算约为 `20 ms`；推理超过该预算时，策略目标更新可能变慢并表现为抖动，

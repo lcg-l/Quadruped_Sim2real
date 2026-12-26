@@ -18,7 +18,6 @@
 #endif
 #if defined(QUADRUPED_POLICY_USE_ONNXRUNTIME) && QUADRUPED_POLICY_USE_ONNXRUNTIME
 #include <onnxruntime_cxx_api.h>
-#include <onnxruntime_session_options_config_keys.h>
 #endif
 
 namespace quadruped_policy
@@ -396,8 +395,6 @@ bool VisionPolicyRunner::load(
                 OrtCudnnConvAlgoSearchHeuristic;
             cuda_options.do_copy_in_default_stream = 1;
             onnx_options.AppendExecutionProvider_CUDA(cuda_options);
-            onnx_options.AddConfigEntry(
-                kOrtSessionOptionsDisableCPUEPFallback, "1");
             impl_->onnx_session = std::make_unique<Ort::Session>(
                 impl_->onnx_env, model_path.c_str(), onnx_options);
             if (impl_->onnx_session->GetInputCount() != 5U ||

@@ -52,33 +52,48 @@ robot/ri_4530/policy/locomotion/vision/
 以及五个输入和六个输出的名称与形状。视觉模型只替换正常 TROT 的 locomotion 策略；起身、翻滚、
 倒立等状态仍使用各自的平台对应模型。相机不存在时，launch 不加载视觉模型，继续使用盲走模型。
 
-入口脚本：
+入口脚本（仅允许在实际 RK3588 板运行）：
 
 ```bash
-tools/model_convert/policies/convert_all_policies.sh
+tools/model_convert/convert_all_policies.sh
 ```
 
-该流程检查 ONNX 模型、解析固定批量输入形状，并生成面向 RK3588 的 RKNN。运行时 SuperMimic 输入输出合同为：
+该流程检查 ONNX 模型、解析固定批量输入形状，并在 RK3588 板上生成 RKNN。转换脚本会检查
+物理平台、Python 3.10、ONNX 1.16.1 和 RKNN Toolkit2 2.3.2；在 Orin 或通用主机上直接拒绝执行。
+运行时 SuperMimic 输入输出合同为：
 
 ```text
-obs_history: float32 [1,235]
+普通策略 obs_history: float32 [1,235]
+姿态策略 obs_history: float32 [1,240]
 actions:     float32 [1,12]
 ```
 
-235 维由 5 帧、每帧 47 维组成，历史顺序为 `frame_major_oldest_first`。动作按共享默认姿态和动作缩放转换为 12 个目标关节角。
+普通策略的 235 维由 5 帧、每帧 47 维组成。HANDSTAND 与 INVERTED 每帧额外包含一维
+`return_progress`，得到 240 维。历史顺序均为 `frame_major_oldest_first`。动作按共享默认姿态和
+动作缩放转换为 12 个目标关节角。
 
 HANDSTAND 使用 RI-4438 Handstand SuperMimic 训练的第 20000 轮模型，工件目录为 `robot/ri_4530/policy/locomotion/handstand/`。
 它与 TROT 共用观测构造、历史初始化和动作限幅链路，以 50 Hz 推理。步态周期为 0.5 s，
 当 `hypot(vx, vy) + abs(wz) <= 0.1` 时两个相位特征均为零。速度指令范围依次为
 `[-0.4, 0.4]` m/s、`[-0.25, 0.25]` m/s、`[-0.6, 0.6]` rad/s。
 
-指定已安装 RKNN Toolkit2 的 Python 解释器：
+HANDSTAND 与 INVERTED 的退出不是立即切换模型。第二次按下各自组合键后，部署层将速度指令和
+相位置零，并在 50 Hz 成功推理步上把 `return_progress` 从 0 推进到 1：1.5 秒返回、0.5 秒保持，
+完成后才切回 TROT。传感器同步失败或推理失败时进度不会前进。
+
+先按 [RK3588 环境与依赖](dependencies_rk3588.md) 在板端系统 Python 中安装转换依赖：
 
 ```bash
-PYTHON_BIN=/path/to/python tools/model_convert/policies/convert_all_policies.sh
+tools/model_convert/convert_all_policies.sh \
+  --model handstand --model inverted
 ```
 
-转换工具根据 ONNX、RKNN 的 SHA256 和目标平台跳过匹配的工件。使用 `--force` 可重新转换全部工件，转换记录保存在策略根目录的 `.rknn_conversion_manifest.json`。
+不使用虚拟环境，也不要在 Orin 安装 RKNN Toolkit2。RKNN 模型必须在实际部署的
+RK3588 板端转换，以板端转换结果为精度验收对象。Orin 直接使用 ONNX，不执行该转换入口。
+
+`--model` 可以重复指定，只转换选中的模型；省略时才处理全部模型。转换工具根据 ONNX、RKNN
+的 SHA256、目标平台和姿态模型的物理 RK3588 转换标记跳过匹配工件。使用 `--force` 可强制重建
+选中的工件，转换记录保存在策略根目录的 `.rknn_conversion_manifest.json`。
 
 ## 3. Flip Tracking 转换
 

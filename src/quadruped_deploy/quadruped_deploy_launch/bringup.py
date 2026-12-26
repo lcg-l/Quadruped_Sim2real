@@ -13,7 +13,9 @@ from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
 from ament_index_python.packages import PackageNotFoundError, get_package_share_directory
-from quadruped_config import boolean, load_parameters, read_yaml, resolve_robot_paths
+from quadruped_config import (boolean, detect_target_platform,
+                              load_device_parameters, load_parameters,
+                              read_yaml, resolve_robot_paths)
 
 
 def detect_policy_backend(device_tree_root='/proc/device-tree'):
@@ -28,21 +30,13 @@ def detect_policy_backend(device_tree_root='/proc/device-tree'):
     Raises:
         ValueError: The target is neither a recognized RK3588 nor Orin device.
     """
-    root = Path(device_tree_root)
-    identity = ''
-    for filename in ('model', 'compatible'):
-        try:
-            identity += (root / filename).read_bytes().replace(b'\0', b' ').decode(
-                'utf-8', errors='ignore') + ' '
-        except OSError:
-            continue
-    identity = identity.lower()
-    if 'rk3588' in identity or 'rockchip' in identity:
-        return 'npu'
-    if 'orin' in identity or 'tegra234' in identity or 'tegra-234' in identity:
-        return 'cpu'
-    raise ValueError(
-        'unable to identify RK3588 or NVIDIA Orin; set policy_backend:=cpu or npu')
+    try:
+        platform = detect_target_platform(device_tree_root)
+    except ValueError as error:
+        raise ValueError(
+            'unable to identify RK3588 or NVIDIA Orin; '
+            'set policy_backend:=cpu or npu') from error
+    return 'npu' if platform == 'rk3588' else 'cpu'
 
 
 def detect_vision_policy_backend(device_tree_root='/proc/device-tree'):
@@ -99,6 +93,7 @@ def make_launch(mode):
         # The embedded SDK cannot report the motor model yet, so selection is
         # explicit. Keep the newer robot as the safe default.
         'robot_name': 'ri_4530',
+        'platform': os.environ.get('SIM2REAL_PLATFORM', 'auto'),
         'devices_config_path': PathJoinSubstitution([config_root, 'devices.yaml']),
         'common_hardware_config_path': PathJoinSubstitution([config_root, 'hardware.yaml']),
     }
@@ -144,6 +139,12 @@ def make_launch(mode):
             values['hardware_config_path'] = str(robot_paths.hardware)
         if mode == 'deploy':
             values['software_config_path'] = str(robot_paths.software)
+            values['platform'] = values['platform'].lower()
+            if values['platform'] == 'auto':
+                values['platform'] = detect_target_platform()
+            if values['platform'] not in ('rk3588', 'orin'):
+                raise ValueError(
+                    'platform must be auto, rk3588 or orin: ' + values['platform'])
             values['policy_backend'] = values['policy_backend'].lower()
             if values['policy_backend'] == 'auto':
                 values['policy_backend'] = detect_policy_backend()
@@ -197,7 +198,9 @@ def make_launch(mode):
         values['robot_root'] = str(Path(values['robot_root']))
         if mode == 'deploy':
             values['policy_backend'] = values['policy_backend'].lower()
-        devices = load_parameters(values['devices_config_path'])
+        devices = load_device_parameters(
+            values['devices_config_path'],
+            values['platform'] if mode == 'deploy' else None)
         if mode == 'deploy':
             profile = read_yaml(values['policy_config_path'])
             if profile.get('policy_name') != values['policy_name']:

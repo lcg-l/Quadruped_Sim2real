@@ -47,9 +47,9 @@ case "$TARGET_PLATFORM" in
       -DONNX_RUNTIME_REQUIRE_CUDA=ON
       -DQUADRUPED_FLIP_POLICY_USE_RKNN=OFF
       -DQUADRUPED_FLIP_POLICY_USE_ONNXRUNTIME=ON)
-    if [[ -n "${SIM2REAL_ONNXRUNTIME_ROOT:-}" ]]; then
-      EXTRA_CMAKE_ARGS+=("-DONNX_RUNTIME_ROOT=$SIM2REAL_ONNXRUNTIME_ROOT")
-    fi
+    orin_onnxruntime_root="${SIM2REAL_ONNXRUNTIME_ROOT:-/opt/onnxruntime-gpu}"
+    sim2real_validate_orin_onnxruntime "$orin_onnxruntime_root" 1.31.1
+    EXTRA_CMAKE_ARGS+=("-DONNX_RUNTIME_ROOT=$orin_onnxruntime_root")
     ;;
   generic)
     EXTRA_CMAKE_ARGS+=(

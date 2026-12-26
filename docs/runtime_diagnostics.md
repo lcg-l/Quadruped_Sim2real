@@ -106,7 +106,8 @@ ros2 topic hz /qd_motor_state
 
 Orin 视觉模式的启动日志必须包含 `[Vision] policy loaded on ONNX CUDA GPU`。若提示
 `CUDAExecutionProvider is unavailable`，应修复 GPU 版 ONNX Runtime、CUDA 或 cuDNN，
-不要允许视觉策略静默回退 CPU。
+不要允许整个视觉策略静默回退为纯 CPU。ONNX Runtime 将少量形状或辅助节点分配给
+CPU EP 属于正常的混合执行，不代表 CUDA provider 未加载。
 
 FLIP 在 RK3588 使用独立 RKNN 和参考 CSV，在 Orin 使用 ONNX 内嵌参考输出。FLIP 失败时应另外确认启动日志中的
 `[Flip] available tracking policies loaded`，并检查 `~/sim2real_logs/flip-*.csv` 中的

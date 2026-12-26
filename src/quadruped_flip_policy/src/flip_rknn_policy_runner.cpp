@@ -179,11 +179,42 @@ template <std::size_t Rank>
 const float* readOnnxOutput(const Ort::Value& output, const char* name,
                             const std::array<std::int64_t, Rank>& shape)
 {
-    if (!output.IsTensor()) throw std::runtime_error(std::string(name) + " is not a tensor");
-    const auto info = output.GetTensorTypeAndShapeInfo();
-    requireOnnxShape(info, name, shape);
-    const float* values = output.GetTensorData<float>();
-    if (!finiteArray(values, info.GetElementCount())) {
+    const OrtApi* api = OrtGetApiBase()->GetApi(ORT_API_VERSION);
+    if (api == nullptr) {
+        throw std::runtime_error("ONNX Runtime C API is unavailable");
+    }
+    const auto throw_on_error = [api](OrtStatus* status) {
+        if (status == nullptr) return;
+        const char* message = api->GetErrorMessage(status);
+        const std::string text = message != nullptr ? message : "ONNX Runtime error";
+        api->ReleaseStatus(status);
+        throw std::runtime_error(text);
+    };
+    OrtTensorTypeAndShapeInfo* info = nullptr;
+    throw_on_error(api->GetTensorTypeAndShape(output, &info));
+    struct InfoGuard
+    {
+        const OrtApi* api;
+        OrtTensorTypeAndShapeInfo* info;
+        ~InfoGuard() { api->ReleaseTensorTypeAndShapeInfo(info); }
+    } guard{api, info};
+    ONNXTensorElementDataType type = ONNX_TENSOR_ELEMENT_DATA_TYPE_UNDEFINED;
+    throw_on_error(api->GetTensorElementType(info, &type));
+    std::size_t rank = 0U;
+    throw_on_error(api->GetDimensionsCount(info, &rank));
+    std::vector<std::int64_t> dimensions(rank);
+    throw_on_error(api->GetDimensions(info, dimensions.data(), dimensions.size()));
+    std::size_t element_count = 0U;
+    throw_on_error(api->GetTensorShapeElementCount(info, &element_count));
+    if (type != ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT ||
+        dimensions.size() != shape.size() ||
+        !std::equal(dimensions.begin(), dimensions.end(), shape.begin(), shape.end())) {
+        throw std::runtime_error(std::string(name) + " has unexpected type or shape");
+    }
+    void* raw_values = nullptr;
+    throw_on_error(api->GetTensorMutableData(output, &raw_values));
+    const float* values = static_cast<const float*>(raw_values);
+    if (!finiteArray(values, element_count)) {
         throw std::runtime_error(std::string(name) + " contains non-finite values");
     }
     return values;
@@ -191,15 +222,41 @@ const float* readOnnxOutput(const Ort::Value& output, const char* name,
 
 const float* readOnnxQuaternionOutput(const Ort::Value& output, const char* name)
 {
-    if (!output.IsTensor()) throw std::runtime_error(std::string(name) + " is not a tensor");
-    const auto info = output.GetTensorTypeAndShapeInfo();
-    const auto shape = info.GetShape();
-    if (info.GetElementType() != ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT ||
+    const OrtApi* api = OrtGetApiBase()->GetApi(ORT_API_VERSION);
+    if (api == nullptr) {
+        throw std::runtime_error("ONNX Runtime C API is unavailable");
+    }
+    const auto throw_on_error = [api](OrtStatus* status) {
+        if (status == nullptr) return;
+        const char* message = api->GetErrorMessage(status);
+        const std::string text = message != nullptr ? message : "ONNX Runtime error";
+        api->ReleaseStatus(status);
+        throw std::runtime_error(text);
+    };
+    OrtTensorTypeAndShapeInfo* info = nullptr;
+    throw_on_error(api->GetTensorTypeAndShape(output, &info));
+    struct InfoGuard
+    {
+        const OrtApi* api;
+        OrtTensorTypeAndShapeInfo* info;
+        ~InfoGuard() { api->ReleaseTensorTypeAndShapeInfo(info); }
+    } guard{api, info};
+    ONNXTensorElementDataType type = ONNX_TENSOR_ELEMENT_DATA_TYPE_UNDEFINED;
+    throw_on_error(api->GetTensorElementType(info, &type));
+    std::size_t rank = 0U;
+    throw_on_error(api->GetDimensionsCount(info, &rank));
+    std::vector<std::int64_t> shape(rank);
+    throw_on_error(api->GetDimensions(info, shape.data(), shape.size()));
+    std::size_t element_count = 0U;
+    throw_on_error(api->GetTensorShapeElementCount(info, &element_count));
+    if (type != ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT ||
         shape.size() != 3U || shape[0] != 1 || shape[1] <= 0 || shape[2] != 4) {
         throw std::runtime_error(std::string(name) + " must have shape [1,bodies>=1,4]");
     }
-    const float* values = output.GetTensorData<float>();
-    if (!finiteArray(values, info.GetElementCount())) {
+    void* raw_values = nullptr;
+    throw_on_error(api->GetTensorMutableData(output, &raw_values));
+    const float* values = static_cast<const float*>(raw_values);
+    if (!finiteArray(values, element_count)) {
         throw std::runtime_error(std::string(name) + " contains non-finite values");
     }
     return values;
@@ -235,8 +292,37 @@ struct FlipRknnPolicyRunner::OnnxBackend
                 observation.size(), kOnnxObservationShape.data(), kOnnxObservationShape.size()),
             Ort::Value::CreateTensor<float>(memory_info, &frame, 1U,
                 kOnnxTimeShape.data(), kOnnxTimeShape.size())};
-        return session.Run(Ort::RunOptions{nullptr}, kOnnxInputs.data(), inputs.data(),
-                           inputs.size(), names.data(), names.size());
+        const std::array<const OrtValue*, 2U> raw_inputs{{inputs[0], inputs[1]}};
+        std::array<OrtValue*, Count> raw_outputs{};
+        const OrtApi* api = OrtGetApiBase()->GetApi(ORT_API_VERSION);
+        if (api == nullptr) {
+            throw std::runtime_error("ONNX Runtime C API is unavailable");
+        }
+
+        // Use the versioned C API table so ownership remains explicit when
+        // this package links an externally supplied Orin runtime bundle.
+        OrtStatus* status = api->Run(
+            session, nullptr, kOnnxInputs.data(), raw_inputs.data(),
+            raw_inputs.size(), names.data(), names.size(), raw_outputs.data());
+        if (status != nullptr) {
+            for (OrtValue* output : raw_outputs) {
+                if (output != nullptr) {
+                    api->ReleaseValue(output);
+                }
+            }
+            const char* message = api->GetErrorMessage(status);
+            const std::string text = message != nullptr
+                ? message : "ONNX Runtime inference failed";
+            api->ReleaseStatus(status);
+            throw std::runtime_error(text);
+        }
+
+        std::vector<Ort::Value> outputs;
+        outputs.reserve(Count);
+        for (OrtValue* output : raw_outputs) {
+            outputs.emplace_back(output);
+        }
+        return outputs;
     }
 
     Ort::Env env{ORT_LOGGING_LEVEL_WARNING, "quadruped_flip_policy"};

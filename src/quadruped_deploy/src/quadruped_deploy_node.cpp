@@ -68,6 +68,12 @@ constexpr double kFlipRecoveryDurationScale = 0.10;
 constexpr double kRollMotionDurationSeconds = 6.0;
 constexpr double kRollExecutionTimeoutSeconds = 7.0;
 
+bool isPostureState(const ControlState state) noexcept
+{
+    return state == ControlState::HANDSTAND_ACTIVE ||
+           state == ControlState::INVERTED_ACTIVE;
+}
+
 constexpr std::uint64_t packState(const ControlState state, const std::uint64_t generation) noexcept
 {
     return (generation << 8U) | static_cast<std::uint8_t>(state);
@@ -757,7 +763,7 @@ public:
                 return false;
             }
             RCLCPP_INFO(rclcpp::get_logger("quadruped_deploy"),
-                        "[Deploy] handstand policy loaded (5 x 47 at 50 Hz): %s",
+                        "[Deploy] handstand policy loaded (5 x 48 at 50 Hz): %s",
                         config_.handstand_policy_model_path.c_str());
         }
         if (!quadruped_policy::PolicyProfile::load(config_.inverted_policy_config_path,
@@ -859,7 +865,7 @@ public:
                 handstand_policy_profile_.moving_command_threshold,
                 handstand_policy_profile_.default_joint_position,
                 handstand_policy_profile_.phase_always_active);
-            handstand_policy_history_ = quadruped_policy::ObservationHistory(
+            handstand_policy_history_ = quadruped_policy::PostureObservationHistory(
                 handstand_policy_profile_.history_length);
         }
         policy_history_ = quadruped_policy::ObservationHistory(
@@ -868,7 +874,7 @@ public:
             roll_policy_profile_.history_length);
         get_up_policy_history_ = quadruped_policy::ObservationHistory(
             get_up_policy_profile_.history_length);
-        inverted_policy_history_ = quadruped_policy::ObservationHistory(
+        inverted_policy_history_ = quadruped_policy::PostureObservationHistory(
             inverted_policy_profile_.history_length);
 
         SafetyMonitorConfig safety_config{};
@@ -905,7 +911,7 @@ public:
                      : "unverified");
         if (config_.reference_project_compatibility) {
             RCLCPP_WARN(rclcpp::get_logger("quadruped_deploy"), "[Safety] reference-project compatibility enabled; "
-                     "feedback-mode and policy-runtime verification gates are bypassed");
+                     "feedback-mode, policy-runtime and policy-rate verification gates are bypassed");
         }
         if (config_.vision_policy_enabled) {
             quadruped_policy::JointArray default_position{};
@@ -997,7 +1003,8 @@ public:
             quadruped_policy::makePolicyBackend(config_.policy_backend));
         if (inverted_policy_.load(config_.inverted_policy_model_path, inverted_policy_profile_, &policy_error)) {
             inverted_policy_ready_.store(true);
-            RCLCPP_INFO(rclcpp::get_logger("quadruped_deploy"), "[Deploy] inverted policy '%s' loaded: %s",
+            RCLCPP_INFO(rclcpp::get_logger("quadruped_deploy"),
+                        "[Deploy] inverted policy '%s' loaded (5 x 48 at 50 Hz): %s",
                         config_.inverted_policy_name.c_str(), config_.inverted_policy_model_path.c_str());
         } else {
             inverted_policy_ready_.store(false);
@@ -1338,6 +1345,26 @@ private:
     void dispatchEvent(const quadruped_fsm::ControlEvent event)
     {
         std::lock_guard<std::mutex> transition_lock(transition_mutex_);
+        const ControlState current_state = state();
+        const bool posture_exit_request =
+            (current_state == ControlState::HANDSTAND_ACTIVE &&
+             event == quadruped_fsm::ControlEvent::HANDSTAND_TOGGLE) ||
+            (current_state == ControlState::INVERTED_ACTIVE &&
+             event == quadruped_fsm::ControlEvent::INVERTED_TOGGLE);
+        if (posture_exit_request) {
+            if (posture_return_requested_.exchange(true)) {
+                RCLCPP_WARN(rclcpp::get_logger("quadruped_deploy"),
+                            "[FSM] posture return is already running");
+                return;
+            }
+            posture_return_generation_.store(
+                unpackGeneration(state_generation_.load()));
+            posture_return_completed_steps_.store(0U);
+            RCLCPP_INFO(rclcpp::get_logger("quadruped_deploy"),
+                        "[FSM] %s return requested; running the policy return phase",
+                        quadruped_fsm::controlStateName(current_state));
+            return;
+        }
         const bool flip_event = event == quadruped_fsm::ControlEvent::FRONT_FLIP_REQUEST ||
             event == quadruped_fsm::ControlEvent::LEFT_FLIP_REQUEST ||
             event == quadruped_fsm::ControlEvent::RIGHT_FLIP_REQUEST ||
@@ -1415,6 +1442,43 @@ private:
                         input.joystick_fresh ? "true" : "false",
                         input.actuation_permitted ? "true" : "false");
         }
+        applyFsmOutput(output);
+    }
+
+    void completePostureReturn(const std::uint64_t expected_snapshot)
+    {
+        std::lock_guard<std::mutex> transition_lock(transition_mutex_);
+        if (expected_snapshot != state_generation_.load() ||
+            !posture_return_requested_.load()) {
+            return;
+        }
+        const ControlState current_state = unpackState(expected_snapshot);
+        const std::uint64_t generation = unpackGeneration(expected_snapshot);
+        if (!isPostureState(current_state) ||
+            generation != posture_return_generation_.load()) {
+            posture_return_requested_.store(false);
+            posture_return_completed_steps_.store(0U);
+            return;
+        }
+        const quadruped_fsm::ControlEvent event =
+            current_state == ControlState::HANDSTAND_ACTIVE
+                ? quadruped_fsm::ControlEvent::HANDSTAND_TOGGLE
+                : quadruped_fsm::ControlEvent::INVERTED_TOGGLE;
+        quadruped_fsm::FsmOutput output{};
+        {
+            std::lock_guard<std::mutex> lock(fsm_mutex_);
+            output = fsm_.handle(event, fsmInput());
+        }
+        posture_return_requested_.store(false);
+        posture_return_completed_steps_.store(0U);
+        if (!output.state_changed) {
+            RCLCPP_ERROR(rclcpp::get_logger("quadruped_deploy"),
+                         "[FSM] posture return completed but TROT transition was rejected");
+            forceHardwareFault();
+            return;
+        }
+        RCLCPP_INFO(rclcpp::get_logger("quadruped_deploy"),
+                    "[FSM] posture return policy completed");
         applyFsmOutput(output);
     }
 
@@ -1616,6 +1680,10 @@ private:
         }
 
         if (output.state_changed) {
+            if (!isPostureState(output.state)) {
+                posture_return_requested_.store(false);
+                posture_return_completed_steps_.store(0U);
+            }
             RCLCPP_INFO(rclcpp::get_logger("quadruped_deploy"), "[FSM] -> %s (generation=%llu)",
                      quadruped_fsm::controlStateName(output.state),
                      static_cast<unsigned long long>(output.generation));
@@ -1642,6 +1710,8 @@ private:
         get_up_policy_history_.clear();
         inverted_policy_history_.clear();
         handstand_policy_history_.clear();
+        posture_return_requested_.store(false);
+        posture_return_completed_steps_.store(0U);
         last_action_.fill(0.0F);
         policy_elapsed_seconds_ = 0.0;
         policy_context_generation_ = generation;
@@ -2489,6 +2559,11 @@ private:
         if (!obs_recorder_.started()) {
             return;
         }
+        // 当前观测日志格式固定记录 5 x 47 的普通策略输入。姿态策略的
+        // 5 x 48 返回进度合同不截断写入，避免生成语义不完整的日志。
+        if (policy_input.size() != kObsInputSize) {
+            return;
+        }
         ObsRecord record;
         record.generation = generation;
         record.fsm_state = static_cast<std::uint32_t>(active_state);
@@ -2584,10 +2659,14 @@ private:
             }
             const bool handstand_active = active_state == ControlState::HANDSTAND_ACTIVE;
             const bool inverted_active = active_state == ControlState::INVERTED_ACTIVE;
+            const bool posture_active = handstand_active || inverted_active;
+            const bool posture_return_active = posture_active &&
+                posture_return_requested_.load() &&
+                posture_return_generation_.load() == generation;
             const bool get_up_active = active_state == ControlState::GET_UP_ACTIVE;
             const bool vision_active = config_.vision_policy_enabled &&
                 active_state == ControlState::RL_ACTIVE;
-            input.command = (get_up_active || roll_active)
+            input.command = (get_up_active || roll_active || posture_return_active)
                 ? std::array<float, 3>{{0.0F, 0.0F, 0.0F}}
                 : std::array<float, 3>{{static_cast<float>(command.vel_x),
                                       static_cast<float>(command.vel_y),
@@ -2628,15 +2707,38 @@ private:
                     rate.sleep();
                     continue;
                 }
+            } else if (posture_active) {
+                quadruped_policy::ObservationFrame frame{};
+                auto& active_builder = handstand_active
+                    ? handstand_observation_builder_
+                    : inverted_observation_builder_;
+                if (!active_builder.tryBuild(input, frame, &error)) {
+                    requestHardwareFault(error.empty() ? "invalid policy observation" : error, snapshot);
+                    rate.sleep();
+                    continue;
+                }
+                quadruped_policy::PostureObservationFrame posture_frame{};
+                std::copy(frame.begin(), frame.end(), posture_frame.begin());
+                if (posture_return_active) {
+                    const std::uint64_t duration_steps = std::max<std::uint64_t>(
+                        1U, static_cast<std::uint64_t>(std::llround(
+                            active_profile.return_duration_seconds * config_.rl_hz)));
+                    const std::uint64_t completed_steps =
+                        posture_return_completed_steps_.load();
+                    posture_frame[quadruped_policy::kPostureObservationSize - 1U] =
+                        std::min(1.0F, static_cast<float>(completed_steps + 1U) /
+                                           static_cast<float>(duration_steps));
+                }
+                auto& active_history = handstand_active
+                    ? handstand_policy_history_
+                    : inverted_policy_history_;
+                active_history.push(posture_frame);
+                locomotion_input = active_history.flatten(active_profile.history_order);
             } else {
-                auto& active_builder = handstand_active ? handstand_observation_builder_ :
-                    (get_up_active ? get_up_observation_builder_ :
-                    (inverted_active ? inverted_observation_builder_ :
-                    (roll_active ? roll_observation_builder_ : observation_builder_)));
-                auto& active_history = handstand_active ? handstand_policy_history_ :
-                    (get_up_active ? get_up_policy_history_ :
-                    (inverted_active ? inverted_policy_history_ :
-                    (roll_active ? roll_policy_history_ : policy_history_)));
+                auto& active_builder = get_up_active ? get_up_observation_builder_ :
+                    (roll_active ? roll_observation_builder_ : observation_builder_);
+                auto& active_history = get_up_active ? get_up_policy_history_ :
+                    (roll_active ? roll_policy_history_ : policy_history_);
                 quadruped_policy::ObservationFrame frame{};
                 if (!active_builder.tryBuild(input, frame, &error)) {
                     requestHardwareFault(error.empty() ? "invalid policy observation" : error, snapshot);
@@ -2744,6 +2846,17 @@ private:
                 continue;
             }
             last_action_ = limited_action;
+            bool posture_return_finished = false;
+            if (posture_return_active) {
+                const std::uint64_t duration_steps = std::max<std::uint64_t>(
+                    1U, static_cast<std::uint64_t>(std::llround(
+                        active_profile.return_duration_seconds * config_.rl_hz)));
+                const std::uint64_t hold_steps = static_cast<std::uint64_t>(
+                    std::llround(active_profile.return_hold_seconds * config_.rl_hz));
+                const std::uint64_t completed_steps =
+                    posture_return_completed_steps_.fetch_add(1U) + 1U;
+                posture_return_finished = completed_steps >= duration_steps + hold_steps;
+            }
             if (!vision_active) {
                 recordObsStep(active_state, generation, policy_elapsed_seconds_, observation_used_at,
                               inference_time, locomotion_input, action, limited_action, target);
@@ -2757,6 +2870,9 @@ private:
             recordPolicyFeedbackTiming(feedback_info, generation, policy_started,
                                        observation_used_at, synced.imu_received_at,
                                        inference_time, synced, sync_skips);
+            if (posture_return_finished) {
+                completePostureReturn(snapshot);
+            }
             rate.sleep();
         }
     }
@@ -2926,8 +3042,8 @@ private:
     quadruped_policy::VisionObservationHistory vision_policy_history_;
     quadruped_policy::ObservationHistory roll_policy_history_;
     quadruped_policy::ObservationHistory get_up_policy_history_;
-    quadruped_policy::ObservationHistory inverted_policy_history_;
-    quadruped_policy::ObservationHistory handstand_policy_history_;
+    quadruped_policy::PostureObservationHistory inverted_policy_history_;
+    quadruped_policy::PostureObservationHistory handstand_policy_history_;
     ObservationSynchronizer observation_sync_;
     DepthPreprocessor depth_preprocessor_;
     ObsRecorder obs_recorder_;
@@ -2961,6 +3077,9 @@ private:
     std::atomic<bool> roll_right_policy_ready_{false};
     std::atomic<bool> get_up_policy_ready_{false};
     std::atomic<bool> inverted_policy_ready_{false};
+    std::atomic<bool> posture_return_requested_{false};
+    std::atomic<std::uint64_t> posture_return_generation_{0U};
+    std::atomic<std::uint64_t> posture_return_completed_steps_{0U};
     std::atomic<bool> flip_policy_ready_{false};
     std::atomic<std::uint64_t> state_generation_{packState(ControlState::PRONE_DISABLED, 1U)};
     std::atomic<bool> motor_comm_healthy_{false};

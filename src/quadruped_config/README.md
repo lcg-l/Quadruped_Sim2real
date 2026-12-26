@@ -26,7 +26,8 @@ robot/<robot_name>/policy/locomotion/config.yaml
 robot/<robot_name>/policy/flips/config.yaml
 ```
 
-硬件工具只需要合并：
+`config/devices.yaml` 的 `platforms.rk3588` 和 `platforms.orin` 段保存两种
+IMU 串口身份；加载器在展平 ROS 参数前只选取当前平台。硬件工具只需要合并：
 
 ```text
 config/devices.yaml
@@ -41,11 +42,14 @@ robot/<robot_name>/hardware/config.yaml
 ## API
 
 ```python
-from quadruped_config import merged_hardware_parameters, resolve_robot_paths
+from quadruped_config import (load_device_parameters,
+                              merged_hardware_parameters,
+                              resolve_robot_paths)
 
 paths = resolve_robot_paths('/workspace/robot', 'ri_4530')
+devices = load_device_parameters('/workspace/config/devices.yaml', 'orin')
 paths, parameters = merged_hardware_parameters(
-    '/workspace/config', '/workspace/robot', 'ri_4530')
+    '/workspace/config', '/workspace/robot', 'ri_4530', platform='orin')
 ```
 
 主要 API：
@@ -55,7 +59,9 @@ paths, parameters = merged_hardware_parameters(
 - `read_yaml(path)`：读取一个 YAML mapping。
 - `flatten(data)`：转换为 ROS 2 参数名。
 - `load_parameters(*paths)`：按顺序合并多个 YAML。
-- `merged_hardware_parameters(config_root, robot_root, robot_name)`：生成硬件工具参数。
+- `load_device_parameters(path, platform)`：加载共享设备配置和平台覆盖。
+- `detect_target_platform(root)`：从设备树识别 RK3588 或 Orin。
+- `merged_hardware_parameters(config_root, robot_root, robot_name, platform)`：生成硬件工具参数。
 - `ros_parameter_file(parameters, path)`：生成标准 ROS 2 参数文件。
 
 ## 硬件工具入口

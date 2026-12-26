@@ -3,6 +3,7 @@
 
 #include <array>
 #include <cstddef>
+#include <vector>
 
 #include "quadruped_policy/policy_profile.h"
 #include "quadruped_policy/policy_types.h"
@@ -31,6 +32,46 @@ public:
 
 private:
     std::vector<ObservationFrame> frames_;
+    bool initialized_{false};
+};
+
+/**
+ * @brief\t维护包含返回进度的姿态策略 48 维观测历史
+ * @details\t内部索引零保存最新帧，导出时按训练合同输出 oldest-first 帧序列。
+ */
+class PostureObservationHistory
+{
+public:
+    /**
+     * @brief\t创建固定长度的姿态策略观测历史
+     * @param[in]\thistory_length 历史帧数量
+     * @return\tnone
+     */
+    explicit PostureObservationHistory(std::size_t history_length = 5U);
+
+    /**
+     * @brief\t清空历史并移除初始化状态
+     * @return\tnone
+     */
+    void clear() noexcept;
+
+    /**
+     * @brief\t压入一帧姿态策略观测
+     * @param[in]\tframe 48 维观测帧
+     * @details\t首次调用会复制当前帧填满全部历史，保持模型导出的 history_reset 合同。
+     * @return\tnone
+     */
+    void push(const PostureObservationFrame& frame) noexcept;
+
+    /**
+     * @brief\t按指定历史顺序展平观测
+     * @param[in]\torder 历史帧导出顺序
+     * @return\t展平后的策略输入
+     */
+    PolicyInput flatten(HistoryOrder order) const;
+
+private:
+    std::vector<PostureObservationFrame> frames_;
     bool initialized_{false};
 };
 

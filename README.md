@@ -8,8 +8,7 @@ RI-4530、RI-5036 四足机器人的 ROS 2 Humble 实机部署工程。
 config/                         通用配置
 robot/<robot>/{hardware,software,policy}/
 scripts/                        构建、运行、停止、调零与反馈脚本
-tools/model_convert/locomotion/  locomotion 模型转换
-tools/model_convert/flips/       flips 模型转换
+tools/model_convert/policies/    全部 ONNX 策略的统一 RKNN 转换入口
 tools/debug/                     调试工具
 src/                             ROS 2 软件包
 docs/                            架构、部署、配置、模型和诊断文档
@@ -17,13 +16,16 @@ docs/                            架构、部署、配置、模型和诊断文�
 
 ## 构建
 
-制作或核对实机系统镜像时，参见 [实机镜像依赖清单](docs/image_dependencies.md) 和 [APT 软件包列表](docs/image_apt_packages.txt)。
+制作或核对实机系统镜像时，参见 [实机镜像依赖清单](docs/image_dependencies.md)、
+[RK3588 环境与依赖](docs/dependencies_rk3588.md) 或
+[Orin 环境与依赖](docs/dependencies_orin.md)。每份平台文档已集中列出 APT、ROS、
+系统 Python 和专用推理环境；不要跨平台混装。
 
 ```bash
 ./scripts/build.sh
 ```
 
-构建脚本自动识别 RK3588 或 NVIDIA Orin：RK3588 的普通/视觉策略均启用 RKNN；Orin 的无视觉策略使用 ONNX Runtime CPU，视觉策略使用 ONNX Runtime CUDA GPU。Orin 构建前需通过 `SIM2REAL_ONNXRUNTIME_ROOT` 指向与 JetPack/CUDA 匹配的 ARM64 GPU 版 ONNX Runtime。也可使用 `--platform rk3588|orin` 显式指定。
+构建脚本自动识别 RK3588 或 NVIDIA Orin：RK3588 的普通/视觉策略均启用 RKNN；Orin 的无视觉策略使用 ONNX Runtime CPU，视觉策略使用 ONNX Runtime CUDA GPU。Orin 默认从 `/opt/onnxruntime-gpu` 加载与 JetPack/CUDA 匹配的 ARM64 ONNX Runtime 1.31.1 完整 CPU+CUDA 套件；可用 `scripts/build_onnxruntime_orin.sh` 在 Orin 本机生成，也可通过 `SIM2REAL_ONNXRUNTIME_ROOT` 临时覆盖安装路径。使用 `--platform rk3588|orin` 可以显式指定目标平台。
 
 ## 部署与停止
 

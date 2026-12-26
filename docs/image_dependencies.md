@@ -2,7 +2,11 @@
 
 适用于本工程 RI-4530、RI-5036 的 RK3588 或 NVIDIA Orin 主控板。以 Ubuntu 22.04 (Jammy) ARM64、ROS 2 Humble 和主控板原厂 BSP 为基础，覆盖工作区构建、NPU/CPU/GPU 推理、硬件工具、实体手柄、D435i 视觉、systemd 自启及软件诊断。
 
-可直接用于镜像对照的 APT 软件包列表为 [image_apt_packages.txt](image_apt_packages.txt)。列表包含完整功能镜像所需的直接软件包及常用工具。APT、ROS 软件包和 SDK 各自的传递依赖由其包管理器解析。镜像验收时应另行保存完整的已安装包名、版本和体系结构，作为该镜像的精确依赖快照。
+实机必须按平台使用独立清单：RK3588 使用
+[RK3588 环境与依赖](dependencies_rk3588.md)，Orin 使用
+[Orin 环境与依赖](dependencies_orin.md)。每份文档在一个位置集中列出 APT、ROS、
+系统 Python 和专用推理环境，但两个平台不可交叉安装：RK 不安装 JetPack/CUDA，
+Orin 不安装 RKNPU 或 RKNN Toolkit2。镜像验收时应保存完整包名、版本和体系结构。
 
 ## 1. 基础系统与驱动
 
@@ -11,14 +15,15 @@
 | 系统 | Ubuntu 22.04 LTS，`jammy`，ARM64 用户空间（`dpkg --print-architecture` 为 `arm64`） |
 | 主控板 | RK3588 或 NVIDIA Orin；运行内核、DTB/DTBO、引导程序、BSP、固件和内核模块均沿用已验证的原厂镜像版本 |
 | 推理加速 | RK3588 使用 RKNPU2；Orin 使用 JetPack 提供的 CUDA/cuDNN，并为视觉策略提供 ONNX Runtime CUDA provider |
-| UART / USB CDC-ACM | 四路电机通信板能生成稳定 `/dev/serial/by-id/` 路径，支持 4000000 baud；默认 Yesense IMU 为 `/dev/ttyS7`、460800 baud |
+| UART / USB CDC-ACM | 四路电机通信板能生成稳定 `/dev/serial/by-id/` 路径，支持 4000000 baud；Yesense 为 460800 baud，RK3588 使用 `/dev/ttyS7`，Orin 使用 CP2102N 的稳定 by-id 路径 |
 | 手柄 | Linux input/joystick 子系统，XInput 手柄需要可用的 `xpad` 驱动；默认读取 `/dev/input/js0` |
 | USB 相机 | D435i 可被 USB 设备枚举，具备匹配的 librealsense SDK 和设备访问规则 |
 | 系统服务 | systemd、system D-Bus、udev、`/proc`；部署用户与服务用户能够访问相应串口、手柄、NPU 和相机 |
 
 针对定制系统，制作镜像时保留已验证的内核和设备树，不通过通用 Ubuntu 内核、RealSense DKMS 或内核补丁替换 BSP。安装用户态依赖前先模拟 APT 事务，核查待安装、升级和删除的软件包。
 
-现场设备名和串口身份以 [共享设备配置](../config/devices.yaml) 与 [手柄配置](../config/joy.yaml) 为准。镜像迁移到其他机器时需重新核对设备访问权限和物理身份。
+现场设备名和串口身份以 [共享设备配置](../config/devices.yaml) 的平台分段及
+[手柄配置](../config/joy.yaml) 为准。镜像迁移到其他机器时需重新核对设备访问权限和物理身份。
 
 ## 2. 编译环境与原生依赖
 
@@ -26,7 +31,7 @@
 | --- | --- | --- |
 | C/C++ 编译器及 Make | `build-essential`（Jammy 系统 GCC/G++ 11，工程要求 C++17） | 编译整个 C++ 工作区 |
 | CMake | `cmake`，工程要求 3.16 及以上 | ament CMake 构建 |
-| Python | Ubuntu 系统 Python 3.10，`python3-dev`、`python3-setuptools`、`python3-wheel`、`python3-pip`、`python3-venv` | ROS Python 扩展、ament Python 包及工具 |
+| Python | Ubuntu 系统 Python 3.10，`python3-dev`、`python3-setuptools`、`python3-wheel`、`python3-pip` | ROS Python 扩展、ament Python 包及工具；工程不要求虚拟环境 |
 | colcon / rosdep | `python3-colcon-common-extensions`、`python3-rosdep` | 工作区构建及依赖解析 |
 | ROS 接口生成 | `python3-empy`、`python3-lark`（采用 ROS Humble/Jammy 对应版本） | rosidl 消息生成 |
 | libserialport | `libserialport-dev` | `livelybot_serial`、`yesense_imu` 的串口通信 |
@@ -40,7 +45,9 @@ OpenCV 是当前 `quadruped_deploy` 的编译期必需依赖。即使在 launch 
 
 ## 3. ROS 2 Humble
 
-基础软件包为 `ros-humble-ros-base`，镜像中应包含 `/opt/ros/humble/setup.bash`。完整依赖对应关系如下，具体 APT 包名均已列在 [image_apt_packages.txt](image_apt_packages.txt) 中。
+基础软件包为 `ros-humble-ros-base`，镜像中应包含 `/opt/ros/humble/setup.bash`。完整依赖对应关系如下，
+具体安装命令按平台分别列在 [RK3588 环境与依赖](dependencies_rk3588.md) 和
+[Orin 环境与依赖](dependencies_orin.md) 中。
 
 | 子系统 | ROS 包 |
 | --- | --- |
@@ -58,12 +65,16 @@ OpenCV 是当前 `quadruped_deploy` 的编译期必需依赖。即使在 launch 
 
 | 工件 | 版本及来源 | 用途 |
 | --- | --- | --- |
-| RKNN Runtime | `2.3.2`，ARM64，`src/rknn_runtime/rknn/`；驱动验证记录与文件哈希见 [runtime_version.json](../src/rknn_runtime/rknn/runtime_version.json) | RK3588 上的 locomotion、视觉、姿态和四向空翻 NPU 推理 |
-| ONNX Runtime | ARM64 GPU 构建，版本必须匹配目标 JetPack/CUDA；`SIM2REAL_ONNXRUNTIME_ROOT` 指向安装根 | Orin 上无视觉策略的 CPU 推理和视觉策略的 CUDA GPU 推理 |
+| RKNN Runtime | `2.3.2`，ARM64，`src/rknn_runtime/rknn/`；驱动验证记录与文件哈希见 [runtime_version.json](../src/rknn_runtime/rknn/runtime_version.json) | 仅 RK3588 上的 locomotion、视觉、姿态和四向空翻 NPU 推理 |
+| ONNX Runtime | ARM64 1.31.1 CPU+CUDA 构建，版本必须匹配目标 JetPack/CUDA；默认安装入口为 `/opt/onnxruntime-gpu`，可用 `SIM2REAL_ONNXRUNTIME_ROOT` 覆盖 | Orin 上无视觉策略的 CPU 推理和视觉策略的 CUDA GPU 推理 |
 | 系统运行库 | `libc6`、`libstdc++6`、`libgcc-s1` | 两种预编译 ARM64 库的基础 ELF 依赖 |
 | 项目策略与配置 | `config/`、选定的 `robot/<robot>/hardware/`、`software/`、`policy/` | 部署所需的完整型号配置和 `.rknn`/`.onnx` 模型、Flip 参考 CSV 及视觉策略 JSON |
 
-完整镜像应同时保留两种模型工件。RK3588 使用仓库 RKNN Runtime；Orin 必须提供含 `libonnxruntime_providers_cuda.so` 的 GPU 版 ONNX Runtime，仓库当前自带的 CPU-only 二进制不能用于视觉 GPU 推理。
+Git 工作区可同时保留两种模型工件，但实机软件环境必须分离。RK3588 使用仓库 RKNN Runtime、
+原厂 RKNPU 驱动和板端 Toolkit2 转换结果；Orin 必须提供含 `libonnxruntime_providers_cuda.so` 的
+GPU 版 ONNX Runtime，仓库当前自带的 CPU-only 二进制不能用于视觉 GPU 推理。Orin
+使用 `scripts/build_onnxruntime_orin.sh` 原生构建同版本核心库和 CUDA provider，禁止把不同
+版本的 `libonnxruntime.so` 与 provider 混放到同一目录。
 
 ## 5. D435i 视觉支持
 
@@ -83,34 +94,28 @@ OpenCV 是当前 `quadruped_deploy` 的编译期必需依赖。即使在 launch 
 | 板端硬件及网络诊断 | `usbutils`、`iproute2`、`joystick`、`evtest`、`openssh-server` |
 | 图形化 IMU 诊断 | `ros-humble-rviz2`，可用的图形环境及 BSP GPU/OpenGL 支持 |
 
-下列依赖用于开发机/模型转换环境，可按需在镜像外独立准备虚拟环境，Python 和架构须与所选 RKNN Toolkit2 wheel 兼容。板端已有 RKNN 工件时无需安装训练或转换工具。
+Python 依赖已合并进两份平台环境文档。工程使用系统 `/usr/bin/python3`，不要求虚拟环境。
+RKNN 转换属于 RK3588 板端环境的一部分，因为跨设备转换可能产生不可接受的浮点精度差异；
+Orin 不安装也不运行 RKNN Toolkit2。
 
 | Python 包/工具 | 用途 |
 | --- | --- |
-| `numpy`、`PyYAML` | 模型契约、NPZ 参考轨迹和配置读取 |
-| `onnx` | ONNX 图读取、校验和转换 |
-| `onnxruntime` | Flip 模型转换前 CPU 一致性验证，与仓库 C++ `onnx_runtime` 包独立 |
-| `rknn-toolkit2` | `rknn.api.RKNN` 主机转换工具，使用与运行库及目标平台匹配的版本，当前运行库基准为 2.3.2，目标为 RK3588 |
+| [RK3588 环境与依赖](dependencies_rk3588.md) | `onnx 1.16.1`、`rknn-toolkit2 2.3.2` 及其固定转换依赖；在实际 RK3588 板生成 `.rknn` |
+| [Orin 环境与依赖](dependencies_orin.md) | 仅 `onnx 1.16.1` 和兼容 Protobuf，用于 ONNX 文件检查；不包含 RKNN 或 Python GPU Runtime |
 
 训练检查点导出依赖训练工程自己的 Python/PyTorch 环境。本仓库模型转换入口接收 ONNX，训练软件包不属于实机部署镜像的必需依赖。
 
 ## 7. 镜像制作及核对命令
 
-以下命令用于检查软件包和环境，不执行系统更新。先核对基础系统与定制内核身份，然后检查 APT 软件包版本。
+以下命令用于检查基础系统和定制内核身份，不执行系统更新。平台文档中的 APT 命令已经带有
+`--simulate --no-remove`，应先审查事务，再改为实际安装。
 
 ```bash
 uname -a
 dpkg --print-architecture
 cat /etc/os-release
-awk '!/^#/ && NF {print $1}' docs/image_apt_packages.txt | \
-  xargs dpkg-query -W -f='${db:Status-Abbrev}\t${binary:Package}\t${Version}\n'
-```
-
-如果某些依赖缺失，模拟解析完整功能镜像的软件包，核查事务中有无引导程序、内核、设备树、固件等变更，再按实际配置安装必要的用户态依赖。该步骤可使用已配置的 Ubuntu/ROS Jammy 软件源或制作镜像时保存的包缓存。
-
-```bash
-awk '!/^#/ && NF {print $1}' docs/image_apt_packages.txt | \
-  xargs sudo apt-get -s --no-install-recommends --no-remove install
+dpkg-query -W -f='${db:Status-Abbrev}\t${binary:Package}\t${Version}\t${Architecture}\n' | \
+  awk '$1 == "ii" {print $2 "\t" $3 "\t" $4}' | LC_ALL=C sort
 ```
 
 ROS 依赖检查（使用已初始化的 rosdep 数据库）及构建验证：

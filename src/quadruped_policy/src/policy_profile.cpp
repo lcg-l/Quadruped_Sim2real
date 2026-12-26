@@ -22,6 +22,11 @@ const std::array<const char*, 7> kSuperMimicObservationTerms = {
     "last_action", "command", "phase",
 };
 
+const std::array<const char*, 8> kPostureObservationTerms = {
+    "base_ang_vel", "projected_gravity", "joint_pos_rel", "joint_vel",
+    "last_action", "command", "phase", "return_progress",
+};
+
 struct RawField
 {
     bool seen{false};
@@ -104,6 +109,8 @@ const std::unordered_set<std::string>& recognizedFields()
         "phase_period_seconds",
         "moving_command_threshold",
         "phase_always_active",
+        "return_duration_seconds",
+        "return_hold_seconds",
     };
     return fields;
 }
@@ -371,7 +378,11 @@ bool PolicyProfile::validate(std::string* error) const
         setError(error, "policy_name and tensor names must be non-empty");
         return false;
     }
-    if (single_observation_size != kSingleObservationSize ||
+    const bool posture_profile = policy_name == "handstand_supermimic" ||
+        policy_name == "inverted_supermimic";
+    const std::size_t expected_observation_size = posture_profile
+        ? kPostureObservationSize : kSingleObservationSize;
+    if (single_observation_size != expected_observation_size ||
         history_length != 5U || action_size != kActionSize ||
         input_shape != std::vector<std::uint32_t>{
                            1U, static_cast<std::uint32_t>(single_observation_size * history_length)} ||
@@ -384,9 +395,14 @@ bool PolicyProfile::validate(std::string* error) const
         setError(error, "policy history order does not match its observation contract");
         return false;
     }
-    if (observation_terms.size() != kSuperMimicObservationTerms.size() ||
-        !std::equal(observation_terms.begin(), observation_terms.end(),
-                    kSuperMimicObservationTerms.begin())) {
+    const bool observation_terms_match = posture_profile
+        ? observation_terms.size() == kPostureObservationTerms.size() &&
+              std::equal(observation_terms.begin(), observation_terms.end(),
+                         kPostureObservationTerms.begin())
+        : observation_terms.size() == kSuperMimicObservationTerms.size() &&
+              std::equal(observation_terms.begin(), observation_terms.end(),
+                         kSuperMimicObservationTerms.begin());
+    if (!observation_terms_match) {
         setError(error, "policy observation_terms do not match its observation contract");
         return false;
     }
@@ -412,6 +428,13 @@ bool PolicyProfile::validate(std::string* error) const
         !std::isfinite(moving_command_threshold) ||
         moving_command_threshold < 0.0F) {
         setError(error, "invalid phase period or moving command threshold");
+        return false;
+    }
+    if (posture_profile &&
+        (!std::isfinite(return_duration_seconds) ||
+         return_duration_seconds <= 0.0F ||
+         !std::isfinite(return_hold_seconds) || return_hold_seconds < 0.0F)) {
+        setError(error, "invalid posture return duration or hold duration");
         return false;
     }
     setError(error, std::string());
@@ -560,6 +583,23 @@ bool PolicyProfile::load(const std::string& path,
     if (!require("phase_always_active") ||
         !parseBool(field->scalar, candidate.phase_always_active, parse_error,
                    "phase_always_active")) {
+        setError(error, parse_error);
+        return false;
+    }
+
+    const auto return_duration_field = fields.find("return_duration_seconds");
+    if (return_duration_field != fields.end() &&
+        !parseFloat(return_duration_field->second.scalar,
+                    candidate.return_duration_seconds, parse_error,
+                    "return_duration_seconds")) {
+        setError(error, parse_error);
+        return false;
+    }
+    const auto return_hold_field = fields.find("return_hold_seconds");
+    if (return_hold_field != fields.end() &&
+        !parseFloat(return_hold_field->second.scalar,
+                    candidate.return_hold_seconds, parse_error,
+                    "return_hold_seconds")) {
         setError(error, parse_error);
         return false;
     }

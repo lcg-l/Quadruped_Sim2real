@@ -3,8 +3,10 @@ from pathlib import Path
 import pytest
 
 from quadruped_config import (
+    detect_target_platform,
     discover_robot_names,
     flatten,
+    load_device_parameters,
     load_parameters,
     merged_hardware_parameters,
     resolve_robot_paths,
@@ -25,6 +27,31 @@ def test_hardware_merge_preserves_existing_contract():
     assert params['robot.Serial_Ports.ids'] == [1, 2, 3, 4]
     assert params['robot.CANboard.No_1_CANboard.CANport.CANport_1.motor.motor1.id'] == 1
     assert params['robot.robot_name'] == 'ri_4530'
+
+
+def test_device_platform_overrides_select_the_correct_imu_port():
+    devices = ROOT / 'config' / 'devices.yaml'
+    rk_params = load_device_parameters(devices, 'rk3588')
+    orin_params = load_device_parameters(devices, 'orin')
+
+    assert rk_params['yesense_port'] == '/dev/ttyS7'
+    assert orin_params['yesense_port'].startswith('/dev/serial/by-id/usb-Silicon_Labs_CP2102N_')
+    assert rk_params['imu_to_base_roll_deg'] == 90.0
+    assert orin_params['imu_to_base_roll_deg'] == -90.0
+    assert rk_params['imu_to_base_yaw_deg'] == 90.0
+    assert orin_params['imu_to_base_yaw_deg'] == -90.0
+    assert rk_params['robot.Serial_Ports.ids'] == orin_params['robot.Serial_Ports.ids']
+    assert not any(key.startswith('platforms.') for key in rk_params)
+
+
+@pytest.mark.parametrize(('identity', 'expected'), [
+    ('rockchip,rk3588', 'rk3588'),
+    ('NVIDIA Jetson AGX Orin', 'orin'),
+    ('nvidia,tegra234', 'orin'),
+])
+def test_target_platform_detection(tmp_path, identity, expected):
+    (tmp_path / 'compatible').write_bytes(identity.encode() + b'\0')
+    assert detect_target_platform(tmp_path) == expected
 
 
 def test_flatten_contract_and_validation():

@@ -3,8 +3,10 @@
 from .config import (
     RobotConfigPaths,
     boolean,
+    detect_target_platform,
     discover_robot_names,
     flatten,
+    load_device_parameters,
     load_parameters,
     merged_hardware_parameters,
     read_yaml,
@@ -15,8 +17,10 @@ from .config import (
 __all__ = [
     'RobotConfigPaths',
     'boolean',
+    'detect_target_platform',
     'discover_robot_names',
     'flatten',
+    'load_device_parameters',
     'load_parameters',
     'merged_hardware_parameters',
     'read_yaml',

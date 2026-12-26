@@ -1,0 +1,8 @@
+--- a/include/cudnn_frontend/experimental/attention_utils.h
++++ b/include/cudnn_frontend/experimental/attention_utils.h
+@@ -202,1 +202,1 @@
+-#if !defined(NV_CUDNN_FRONTEND_USE_DYNAMIC_LOADING) && defined(CUDART_VERSION) && CUDART_VERSION < 12080
++#if defined(CUDART_VERSION) && CUDART_VERSION < 12080
+@@ -283,1 +283,1 @@
+-#if !defined(NV_CUDNN_FRONTEND_USE_DYNAMIC_LOADING) && defined(CUDART_VERSION) && CUDART_VERSION < 12080
++#if defined(CUDART_VERSION) && CUDART_VERSION < 12080

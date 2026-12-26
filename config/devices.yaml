@@ -27,9 +27,27 @@ robot:
       role: "RR"
       port: "/dev/serial/by-id/usb-Livelybot_Livelybot_Communication_Board_2024051701-if06"
 
-yesense_port: "/dev/ttyS7"
 yesense_baudrate: 460800
-imu_to_base_roll_deg: 90.0
-imu_to_base_pitch_deg: 0.0
-imu_to_base_yaw_deg: 90.0
 frame_id: "base_link"
+
+# Platform-specific device identities are kept in this file but are selected
+# by quadruped_config before ROS parameter flattening.
+platforms:
+  rk3588:
+    # RK3588 carrier-board UART used by the Yesense IMU.
+    yesense_port: "/dev/ttyS7"
+    imu_to_base_roll_deg: 90.0
+    imu_to_base_pitch_deg: 0.0
+    imu_to_base_yaw_deg: 90.0
+  orin:
+    # Stable USB-UART identity verified on the NVIDIA Orin deployment machine.
+    yesense_port: "/dev/serial/by-id/usb-Silicon_Labs_CP2102N_USB_to_UART_Bridge_Controller_3c8cee3ce8d2ef119f37887dfd9fd785-if00-port0"
+    # The Orin IMU is physically rolled 180 degrees about the robot base X axis
+    # relative to the RK3588 installation. Because tf2 setRPY composes the
+    # fixed-axis rotation as Rz(yaw) * Ry(pitch) * Rx(roll), the corresponding
+    # base<-imu transform is Rx(180 deg) * R_rk = Rz(-90 deg) * Rx(-90 deg).
+    # Keeping yaw at +90 would make upright gravity look correct while reversing
+    # both horizontal body axes used by the locomotion policy.
+    imu_to_base_roll_deg: -90.0
+    imu_to_base_pitch_deg: 0.0
+    imu_to_base_yaw_deg: -90.0

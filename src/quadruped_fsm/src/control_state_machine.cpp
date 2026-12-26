@@ -84,7 +84,7 @@ FsmOutput ControlStateMachine::transitionTo(const ControlState next) noexcept
             return_after_flip_interpolation_ = false;
         }
         if (next != ControlState::STANDING_UP && next != ControlState::STAND_HOLD) {
-            post_flip_stand_hold_ = false;
+            command_driven_stand_hold_ = false;
         }
         if (next != ControlState::STANDING_UP && next != ControlState::STAND_HOLD &&
             next != ControlState::FLIP_ACTIVE) {
@@ -149,9 +149,9 @@ FsmOutput ControlStateMachine::sitForJoystickLoss() noexcept
 FsmOutput ControlStateMachine::requestFlip(const FlipMotion motion,
                                           const FsmInput& input) noexcept
 {
-    const bool reuse_post_flip_stand =
-        state_ == ControlState::STAND_HOLD && post_flip_stand_hold_;
-    if ((state_ != ControlState::RL_ACTIVE && !reuse_post_flip_stand) ||
+    const bool reuse_command_driven_stand =
+        state_ == ControlState::STAND_HOLD && command_driven_stand_hold_;
+    if ((state_ != ControlState::RL_ACTIVE && !reuse_command_driven_stand) ||
         !input.flip_permitted || !input.flip_prepare_permitted ||
         !input.joystick_fresh || input.robot_fallen) {
         return makeOutput();
@@ -159,7 +159,7 @@ FsmOutput ControlStateMachine::requestFlip(const FlipMotion motion,
     pending_flip_ = motion;
     pending_flip_deadline_ = input.monotonic_seconds + kFlipRequestSeconds;
     flip_return_state_ = ControlState::RL_ACTIVE;
-    if (reuse_post_flip_stand) {
+    if (reuse_command_driven_stand) {
         return makeOutput();
     }
     return transitionTo(ControlState::STANDING_UP);
@@ -170,9 +170,9 @@ FsmOutput ControlStateMachine::requestRoll(const ControlState roll_state,
 {
     const bool permitted = roll_state == ControlState::ROLL_LEFT_ACTIVE
         ? input.roll_left_permitted : input.roll_right_permitted;
-    const bool standing_after_flip =
-        state_ == ControlState::STAND_HOLD && post_flip_stand_hold_;
-    if ((state_ != ControlState::RL_ACTIVE && !standing_after_flip) || !permitted ||
+    const bool standing_for_command =
+        state_ == ControlState::STAND_HOLD && command_driven_stand_hold_;
+    if ((state_ != ControlState::RL_ACTIVE && !standing_for_command) || !permitted ||
         !input.roll_start_permitted || !input.joystick_fresh || input.robot_fallen) {
         return makeOutput();
     }
@@ -289,7 +289,7 @@ FsmOutput ControlStateMachine::handle(const ControlEvent event, const FsmInput& 
         return input.get_up_permitted
             ? transitionTo(ControlState::GET_UP_ACTIVE) : stopToFault();
     }
-    if (state_ == ControlState::STAND_HOLD && post_flip_stand_hold_ &&
+    if (state_ == ControlState::STAND_HOLD && command_driven_stand_hold_ &&
         input.robot_fallen) {
         return input.get_up_permitted
             ? transitionTo(ControlState::GET_UP_ACTIVE) : stopToFault();
@@ -313,7 +313,7 @@ FsmOutput ControlStateMachine::handle(const ControlEvent event, const FsmInput& 
     if (shouldSitForJoystickLoss(input)) {
         return sitForJoystickLoss();
     }
-    if (state_ == ControlState::STAND_HOLD && post_flip_stand_hold_ &&
+    if (state_ == ControlState::STAND_HOLD && command_driven_stand_hold_ &&
         input.locomotion_requested && input.trot_permitted &&
         event == ControlEvent::NONE) {
         return transitionTo(ControlState::RL_ACTIVE);
@@ -366,7 +366,7 @@ FsmOutput ControlStateMachine::handle(const ControlEvent event, const FsmInput& 
                     ? transitionTo(ControlState::RL_ACTIVE) : stopToFault();
             }
             if ((state_ == ControlState::RL_ACTIVE ||
-                 (state_ == ControlState::STAND_HOLD && post_flip_stand_hold_)) &&
+                 (state_ == ControlState::STAND_HOLD && command_driven_stand_hold_)) &&
                 input.joystick_fresh && input.handstand_permitted &&
                 input.handstand_entry_ready && !input.robot_fallen &&
                 selectedPolicyPermitted(state_, input)) {
@@ -380,7 +380,7 @@ FsmOutput ControlStateMachine::handle(const ControlEvent event, const FsmInput& 
                     ? transitionTo(ControlState::RL_ACTIVE) : stopToFault();
             }
             if ((state_ == ControlState::RL_ACTIVE ||
-                 (state_ == ControlState::STAND_HOLD && post_flip_stand_hold_)) &&
+                 (state_ == ControlState::STAND_HOLD && command_driven_stand_hold_)) &&
                 input.joystick_fresh && input.inverted_permitted &&
                 input.inverted_entry_ready && !input.robot_fallen &&
                 selectedPolicyPermitted(state_, input)) {
@@ -446,7 +446,7 @@ FsmOutput ControlStateMachine::update(const FsmInput& input) noexcept
         return input.get_up_permitted
             ? transitionTo(ControlState::GET_UP_ACTIVE) : stopToFault();
     }
-    if (state_ == ControlState::STAND_HOLD && post_flip_stand_hold_ &&
+    if (state_ == ControlState::STAND_HOLD && command_driven_stand_hold_ &&
         input.robot_fallen) {
         return input.get_up_permitted
             ? transitionTo(ControlState::GET_UP_ACTIVE) : stopToFault();
@@ -468,7 +468,7 @@ FsmOutput ControlStateMachine::update(const FsmInput& input) noexcept
         stop_after_sit_ = true;
         return transitionTo(ControlState::LYING_DOWN);
     }
-    if (state_ == ControlState::STAND_HOLD && post_flip_stand_hold_ &&
+    if (state_ == ControlState::STAND_HOLD && command_driven_stand_hold_ &&
         !input.trot_permitted) {
         stop_after_sit_ = true;
         return transitionTo(ControlState::LYING_DOWN);
@@ -498,7 +498,7 @@ FsmOutput ControlStateMachine::update(const FsmInput& input) noexcept
     if (shouldSitForJoystickLoss(input)) {
         return sitForJoystickLoss();
     }
-    if (state_ == ControlState::STAND_HOLD && post_flip_stand_hold_ &&
+    if (state_ == ControlState::STAND_HOLD && command_driven_stand_hold_ &&
         input.locomotion_requested && input.trot_permitted) {
         return transitionTo(ControlState::RL_ACTIVE);
     }
@@ -511,18 +511,25 @@ FsmOutput ControlStateMachine::update(const FsmInput& input) noexcept
             if (input.locomotion_requested) {
                 return transitionTo(ControlState::RL_ACTIVE);
             }
-            post_flip_stand_hold_ = true;
+            command_driven_stand_hold_ = true;
             return transitionTo(ControlState::STAND_HOLD);
         }
-        const ControlState next = flip_return_state_ == ControlState::PRONE_DISABLED ||
-            pending_flip_ == FlipMotion::NONE
-            ? ControlState::RL_ACTIVE : ControlState::STAND_HOLD;
-        auto output = transitionTo(next);
+        const bool flip_preparation =
+            flip_return_state_ != ControlState::PRONE_DISABLED &&
+            pending_flip_ != FlipMotion::NONE;
+        if (flip_preparation) {
+            return transitionTo(ControlState::STAND_HOLD);
+        }
+        if (input.locomotion_requested) {
+            return transitionTo(ControlState::RL_ACTIVE);
+        }
+        command_driven_stand_hold_ = true;
+        auto output = transitionTo(ControlState::STAND_HOLD);
         output.flip_request_expired = request_expired;
         return output;
     }
     if (state_ == ControlState::STAND_HOLD && pending_flip_ == FlipMotion::NONE) {
-        if (post_flip_stand_hold_ && !input.locomotion_requested) {
+        if (command_driven_stand_hold_ && !input.locomotion_requested) {
             return makeOutput();
         }
         auto output = transitionTo(ControlState::RL_ACTIVE);

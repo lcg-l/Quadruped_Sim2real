@@ -1,0 +1,14 @@
+--- a/cmake/onnxruntime_providers_cpu.cmake
++++ b/cmake/onnxruntime_providers_cpu.cmake
+@@ -48,4 +48,11 @@ if(NOT onnxruntime_DISABLE_CONTRIB_OPS)
+   source_group(TREE ${ONNXRUNTIME_ROOT} FILES ${onnxruntime_cpu_contrib_ops_srcs})
+   list(APPEND onnxruntime_providers_src ${onnxruntime_cpu_contrib_ops_srcs})
++else()
++  # ARM64 builds include the standard ONNX FP16 Conv kernel even when contrib
++  # operators are disabled. Keep its shared activation attribute parser.
++  list(APPEND onnxruntime_providers_src
++    "${ONNXRUNTIME_ROOT}/contrib_ops/cpu/fused_activation.h"
++    "${ONNXRUNTIME_ROOT}/contrib_ops/cpu/fused_activation.cc"
++  )
+ endif()
+ if (onnxruntime_ENABLE_TRAINING_OPS AND NOT onnxruntime_ENABLE_TRAINING)

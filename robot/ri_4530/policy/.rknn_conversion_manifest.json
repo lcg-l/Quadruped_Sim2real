@@ -31,9 +31,9 @@
       "target": "rk3588"
     },
     "robot/ri_4530/policy/locomotion/handstand/policy.rknn": {
-      "rknn_sha256": "a8cb64dd0cd134e71269e9f4ddc42ea75301d0617642ebb3cc7eccf73a31b279",
+      "rknn_sha256": "77f69ea0c86598aedd5d7189d8c01d1f509846a3b4bce458b9eebfa7a22566e4",
       "source": "robot/ri_4530/policy/locomotion/handstand/policy.onnx",
-      "source_sha256": "43d46d872e15f2c73507a53797e24d8fdf23181e020f79ae2ccb05afa724ee14",
+      "source_sha256": "4500a6b685891e331f6ab9cd10f25a2bd97290261909b1a45de51a273edc72d5",
       "target": "rk3588"
     },
     "robot/ri_4530/policy/locomotion/inverted/policy.rknn": {

@@ -3,10 +3,10 @@ contract_version: 1
 
 input_name: obs_history
 output_name: actions
-input_shape: [1, 235]
+input_shape: [1, 240]
 output_shape: [1, 12]
 
-single_observation_size: 47
+single_observation_size: 48
 history_length: 5
 action_size: 12
 history_order: frame_major_oldest_first
@@ -18,6 +18,7 @@ observation_terms:
   - last_action
   - command
   - phase
+  - return_progress
 
 vel_x_min: -0.4
 vel_x_max: 0.4
@@ -25,6 +26,10 @@ vel_y_min: -0.25
 vel_y_max: 0.25
 ang_min: -0.6
 ang_max: 0.6
-phase_period_seconds: 0.6
+default_joint_position: [0.0, 0.9, -1.8, 0.0, 0.9, -1.8, 0.0, 0.9, -1.8, 0.0, 0.9, -1.8]
+action_scale: [0.25, 0.5, 0.5, 0.25, 0.5, 0.5, 0.25, 0.5, 0.5, 0.25, 0.5, 0.5]
+phase_period_seconds: 0.9
 moving_command_threshold: 0.1
 phase_always_active: false
+return_duration_seconds: 1.5
+return_hold_seconds: 0.5

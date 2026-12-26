@@ -7,9 +7,12 @@
 - `colcon` 和 `python3-colcon-common-extensions`
 - C++17、ament_cmake、rclcpp/rclpy 和 rosidl
 - `libopencv-dev`、`libserialport-dev`、`libyaml-cpp-dev`、Boost 和 PyYAML
-- RK3588 需要可用的 RKNN 驱动及仓库内置 Runtime；Orin 需要与 JetPack/CUDA 匹配的 ARM64 GPU 版 ONNX Runtime
+- RK3588 需要可用的 RKNN 驱动及仓库内置 Runtime；Orin 需要与 JetPack/CUDA 匹配的 ARM64 ONNX Runtime 1.31.1 完整 CPU+CUDA 套件
 
-完整的系统、ROS、开发库、相机和诊断依赖及镜像核对命令见 [实机镜像依赖清单](image_dependencies.md)。
+完整依赖及镜像核对命令见 [实机镜像依赖清单](image_dependencies.md)。RK3588 使用
+[RK3588 环境与依赖](dependencies_rk3588.md)，Orin 使用
+[Orin 环境与依赖](dependencies_orin.md)。每份文档已经集中列出该平台的 APT、ROS、
+系统 Python 和专用运行时，不得跨平台混装。
 
 每个新终端先执行：
 
@@ -28,10 +31,26 @@ rosdep install --simulate --from-paths src --ignore-src --rosdistro humble
 
 ```bash
 rosdep install --from-paths src --ignore-src --rosdistro humble
-export SIM2REAL_ONNXRUNTIME_ROOT=/opt/onnxruntime-gpu  # 仅 Orin
 ./scripts/build.sh
 source install/setup.bash
 ```
+
+Orin 官方发行物没有 Linux ARM64 CUDA 压缩包。先从当前 JetPack 软件源安装
+`cuda-compiler-12-6`、`cuda-libraries-dev-12-6` 和 `libcudnn9-dev-cuda-12`，再执行：
+
+```bash
+./scripts/build_onnxruntime_orin.sh
+./scripts/build.sh
+```
+
+脚本使用独立缓存目录和带版本的安装前缀，并把稳定路径 `/opt/onnxruntime-gpu`
+更新为指向新版本的符号链接。构建与部署入口都会拒绝
+低于 1.31.1、缺少 `VERSION_NUMBER` 或缺少 CUDA provider 的混装目录。
+安装前还会通过 TROT 模型执行 1000 次 CPU 推理和一次 CUDA 推理，验证实际加载版本、
+输出有限性和 CUDA provider，而不是只检查文件是否存在。
+
+RK3588 构建不需要 ONNX Runtime 或 CUDA；Orin 构建不需要 RKNN Toolkit2 或 RKNPU 用户态转换工具。
+`rknn-toolkit2` 仅安装在实际 RK3588 板的系统 Python 中，用于板端模型转换；Orin 禁止安装。
 
 构建脚本默认使用 Release 和顺序 executor，输出目录为 `build/`、`install/` 和 `log/`。
 
@@ -66,7 +85,7 @@ ros2 launch quadruped_deploy deploy.launch.py --show-args
 
 ## 4. RKNN 构建边界
 
-`src/rknn_runtime/` 统一安装 `rknn_api.h`、`librknnrt.so` 和版本信息；`src/onnx_runtime/` 可安装仓库内置 CPU Runtime，也可通过 `SIM2REAL_ONNXRUNTIME_ROOT` 引用外部 ARM64 GPU Runtime。Orin 构建会检查 `libonnxruntime_providers_cuda.so`，普通策略仍创建 CPU 会话，视觉策略要求 CUDA provider 且禁止 CPU fallback。
+`src/rknn_runtime/` 统一安装 `rknn_api.h`、`librknnrt.so` 和版本信息；`src/onnx_runtime/` 可安装仓库内置 CPU Runtime，也可通过 `SIM2REAL_ONNXRUNTIME_ROOT` 引用外部 ARM64 GPU Runtime。Orin 构建会检查版本元数据、`libonnxruntime_providers_cuda.so` 及其动态依赖，普通策略仍创建 CPU 会话，视觉策略要求并显式注册 CUDA provider。CUDA EP 不支持的形状或辅助节点允许由 CPU EP 执行，但 CUDA provider 缺失时视觉策略仍拒绝加载。
 
 运行库版本和文件哈希见 `src/rknn_runtime/rknn/runtime_version.json`。当前记录为 Runtime `2.3.2`、aarch64，驱动记录为 `0.9.8`；这些记录不替代目标板现场查询。
 
@@ -85,5 +104,7 @@ ros2 launch quadruped_deploy deploy.launch.py --show-args
 - 已 source 其他 ROS 发行版：打开干净终端，只 source Humble。
 - 缺少 `install/setup.bash`：先完成 `./scripts/build.sh`。
 - 找不到 `OpenCVConfig.cmake`：核对 [镜像依赖清单](image_dependencies.md) 中的 `libopencv-dev`。
+- 模型转换提示缺少 `onnx` 或 `rknn.api`：仅在 RK3588 板按
+  [RK3588 环境与依赖](dependencies_rk3588.md) 安装固定版本；不要在 Orin 上运行转换入口。
 - x86_64 链接 RKNN：关闭策略 RKNN 选项，或在 RK3588/aarch64 主机原生构建。
 - 配置修改后行为未变化：重新构建或确认 launch 使用的是预期安装空间配置，并重启节点。

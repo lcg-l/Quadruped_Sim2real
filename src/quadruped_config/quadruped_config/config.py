@@ -89,11 +89,80 @@ def load_parameters(*paths: PathLike) -> Dict[str, Any]:
     return result
 
 
+def load_device_parameters(
+    devices_path: PathLike,
+    platform: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Load shared and platform-specific parameters from ``devices.yaml``.
+
+    Args:
+        devices_path: Path to the shared ``devices.yaml`` file.
+        platform: Target platform name, currently ``rk3588`` or ``orin``.
+
+    Returns:
+        Flattened ROS 2 parameters with the selected platform values taking
+        precedence. The ``platforms`` container itself is never emitted as a
+        ROS parameter.
+
+    Raises:
+        ValueError: The platform section is malformed or unavailable.
+    """
+    devices_path = Path(devices_path).expanduser()
+    if not devices_path.is_file():
+        raise ValueError(f'missing devices config {devices_path}')
+
+    data = read_yaml(devices_path)
+    platform_values = data.pop('platforms', {})
+    if not isinstance(platform_values, dict):
+        raise ValueError(f'{devices_path}: platforms must be a YAML mapping')
+    parameters = flatten(data)
+
+    normalized = (platform or '').strip().lower()
+    if normalized in ('', 'auto', 'generic'):
+        return parameters
+    if normalized not in ('rk3588', 'orin'):
+        raise ValueError(f'unsupported device platform {platform!r}')
+    selected = platform_values.get(normalized)
+    if not isinstance(selected, dict):
+        raise ValueError(
+            f'{devices_path}: missing platforms.{normalized} device mapping')
+    parameters.update(flatten(selected))
+    return parameters
+
+
 def boolean(value: str) -> bool:
     """Parse a strict textual boolean used by launch arguments."""
     if value.lower() not in ('true', 'false'):
         raise ValueError(f'Expected true/false, got {value!r}')
     return value.lower() == 'true'
+
+
+def detect_target_platform(device_tree_root: PathLike = '/proc/device-tree') -> str:
+    """Detect the supported embedded platform from Linux device-tree identity.
+
+    Args:
+        device_tree_root: Directory containing ``model`` and ``compatible``.
+
+    Returns:
+        ``rk3588`` or ``orin``.
+
+    Raises:
+        ValueError: The device tree is neither a recognized RK3588 nor Orin.
+    """
+    root = Path(device_tree_root)
+    identity = ''
+    for filename in ('model', 'compatible'):
+        try:
+            identity += (root / filename).read_bytes().replace(b'\0', b' ').decode(
+                'utf-8', errors='ignore') + ' '
+        except OSError:
+            continue
+    identity = identity.lower()
+    if 'rk3588' in identity or 'rockchip' in identity:
+        return 'rk3588'
+    if 'orin' in identity or 'tegra234' in identity or 'tegra-234' in identity:
+        return 'orin'
+    raise ValueError('unable to identify RK3588 or NVIDIA Orin')
 
 
 def discover_robot_names(robot_root: PathLike) -> list[str]:
@@ -166,14 +235,15 @@ def merged_hardware_parameters(
     config_root: PathLike,
     robot_root: PathLike,
     robot_name: Optional[str] = None,
+    platform: Optional[str] = None,
 ) -> tuple[RobotConfigPaths, Dict[str, Any]]:
-    """Return the existing devices + robot hardware parameter composition."""
+    """Return platform devices plus robot hardware parameters."""
     paths = resolve_robot_paths(robot_root, robot_name)
     config_root = Path(config_root).expanduser()
     devices_path = config_root / 'devices.yaml'
-    if not devices_path.is_file():
-        raise ValueError(f'missing devices config {devices_path}')
-    return paths, load_parameters(devices_path, paths.hardware)
+    parameters = load_device_parameters(devices_path, platform)
+    parameters.update(load_parameters(paths.hardware))
+    return paths, parameters
 
 
 def ros_parameter_file(parameters: Dict[str, Any], path: PathLike) -> Path:

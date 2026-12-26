@@ -46,6 +46,12 @@ FSM_STATES = {
     4: "RL_ACTIVE",
     5: "LYING_DOWN",
     6: "FAULT_STOP",
+    7: "FLIP_ACTIVE",
+    10: "GET_UP_ACTIVE",
+    11: "HANDSTAND_ACTIVE",
+    12: "INVERTED_ACTIVE",
+    13: "ROLL_LEFT_ACTIVE",
+    14: "ROLL_RIGHT_ACTIVE",
 }
 
 

@@ -5,7 +5,7 @@
 当前配置按共享设置、机器人型号和策略工件分层：
 
 ```text
-config/devices.yaml                         设备路径、波特率和 IMU
+config/devices.yaml                         共享设备参数和 RK3588/Orin 串口分段
 config/hardware.yaml                        共享关节顺序、方向和安全参数
 config/joy.yaml                              手柄映射和速度命令限制
 robot/<robot>/hardware/config.yaml           电机拓扑、型号、PD 参数
@@ -25,8 +25,22 @@ robot/<robot>/policy/flips/config.yaml       Flip 模型契约
 - 四路电机通信串口的稳定 `/dev/serial/by-id` 路径。
 - `serial_id` 与 `FL/FR/RL/RR` 身份的绑定。
 - 电机波特率，当前为 `4000000`。
-- Yesense 端口，当前默认 `/dev/ttyS7`，波特率 `460800`。
+- Yesense 波特率、安装旋转和 frame id。
 - IMU 到 `base_link` 的旋转和 frame id。
+
+`platforms` 段集中保存两种 Yesense 端口：
+
+- RK3588：`platforms.rk3588.yesense_port` 使用板载 `/dev/ttyS7`。
+- NVIDIA Orin：`platforms.orin.yesense_port` 使用 CP2102N 的稳定
+  `/dev/serial/by-id/` 路径，不依赖易变化的 `/dev/ttyUSB0` 编号。
+
+当前 Orin 的 IMU 相对 RK3588 绕机器人 `base_link` 的 X 轴滚转 180°。RK3588
+使用 `(roll, pitch, yaw)=(90°, 0°, 90°)`，Orin 对应使用
+`(-90°, 0°, -90°)`。不能只把 roll 改成 `-90°` 并保留 `yaw=90°`；那样静止时
+投影重力的 Z 分量仍可能正确，但策略看到的机身 X/Y 轴会同时反向。
+
+`scripts/deploy.sh` 自动识别平台，配置加载器在展平 ROS 参数前只选取对应平台段。
+更换 IMU 或 USB-UART 后必须更新该平台段中的路径，并先单独验证 `/imu/data`。
 
 当前配置刻意不依赖 `/dev/ttyACM*` 枚举顺序。首次使用新通信板时，必须逐路用反馈确认物理腿身份后再允许运动。
 
@@ -71,6 +85,9 @@ SuperMimic 和 Flip 的动作输出都必须按照该关节顺序解释；不能
 | Center 停止 | 10 |
 
 两只扳机必须同时超过阈值才接受模式命令。设备路径、死区和按键映射必须在无动力条件下核对。
+适配器不仅读取 `js0`，还会读取对应 `event*` 节点，因此系统镜像必须在仓库外维护
+适用于北通原生 `20bc:511c` 和 XInput `045e:028e` 两种模式的本机 udev 权限规则，
+并允许部署用户访问两类节点。本仓库不分发主机级 udev 规则。
 
 ## 6. Launch 参数和环境变量
 
